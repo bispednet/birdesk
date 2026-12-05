@@ -1,0 +1,366 @@
+{
+  "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+  "license": "SIL Open Font License 1.1",
+  "files": [
+    {
+      "file": "Desktop_TTF/Inter-Thin.ttf",
+      "bytes": 406736,
+      "sha256": "22453f995345e5618d539315a8501f4c74ca41d1898ce44e7d1b8206f0d097d4",
+      "family": "Inter Thin",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 100,
+      "style": "normal"
+    },
+    {
+      "file": "Web_WOFF2/Inter-Thin.woff2",
+      "bytes": 109548,
+      "sha256": "70ca998635d9fc627dede8108f04d0989e6e03346183f0ad0917723e790f6973",
+      "family": "Inter Thin",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 100,
+      "style": "normal"
+    },
+    {
+      "file": "Desktop_TTF/Inter-ThinItalic.ttf",
+      "bytes": 413532,
+      "sha256": "d89ffb2849ef91246283de40a929f671b6e0c8ad1c235701f9362fb0406b4cce",
+      "family": "Inter Thin",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 100,
+      "style": "italic"
+    },
+    {
+      "file": "Web_WOFF2/Inter-ThinItalic.woff2",
+      "bytes": 116880,
+      "sha256": "930d666b74e0dc0c26c2821f5643b701f8a41beaf3bb95ce146298104f29169c",
+      "family": "Inter Thin",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 100,
+      "style": "italic"
+    },
+    {
+      "file": "Desktop_TTF/Inter-ExtraLight.ttf",
+      "bytes": 414676,
+      "sha256": "f3c7079d9eb4a799251a844acea9eb55f99094479306e2ac1bee875dd9f7ae80",
+      "family": "Inter ExtraLight",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 200,
+      "style": "normal"
+    },
+    {
+      "file": "Web_WOFF2/Inter-ExtraLight.woff2",
+      "bytes": 112728,
+      "sha256": "ba4fc81dbb25871f1bcabc664b1e37703fca0a05f7248a923e7db497c6d211cc",
+      "family": "Inter ExtraLight",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 200,
+      "style": "normal"
+    },
+    {
+      "file": "Desktop_TTF/Inter-ExtraLightItalic.ttf",
+      "bytes": 420260,
+      "sha256": "22fca887d9a9336e8a29601b19683947a57b53911c74e251c3657ee798635275",
+      "family": "Inter ExtraLight",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 200,
+      "style": "italic"
+    },
+    {
+      "file": "Web_WOFF2/Inter-ExtraLightItalic.woff2",
+      "bytes": 119320,
+      "sha256": "38bad3a6a9ad1a7fcd8082e6423ba5e0baea16598f2cf304e527844f697e32b2",
+      "family": "Inter ExtraLight",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 200,
+      "style": "italic"
+    },
+    {
+      "file": "Desktop_TTF/Inter-Light.ttf",
+      "bytes": 412844,
+      "sha256": "164414f0aacbe98a7e64addc43f7b3bfd2e32f7b90e101feeab227f14c371bda",
+      "family": "Inter Light",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 300,
+      "style": "normal"
+    },
+    {
+      "file": "Web_WOFF2/Inter-Light.woff2",
+      "bytes": 112592,
+      "sha256": "e111a1e2ad914ccda9179b95e83fb10234dd52a1932e0b93c480476227983fd9",
+      "family": "Inter Light",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 300,
+      "style": "normal"
+    },
+    {
+      "file": "Desktop_TTF/Inter-LightItalic.ttf",
+      "bytes": 419468,
+      "sha256": "c3f9efa776957eefaeac8a2991a990fd1bba6cb928dbaeab7abd0655f3a7693c",
+      "family": "Inter Light",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 300,
+      "style": "italic"
+    },
+    {
+      "file": "Web_WOFF2/Inter-LightItalic.woff2",
+      "bytes": 119608,
+      "sha256": "050265b27d11860a26c66c054210852661abb5d229c4e0bb3525757a830f3790",
+      "family": "Inter Light",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 300,
+      "style": "italic"
+    },
+    {
+      "file": "Desktop_TTF/Inter-Regular.ttf",
+      "bytes": 411640,
+      "sha256": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82",
+      "family": "Inter",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 400,
+      "style": "normal"
+    },
+    {
+      "file": "Web_WOFF2/Inter-Regular.woff2",
+      "bytes": 111268,
+      "sha256": "e06f6b1bc553aaea4e4668023ed0ab0a147129c3107f511bc7d03d361b0ae085",
+      "family": "Inter",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 400,
+      "style": "normal"
+    },
+    {
+      "file": "Desktop_TTF/Inter-Italic.ttf",
+      "bytes": 417388,
+      "sha256": "bbc051dd204b5019a1aa0bc0ae2aa8a05ab13e7a3f979fa357631dc7feb6833a",
+      "family": "Inter",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 400,
+      "style": "italic"
+    },
+    {
+      "file": "Web_WOFF2/Inter-Italic.woff2",
+      "bytes": 117700,
+      "sha256": "2d078cb3bc8f934740d53b39dd23b0678f2f97477e49ec785dd9d8acd8b96bfc",
+      "family": "Inter",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 400,
+      "style": "italic"
+    },
+    {
+      "file": "Desktop_TTF/Inter-Medium.ttf",
+      "bytes": 417300,
+      "sha256": "97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872",
+      "family": "Inter Medium",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 500,
+      "style": "normal"
+    },
+    {
+      "file": "Web_WOFF2/Inter-Medium.woff2",
+      "bytes": 114348,
+      "sha256": "0ff3e94614e1493eb556314fd247ae6c4a85a7783b4cc86be539940cf83f2a48",
+      "family": "Inter Medium",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 500,
+      "style": "normal"
+    },
+    {
+      "file": "Desktop_TTF/Inter-MediumItalic.ttf",
+      "bytes": 423452,
+      "sha256": "51c2c8d7c36f7c26e6e2678b5c3069b329bde9a081154553b0f5bc2d4fc14075",
+      "family": "Inter Medium",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 500,
+      "style": "italic"
+    },
+    {
+      "file": "Web_WOFF2/Inter-MediumItalic.woff2",
+      "bytes": 120784,
+      "sha256": "1b0df503de488a92082a8c5d72ddc4c0229183ceb645ae1c25c2d0d63778517c",
+      "family": "Inter Medium",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 500,
+      "style": "italic"
+    },
+    {
+      "file": "Desktop_TTF/Inter-SemiBold.ttf",
+      "bytes": 419744,
+      "sha256": "78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3",
+      "family": "Inter SemiBold",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 600,
+      "style": "normal"
+    },
+    {
+      "file": "Web_WOFF2/Inter-SemiBold.woff2",
+      "bytes": 114812,
+      "sha256": "5cb7103e4e605989afebc03d989c79201e54b21b5183db33981f70db9178a301",
+      "family": "Inter SemiBold",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 600,
+      "style": "normal"
+    },
+    {
+      "file": "Desktop_TTF/Inter-SemiBoldItalic.ttf",
+      "bytes": 423976,
+      "sha256": "eff2930c3d3b35d3fcf5f76252b6baef4c3e907d9d2fde1d16cf5d417f8deef4",
+      "family": "Inter SemiBold",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 600,
+      "style": "italic"
+    },
+    {
+      "file": "Web_WOFF2/Inter-SemiBoldItalic.woff2",
+      "bytes": 121416,
+      "sha256": "5e2a2bc3b5b9af0644f005693b10499dab18065d6aedbf46c8b74ccede27daeb",
+      "family": "Inter SemiBold",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 600,
+      "style": "italic"
+    },
+    {
+      "file": "Desktop_TTF/Inter-Bold.ttf",
+      "bytes": 420428,
+      "sha256": "288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f",
+      "family": "Inter",
+      "subfamily": "Bold",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 700,
+      "style": "normal"
+    },
+    {
+      "file": "Web_WOFF2/Inter-Bold.woff2",
+      "bytes": 114840,
+      "sha256": "fa888127b6da015b65569f0351f3b5c391ad928904951f1c20e9f8462a8d95ea",
+      "family": "Inter",
+      "subfamily": "Bold",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 700,
+      "style": "normal"
+    },
+    {
+      "file": "Desktop_TTF/Inter-BoldItalic.ttf",
+      "bytes": 425296,
+      "sha256": "948405a16cdc62701da5f4005ed068ca5f4d27061d98f7974ccfc37831d9581d",
+      "family": "Inter",
+      "subfamily": "Bold Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 700,
+      "style": "italic"
+    },
+    {
+      "file": "Web_WOFF2/Inter-BoldItalic.woff2",
+      "bytes": 121500,
+      "sha256": "4a10532d76c90c4597c0ad4bfc9284600e597d3012dd1ec16c1d44e0ad0058ab",
+      "family": "Inter",
+      "subfamily": "Bold Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 700,
+      "style": "italic"
+    },
+    {
+      "file": "Desktop_TTF/Inter-ExtraBold.ttf",
+      "bytes": 421796,
+      "sha256": "e6756ad5690b77606aa62249a7b420d9902d45cae4b0048a24911fd4324b0a22",
+      "family": "Inter ExtraBold",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 800,
+      "style": "normal"
+    },
+    {
+      "file": "Web_WOFF2/Inter-ExtraBold.woff2",
+      "bytes": 114856,
+      "sha256": "6f75025856f8db1b2186e9cb89be9de9894932c8b7b20f4df5e65916ff714e34",
+      "family": "Inter ExtraBold",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 800,
+      "style": "normal"
+    },
+    {
+      "file": "Desktop_TTF/Inter-ExtraBoldItalic.ttf",
+      "bytes": 428284,
+      "sha256": "31b58a00cb9e8d00cb936057285282310e81d2f834461264c543c96983af64a6",
+      "family": "Inter ExtraBold",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 800,
+      "style": "italic"
+    },
+    {
+      "file": "Web_WOFF2/Inter-ExtraBoldItalic.woff2",
+      "bytes": 121516,
+      "sha256": "53bb20ba292e2ac28a0777bf0f56f31b98be432a3cc04359e2eb608c758349c7",
+      "family": "Inter ExtraBold",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 800,
+      "style": "italic"
+    },
+    {
+      "file": "Desktop_TTF/Inter-Black.ttf",
+      "bytes": 419968,
+      "sha256": "6342d3ea6dc088b43867f615e807d898adf100c93edb978b8e52c5eb71a264da",
+      "family": "Inter Black",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 900,
+      "style": "normal"
+    },
+    {
+      "file": "Web_WOFF2/Inter-Black.woff2",
+      "bytes": 111668,
+      "sha256": "12ed0eed6749099b46c7b2e8198dc30c2d7e0f2a4e5fb1d12f0b6ae2c4f33cc4",
+      "family": "Inter Black",
+      "subfamily": "Regular",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 900,
+      "style": "normal"
+    },
+    {
+      "file": "Desktop_TTF/Inter-BlackItalic.ttf",
+      "bytes": 428036,
+      "sha256": "1737f7d5b391520e9adcc3ea8c730a0854fe6fdd9b9c93c4100c89beb215a931",
+      "family": "Inter Black",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 900,
+      "style": "italic"
+    },
+    {
+      "file": "Web_WOFF2/Inter-BlackItalic.woff2",
+      "bytes": 118420,
+      "sha256": "308e101141e9dee3b6b121614da03969eb8179886975a9eeb5348021b04368fe",
+      "family": "Inter Black",
+      "subfamily": "Italic",
+      "version": "Version 4.001;git-9221beed3",
+      "weight": 900,
+      "style": "italic"
+    }
+  ]
+}

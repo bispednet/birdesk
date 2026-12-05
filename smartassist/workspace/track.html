@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tracciamento Riparazione - birdesk · bisped</title>
+  <link rel="stylesheet" href="/smartassist/style.css">
+  <link rel="icon" href="/smartassist/assets/birdesk-icon.svg">
+  <link rel="stylesheet" href="/smartassist/workspace.css">
+  <link rel="stylesheet" href="/smartassist/track.css">
+  <script src="/smartassist/i18n.js"></script>
+  <script src="/smartassist/theme.js"></script>
+</head>
+<body>
+
+  <header class="navbar track-navbar">
+    <div class="brand">
+      <img src="/smartassist/assets/birdesk-icon.svg" width="40" height="40" alt="birdesk">
+      <div class="brand-info">
+        <h1 data-i18n="trk_head">Portale Tracciamento Riparazioni</h1>
+        <p>birdesk · bisped Online Tracking</p>
+      </div>
+    </div>
+    <div class="workspace-account">
+      <button type="button" data-lang-toggle class="lang-toggle-sa" title="Passa a Inglese (English)" aria-label="Passa a Inglese (English)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        <span data-lang-label>EN</span>
+      </button>
+      <button type="button" data-theme-toggle class="theme-toggle-sa" title="Cambia tema" aria-label="Cambia tema">
+        <svg data-icon-sun class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M5.64 5.64l1.41 1.41m9.9 9.9 1.41 1.41M3 12h2m14 0h2M5.64 18.36l1.41-1.41m9.9-9.9 1.41-1.41"/></svg>
+        <svg data-icon-moon width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+        <span data-theme-label>Chiaro</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="track-container">
+    <div class="track-card">
+      <div style="text-align: center; margin-bottom: 2rem;">
+        <h2 data-i18n="trk_title" style="font-size: 1.4rem; font-weight: 800; margin-bottom: 0.5rem;">Verifica lo Stato del Tuo Dispositivo</h2>
+        <p data-i18n="trk_lead" style="color: var(--text-secondary); font-size: 0.9rem;">
+          Inserisci il codice di tracciamento o il numero di scheda indicato sulla ricevuta rilasciata dal laboratorio.
+        </p>
+      </div>
+
+      <div style="display: flex; gap: 0.5rem; margin-bottom: 2rem;">
+        <input type="text" id="trackInput" class="search-input" style="font-size: 1.1rem; padding: 0.75rem 1rem; text-align: center; font-family: monospace; letter-spacing: 0.05em;" data-i18n-ph="trk_ph" placeholder="Es: TRK-2026-5623 oppure 5623">
+        <button class="btn btn-primary" id="trackLookup" data-i18n="trk_btn" style="padding: 0.75rem 1.5rem; font-size: 1rem;">Verifica</button>
+      </div>
+
+      <!-- Result View -->
+      <div class="form-group" style="margin-bottom:20px"><label for="trackPhone" data-i18n="trk_phone_lbl">Cellulare registrato (necessario per le ricevute precedenti)</label><input id="trackPhone" type="tel" autocomplete="tel" data-i18n-ph="trk_phone_ph" placeholder="Il numero comunicato al laboratorio"><p class="field-help" data-i18n="trk_phone_help">Inserisci il codice completo della ricevuta. I vecchi codici TRK richiedono anche il cellulare associato alla scheda.</p></div>
+      <div id="trackResult" style="display: none;">
+        
+        <div class="track-summary-box">
+          <div>
+            <div class="track-meta-label" data-i18n="trk_ticket_lbl">Scheda Riparazione N°</div>
+            <div class="track-ticket-number" id="resNumber">--</div>
+            <div class="track-meta-sub" id="resDate">--</div>
+          </div>
+          <div style="text-align: right;">
+            <div class="track-meta-label" data-i18n="trk_device_lbl">Dispositivo</div>
+            <div class="track-device-model" id="resModel">--</div>
+          </div>
+        </div>
+
+        <!-- Stepper -->
+        <div class="stepper" id="stepperContainer">
+          <div class="step-item" id="step1">
+            <div class="step-circle">1</div>
+            <div class="step-label" data-i18n="trk_s1">Preso in Carico</div>
+          </div>
+          <div class="step-item" id="step2">
+            <div class="step-circle">2</div>
+            <div class="step-label" data-i18n="trk_s2">Diagnosi</div>
+          </div>
+          <div class="step-item" id="step3">
+            <div class="step-circle">3</div>
+            <div class="step-label" data-i18n="trk_s3">In Lavoro</div>
+          </div>
+          <div class="step-item" id="step4">
+            <div class="step-circle">4</div>
+            <div class="step-label" data-i18n="trk_s4">Pronto Ritiro</div>
+          </div>
+          <div class="step-item" id="step5">
+            <div class="step-circle">5</div>
+            <div class="step-label" data-i18n="trk_s5">Riconsegnato</div>
+          </div>
+        </div>
+
+        <!-- Status Message Banner -->
+        <div id="statusBanner" style="padding: 1.25rem; border-radius: var(--radius-md); text-align: center; margin-bottom: 1.5rem; border: 1px solid var(--border);">
+          <div id="resStateName" style="font-size: 1.2rem; font-weight: 800; text-transform: uppercase;">--</div>
+          <p id="resStatusDesc" style="font-size: 0.85rem; margin-top: 0.35rem; color: var(--text-secondary);"></p>
+        </div>
+
+        <!-- Financial Summary -->
+        <div class="track-finance-box">
+          <div>
+            <div class="track-meta-label" data-i18n="trk_due_lbl">Saldo Residuo da Pagare al Ritiro</div>
+            <div class="track-due-amount" id="resDue">€ 0.00</div>
+          </div>
+          <div class="track-meta-label" style="text-align: right;" id="resAdvance">
+            Acconto già versato: € 0.00
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Error message -->
+      <div id="trackError" style="display: none; padding: 1rem; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); border-radius: var(--radius-md); color: #fca5a5; text-align: center; font-size: 0.9rem;">
+      </div>
+
+    </div>
+  </div>
+
+  <script src="/smartassist/track.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+{
+  "method": "W3C WCAG relative luminance sRGB; pass/fail computed before rounding",
+  "source": "https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html",
+  "normal_threshold": 4.5,
+  "large_threshold": 3,
+  "large_text": ">=24 CSS px regular or >=18.6667 CSS px bold",
+  "pairs": [
+    {
+      "foreground_id": "ink",
+      "background_id": "white",
+      "foreground_hex": "#202124",
+      "background_hex": "#FFFFFF",
+      "ratio": 16.09895126,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": true
+    },
+    {
+      "foreground_id": "ink",
+      "background_id": "background",
+      "foreground_hex": "#202124",
+      "background_hex": "#F5F5F3",
+      "ratio": 14.74792078,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": true
+    },
+    {
+      "foreground_id": "gray_text",
+      "background_id": "white",
+      "foreground_hex": "#62656A",
+      "background_hex": "#FFFFFF",
+      "ratio": 5.85132986,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "gray_text",
+      "background_id": "background",
+      "foreground_hex": "#62656A",
+      "background_hex": "#F5F5F3",
+      "ratio": 5.36028389,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "red_brand",
+      "background_id": "white",
+      "foreground_hex": "#FE000D",
+      "background_hex": "#FFFFFF",
+      "ratio": 4.02300561,
+      "AA_normal_text": false,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "white",
+      "background_id": "red_brand",
+      "foreground_hex": "#FFFFFF",
+      "background_hex": "#FE000D",
+      "ratio": 4.02300561,
+      "AA_normal_text": false,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "red_ui",
+      "background_id": "white",
+      "foreground_hex": "#C9000A",
+      "background_hex": "#FFFFFF",
+      "ratio": 6.02084181,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "white",
+      "background_id": "red_ui",
+      "foreground_hex": "#FFFFFF",
+      "background_hex": "#C9000A",
+      "ratio": 6.02084181,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "gray_brand",
+      "background_id": "white",
+      "foreground_hex": "#919191",
+      "background_hex": "#FFFFFF",
+      "ratio": 3.15174537,
+      "AA_normal_text": false,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "gray_brand",
+      "background_id": "ink",
+      "foreground_hex": "#919191",
+      "background_hex": "#202124",
+      "ratio": 5.10794794,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "red_brand",
+      "background_id": "ink",
+      "foreground_hex": "#FE000D",
+      "background_hex": "#202124",
+      "ratio": 4.0017223,
+      "AA_normal_text": false,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "white",
+      "background_id": "ink",
+      "foreground_hex": "#FFFFFF",
+      "background_hex": "#202124",
+      "ratio": 16.09895126,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": true
+    },
+    {
+      "foreground_id": "black",
+      "background_id": "red_brand",
+      "foreground_hex": "#000000",
+      "background_hex": "#FE000D",
+      "ratio": 5.21997781,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "white",
+      "background_id": "gray_text",
+      "foreground_hex": "#FFFFFF",
+      "background_hex": "#62656A",
+      "ratio": 5.85132986,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "red_ui",
+      "background_id": "background",
+      "foreground_hex": "#C9000A",
+      "background_hex": "#F5F5F3",
+      "ratio": 5.51557034,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "red_brand",
+      "background_id": "background",
+      "foreground_hex": "#FE000D",
+      "background_hex": "#F5F5F3",
+      "ratio": 3.68539336,
+      "AA_normal_text": false,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    },
+    {
+      "foreground_id": "gray_brand",
+      "background_id": "black",
+      "foreground_hex": "#919191",
+      "background_hex": "#000000",
+      "ratio": 6.66297481,
+      "AA_normal_text": true,
+      "AA_large_text": true,
+      "AAA_normal_text": false
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+/* Shared, deterministic presentation helpers. No browser storage or credentials. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.BirdeskCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  const i18n = () => (typeof globalThis !== 'undefined' ? globalThis.BirdeskI18n : null);
+  const loc = () => i18n()?.locale?.() || 'it-IT';
+  const tr = (key, fb, vars) => i18n()?.t?.(key, vars) || fb;
+  function escape(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+  }
+  function safeColor(value) { return /^#[a-fA-F0-9]{6}$/.test(value || '') ? value : '#62656A'; }
+  function duration(seconds) {
+    const n = Math.max(0, Math.floor(Number(seconds) || 0));
+    return `${String(Math.floor(n / 3600)).padStart(2, '0')}:${String(Math.floor(n / 60) % 60).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  }
+  function hours(seconds) { return new Intl.NumberFormat(loc(), { maximumFractionDigits: 2 }).format((Number(seconds) || 0) / 3600) + ' h'; }
+  function money(cents) { return new Intl.NumberFormat(loc(), { style: 'currency', currency: 'EUR' }).format((Number(cents) || 0) / 100); }
+  function dateTime(value) {
+    if (!value) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat(loc(), { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' }).format(date);
+  }
+  function normalizeId(value) {
+    const id = String(value || '').trim().replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) throw new Error(tr('core_invalid_id', 'Inserisci un ID birdesk valido, senza password o indirizzi web.'));
+    return id;
+  }
+  function connectionUri(id) { return 'birdesk://connection/new/' + encodeURIComponent(normalizeId(id)); }
+  function isAdmin(user) { return Boolean(user && (user.is_admin === true || user.role === 'admin')); }
+  // Only transport-confirmed time is shown. No client wall-clock starts at deep-link click.
+  function measuredSeconds(session) { return Math.max(0, Number(session.actual_seconds) || 0); }
+  function sessionLabel(session) {
+    return ({
+      requested: tr('sess_requested', 'In apertura'),
+      active: tr('sess_active', 'Collegata'),
+      closed: tr('sess_closed', 'Terminata'),
+      stopped: tr('sess_stopped', 'Terminata'),
+      expired: tr('sess_expired', 'Scaduta'),
+      rejected: tr('sess_rejected', 'Rifiutata'),
+    })[session.state] || session.state || tr('bill_pending', 'Da verificare');
+  }
+  function verificationLabel(session) {
+    return ({
+      native: tr('ver_native', 'Verificato dal dispositivo'),
+      pending: tr('ver_pending', 'In attesa'),
+      unverified: tr('ver_unverified', 'Da verificare'),
+      manual: tr('ver_manual', 'Registrazione manuale'),
+    })[session.verification] || tr('ver_unverified', 'Da verificare');
+  }
+  function billingLabel(value) {
+    return ({
+      draft: tr('bill_draft', 'Da verificare'),
+      confirmed: tr('bill_confirmed', 'Confermato'),
+      exported: tr('bill_exported', 'Esportato'),
+      pending: tr('bill_pending', 'Da verificare'),
+    })[value] || value || tr('bill_pending', 'Da verificare');
+  }
+  function canEditBilling(session) { return session.state === 'closed' && session.verification === 'native' && measuredSeconds(session) > 0 && !['confirmed','exported'].includes(session.billing_status) && !session.export_id; }
+  function reportQuery(values) {
+    const p = new URLSearchParams();
+    for (const key of ['from', 'to', 'customer_id', 'technician_id']) if (values[key]) p.set(key, values[key]);
+    return p.toString();
+  }
+  // ISO/IEC 16388 Code 39 widths: 9 alternating bar/space elements, 3 wide.
+  // Full ASCII escaping is deliberately not attempted; unsupported values retain a text label.
+  const code39 = {
+    '0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw',
+    '5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',
+    'A':'wnnnnwnnw','B':'nnwnnwnnw','C':'wnwnnwnnn','D':'nnnnwwnnw','E':'wnnnwwnnn',
+    'F':'nnwnwwnnn','G':'nnnnnwwnw','H':'wnnnnwwnn','I':'nnwnnwwnn','J':'nnnnwwwnn',
+    'K':'wnnnnnnww','L':'nnwnnnnww','M':'wnwnnnnwn','N':'nnnnwnnww','O':'wnnnwnnwn',
+    'P':'nnwnwnnwn','Q':'nnnnnnwww','R':'wnnnnnwwn','S':'nnwnnnwwn','T':'nnnnwnwwn',
+    'U':'wwnnnnnnw','V':'nwwnnnnnw','W':'wwwnnnnnn','X':'nwnnwnnnw','Y':'wwnnwnnnn',
+    'Z':'nwwnwnnnn','-':'nwnnnnwnw','.':'wwnnnnwnn',' ':'nwwnnnwnn','$':'nwnwnwnnn',
+    '/':'nwnwnnnwn','+':'nwnnnwnwn','%':'nnnwnwnwn','*':'nwnnwnwnn'
+  };
+  function code39SVG(input) {
+    const text = String(input ?? '');
+    if (!text || text.length > 64 || [...text].some(c => !code39[c] || c === '*')) return `<span class="tracking-text">${escape(input)}</span>`;
+    const bars = []; let x = 12;
+    for (const c of '*' + text + '*') {
+      [...code39[c]].forEach((w, index) => {
+        const width = w === 'w' ? 3 : 1;
+        if (index % 2 === 0) bars.push(`<rect x="${x}" y="2" width="${width}" height="30" fill="#000"/>`);
+        x += width;
+      });
+      x += 1;
+    }
+    const width = x + 12;
+    const aria = tr('barcode_aria', `Codice ${text}`, { code: text });
+    return `<svg role="img" aria-label="${escape(aria)}" width="${width}" height="46" viewBox="0 0 ${width} 46" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#fff"/>${bars.join('')}<text x="${width / 2}" y="43" font-family="monospace" font-size="9" text-anchor="middle" fill="#000">${escape(text)}</text></svg>`;
+  }
+  return { escape, safeColor, duration, hours, money, dateTime, normalizeId, connectionUri, isAdmin, measuredSeconds, sessionLabel, verificationLabel, billingLabel, canEditBilling, reportQuery, code39SVG };
+});

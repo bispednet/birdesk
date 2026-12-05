@@ -1,0 +1,119 @@
+{
+  "defects": {
+    "Computer": [
+      "Non si accende / Nessun segno di vita",
+      "Schermo nero / Linee verticali / Display rotto",
+      "Lento / Controllo virus / Pulizia sistema",
+      "Aggiornamento a Windows 11 con programmi",
+      "Disco danneggiato / Sostituzione con SSD veloce",
+      "Non carica / Alimentatore guasto",
+      "Batteria esausta / Non tiene carica",
+      "Tastiera / Touchpad difettoso o bloccato",
+      "Surriscaldamento / Pulizia ventola e pasta termica",
+      "Liquido versato / Trattamento ossido"
+    ],
+    "Smartphone": [
+      "Schermo rotto / Display nero / Touch bloccato",
+      "Vetro crepato con display funzionante",
+      "Batteria esausta / Non dura / Gonfia",
+      "Non carica / Connettore di ricarica guasto",
+      "Caduto in acqua / Liquido versato",
+      "Vetro posteriore crepato",
+      "Fotocamera non mette a fuoco / Vetro rotto",
+      "Non si sente audio / Microfono guasto"
+    ],
+    "Console": [
+      "Porta HDMI danneggiata / Nessun segnale TV",
+      "Non legge i dischi / Lettore bloccato",
+      "Surriscaldamento / Ventola rumorosa al massimo",
+      "Non si accende / LED lampeggiante",
+      "Controller con drift levette analogiche",
+      "Errore software / Ripristino sistema"
+    ],
+    "Tablet": [
+      "Vetro touch rotto / Display nero",
+      "Batteria degradata / Ricarica lenta",
+      "Non carica / Porta USB-C danneggiata",
+      "Bloccato su logo di avvio"
+    ]
+  },
+  "accessories": {
+    "Computer": [
+      "Solo computer (Nessun accessorio)",
+      "Alimentatore originale",
+      "Cavo alimentazione",
+      "Borsa / Custodia protettiva",
+      "Mouse / Chiavetta USB"
+    ],
+    "Smartphone": [
+      "Solo smartphone (Nessun accessorio)",
+      "Cavo di ricarica",
+      "Caricabatterie originale",
+      "Cover protettiva",
+      "Scatola originale"
+    ],
+    "Console": [
+      "Solo console",
+      "Cavo HDMI + Alimentazione",
+      "Controller originale",
+      "Cavo ricarica controller"
+    ],
+    "Tablet": [
+      "Solo tablet",
+      "Cavo + Alimentatore",
+      "Custodia / Cover tastiera",
+      "Penna touch / Apple Pencil"
+    ]
+  },
+  "brands": {
+    "Computer": [
+      "Apple Mac",
+      "HP",
+      "Lenovo",
+      "Asus",
+      "Acer",
+      "Dell",
+      "Toshiba",
+      "MSI",
+      "Assemblato"
+    ],
+    "Smartphone": [
+      "Apple iPhone",
+      "Samsung",
+      "Xiaomi",
+      "Huawei",
+      "Oppo",
+      "Google Pixel",
+      "Motorola",
+      "Realme"
+    ],
+    "Console": [
+      "Sony PlayStation (PS5/PS4)",
+      "Nintendo Switch",
+      "Microsoft Xbox"
+    ],
+    "Tablet": [
+      "Apple iPad",
+      "Samsung Galaxy Tab",
+      "Lenovo Tab",
+      "Xiaomi Pad"
+    ]
+  },
+  "backup_options": [
+    "Nessun dato da salvare (Può essere formattato)",
+    "Salvare Foto, Documenti e Cartelle Desktop",
+    "Backup Completo Dati (Foto, Posta, Rubrica)",
+    "Passaggio Dati Diretto su nuovo dispositivo",
+    "Recupero dati di emergenza da disco guasto"
+  ],
+  "device_types": [
+    "Computer",
+    "Smartphone",
+    "Console",
+    "Tablet"
+  ],
+  "customer_types": [
+    "Privato",
+    "Azienda"
+  ]
+}

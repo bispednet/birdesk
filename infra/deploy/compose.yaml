@@ -1,0 +1,65 @@
+name: birdesk
+services:
+  server:
+    build:
+      context: ../..
+      dockerfile: infra/deploy/Dockerfile
+    image: birdesk-server:2.0.0-rc.1
+    restart: unless-stopped
+    environment:
+      BIRDESK_ENV: production
+      BIRDESK_DATA_DIR: /data
+      BIRDESK_HTTP_BIND: 0.0.0.0:8090
+      BIRDESK_PUBLIC_URL: https://${BIRDESK_DOMAIN:?Configure infra/deploy/.env}
+      BIRDESK_NATIVE_API_URL: http://127.0.0.1:21114
+      BIRDESK_RENDEZVOUS_PORT: "21116"
+      BIRDESK_RELAY_HOST: ${BIRDESK_DOMAIN}
+      BIRDESK_REQUIRE_MFA: "true"
+      BIRDESK_SECRET_KEY: ${BIRDESK_SECRET_KEY:?Generate secrets first}
+      BIRDESK_BRIDGE_KEY: ${BIRDESK_BRIDGE_KEY:?Generate secrets first}
+      BIRDESK_ADMIN_USERNAME: ${BIRDESK_ADMIN_USERNAME:?Configure bootstrap admin}
+      BIRDESK_ADMIN_PASSWORD: ${BIRDESK_ADMIN_PASSWORD:?Generate bootstrap password}
+      BIRDESK_RELEASE_PUBLIC_KEY: ${BIRDESK_RELEASE_PUBLIC_KEY:-}
+      BIRDESK_SUPPORT_EMAIL: ${BIRDESK_SUPPORT_EMAIL:-negozio@bisped.net}
+      BIRDESK_SUPPORT_PHONE: ${BIRDESK_SUPPORT_PHONE:-+39 0565 31136}
+      RUST_LOG: warn
+    ports:
+      - "21115:21115"
+      - "21116:21116"
+      - "21116:21116/udp"
+      - "21117:21117"
+    volumes:
+      - birdesk-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:8090/readyz]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+  edge:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      BIRDESK_DOMAIN: ${BIRDESK_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Configure ACME email}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [backend]
+    depends_on:
+      server:
+        condition: service_healthy
+    security_opt: [no-new-privileges:true]
+volumes:
+  birdesk-data:
+  caddy-data:
+  caddy-config:
+networks:
+  backend:

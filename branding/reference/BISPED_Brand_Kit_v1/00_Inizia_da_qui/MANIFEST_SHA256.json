@@ -1,0 +1,895 @@
+{
+  "kit": "BISPED_Brand_Kit_v1",
+  "version": "1.0",
+  "date": "2026-11-22",
+  "excludes": [
+    "00_Inizia_da_qui/MANIFEST_SHA256.json"
+  ],
+  "files": [
+    {
+      "path": "00_Inizia_da_qui/LEGGIMI_PRIMA.txt",
+      "bytes": 2563,
+      "sha256": "70e3d05820e94aa20cdb61512df807459124a4d11c09ba5e9ec679bcb776c4eb"
+    },
+    {
+      "path": "00_Inizia_da_qui/VERIFICA_CONSEGNA.txt",
+      "bytes": 1593,
+      "sha256": "1eae1a82b8cbf4d49bc8b55576f664326586e423c94a97591a1e0f12f9409464"
+    },
+    {
+      "path": "01_Loghi/Archivio_Fonti/bisped_logo_storico_originale_450x98.png",
+      "bytes": 22211,
+      "sha256": "441e0a5b9f2e21c0840f91e22520651068e967fb4b31326d2ffc06f8da5121a4"
+    },
+    {
+      "path": "01_Loghi/Archivio_Fonti/bisped_simbolo_sito_originale_512x512.png",
+      "bytes": 204145,
+      "sha256": "28c037d63a49a7f4a4fd3f46ab2a5acd0327d36b7f2475a2e3390702e10a35a0"
+    },
+    {
+      "path": "01_Loghi/EPS_RGB/bisped_logo_bianco.eps",
+      "bytes": 10781,
+      "sha256": "dfce25f692196cd1cebc9d8f52488694d4020e95f0f04186c344c72939e48ce4"
+    },
+    {
+      "path": "01_Loghi/EPS_RGB/bisped_logo_colori_negativo.eps",
+      "bytes": 10805,
+      "sha256": "8beffa66ef0c247344e200d5c40028f45433e746439c708807d7674118daa581"
+    },
+    {
+      "path": "01_Loghi/EPS_RGB/bisped_logo_funzionale_colori.eps",
+      "bytes": 10830,
+      "sha256": "fd94a594ebdc3edce6c3486a1ba4753070fdea8b3e5dffaee302b5a6ddbf0173"
+    },
+    {
+      "path": "01_Loghi/EPS_RGB/bisped_logo_nero.eps",
+      "bytes": 10781,
+      "sha256": "4fe74ae8d050e650a8440b698d1c82332e82521ae64332bd9306b2e213eb3021"
+    },
+    {
+      "path": "01_Loghi/EPS_RGB/bisped_logo_scala_grigi.eps",
+      "bytes": 10799,
+      "sha256": "70b98b8883c8b92b4dc24c74680b7066444c8bf2f1b1bd2f9f03e0977430d38a"
+    },
+    {
+      "path": "01_Loghi/EPS_RGB/bisped_logo_storico_colori.eps",
+      "bytes": 10812,
+      "sha256": "c8178db296eb2bba2aeb13bf469dd1a50ef76c6c5ffba54586a74784e96c90f1"
+    },
+    {
+      "path": "01_Loghi/EPS_RGB/bisped_simbolo_bianco.eps",
+      "bytes": 5320,
+      "sha256": "4e5db589af482b3edf25143f5db2fb85273f1f360f258e5471d0b2e1c10e2b9d"
+    },
+    {
+      "path": "01_Loghi/EPS_RGB/bisped_simbolo_nero.eps",
+      "bytes": 5320,
+      "sha256": "e285e9529383e9ada8e9d0fbefb2132bcf132932a4b653ad46f9364f2ed31a75"
+    },
+    {
+      "path": "01_Loghi/EPS_RGB/bisped_simbolo_rosso.eps",
+      "bytes": 5340,
+      "sha256": "451e14707762f4af075aecfe2e3779b220d07c02cb73dd571383056882c490c2"
+    },
+    {
+      "path": "01_Loghi/LEGGIMI_LOGHI.txt",
+      "bytes": 6425,
+      "sha256": "ea16f3fd6bf267e71e3431607d2429c70e3abe9f18450a549a5849d0a966eaaa"
+    },
+    {
+      "path": "01_Loghi/PDF_CMYK_Nominale/bisped_logo_bianco_cmyk.pdf",
+      "bytes": 5646,
+      "sha256": "70d9592356996fd92310ea2489f666f6291d5553ea55ba9c5b24dd6e137adf30"
+    },
+    {
+      "path": "01_Loghi/PDF_CMYK_Nominale/bisped_logo_colori_negativo_cmyk.pdf",
+      "bytes": 5660,
+      "sha256": "4311c4a167c222488c0ea9956657762a74998a3abac4a2cc373991ce88d7707c"
+    },
+    {
+      "path": "01_Loghi/PDF_CMYK_Nominale/bisped_logo_funzionale_colori_cmyk.pdf",
+      "bytes": 5663,
+      "sha256": "9dfa6853f592108f67e986373145a553ed44e1a909936388cc1fa51ff1181b5d"
+    },
+    {
+      "path": "01_Loghi/PDF_CMYK_Nominale/bisped_logo_nero_cmyk.pdf",
+      "bytes": 5643,
+      "sha256": "6e2ad603698fb9ee5bee812ada381a4bed7a4fd6f78a7b2faf36289889345c2b"
+    },
+    {
+      "path": "01_Loghi/PDF_CMYK_Nominale/bisped_logo_scala_grigi_cmyk.pdf",
+      "bytes": 5656,
+      "sha256": "92c2c2594fff61d6e6a01b316927ad4c7614e034c0c1028b624dc1e838c87373"
+    },
+    {
+      "path": "01_Loghi/PDF_CMYK_Nominale/bisped_logo_storico_colori_cmyk.pdf",
+      "bytes": 5661,
+      "sha256": "5b42ae28b41f83c12caf74f60dd237ba776156b05a4324035fb734ebc0f74a28"
+    },
+    {
+      "path": "01_Loghi/PDF_CMYK_Nominale/bisped_simbolo_bianco_cmyk.pdf",
+      "bytes": 2772,
+      "sha256": "8436d70166e8ec51978371009faa48a8df194fedd56bcba3c55d9d053cd3ed10"
+    },
+    {
+      "path": "01_Loghi/PDF_CMYK_Nominale/bisped_simbolo_nero_cmyk.pdf",
+      "bytes": 2770,
+      "sha256": "d19b883dfd1b31ffc99f82b0d80bf2dd2d3e1721b2b1e5afc3164a405f5452b4"
+    },
+    {
+      "path": "01_Loghi/PDF_CMYK_Nominale/bisped_simbolo_rosso_cmyk.pdf",
+      "bytes": 2773,
+      "sha256": "69d5c0790318362e55374069cdcb7b109d6f426153abb4e9d9e488f670f04ebf"
+    },
+    {
+      "path": "01_Loghi/PDF_RGB/bisped_logo_bianco_rgb.pdf",
+      "bytes": 5623,
+      "sha256": "2a80e60c28e73dcaaeb9ae3fcacbb1ba915b92ab6eedb11a1fa042542ba5c2a2"
+    },
+    {
+      "path": "01_Loghi/PDF_RGB/bisped_logo_colori_negativo_rgb.pdf",
+      "bytes": 5640,
+      "sha256": "fc3629047859df41a665c68d67d8140f59eccbc2f8af67c2cfdc3e8be49da134"
+    },
+    {
+      "path": "01_Loghi/PDF_RGB/bisped_logo_funzionale_colori_rgb.pdf",
+      "bytes": 5652,
+      "sha256": "346a53b4cb23f8c5175be118f6ee112950a42e547d2f861f24635c9102052ee9"
+    },
+    {
+      "path": "01_Loghi/PDF_RGB/bisped_logo_nero_rgb.pdf",
+      "bytes": 5620,
+      "sha256": "3db676c323b1cb7c18b2e9b074279c2ff2c6f92fd4f129cceea725e80e5746e9"
+    },
+    {
+      "path": "01_Loghi/PDF_RGB/bisped_logo_scala_grigi_rgb.pdf",
+      "bytes": 5642,
+      "sha256": "1db2e613c686e93eb03331317f576d2fe6db1591dec57959ce865162a0f07acd"
+    },
+    {
+      "path": "01_Loghi/PDF_RGB/bisped_logo_storico_colori_rgb.pdf",
+      "bytes": 5644,
+      "sha256": "8f2afd59ae0e493e12ea19cb6e901ff34536e13e51f628746fc5478123171705"
+    },
+    {
+      "path": "01_Loghi/PDF_RGB/bisped_simbolo_bianco_rgb.pdf",
+      "bytes": 2749,
+      "sha256": "e07975b8425d94404e0a735a1790d367c3233db74392c801e178ef9eadafdcd8"
+    },
+    {
+      "path": "01_Loghi/PDF_RGB/bisped_simbolo_nero_rgb.pdf",
+      "bytes": 2746,
+      "sha256": "6066e7c7aef88a74a5cea3e0c92fd6e12a80740d14336306832eab4b6a5de78e"
+    },
+    {
+      "path": "01_Loghi/PDF_RGB/bisped_simbolo_rosso_rgb.pdf",
+      "bytes": 2754,
+      "sha256": "350d55fc2f6f0cbc778f52c3f4fb8350d67acf0820b4f0dfb1bc90fbd298bc68"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_avatar_1024px.png",
+      "bytes": 44169,
+      "sha256": "f788b34fc379bbd2b526bd490a6a44123c319e068d7495ab18bea39ec6fbf1d7"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_avatar_180px.png",
+      "bytes": 11905,
+      "sha256": "13f66b4d8c17d92fb5fa02204cb444de166550385ce1db17fb95c6bcf9dd4e7e"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_avatar_192px.png",
+      "bytes": 12590,
+      "sha256": "8408e12371f2e9c4ef367882e976d3115e5439f5d5ac0173d79e5a3108841015"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_avatar_32px.png",
+      "bytes": 1819,
+      "sha256": "2e5637ba230a17339d16d193cf0cd11b6771933f09fbda202d8722e6ec0c1beb"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_avatar_48px.png",
+      "bytes": 2883,
+      "sha256": "bd6fbbfea18f2218f5a1caf3c784eaaf38f237357ccd6be60e55aadd48a3cb08"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_avatar_512px.png",
+      "bytes": 35303,
+      "sha256": "b38fa5324d9a2f1c83884e9afad1514b1f171e5cfd091dec403cdc332ae34021"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_favicon.ico",
+      "bytes": 9779,
+      "sha256": "d5ef017a683546dec3bc1b60103e943bfd1c810dffb5ec42889d6f9cbb32074d"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_logo_funzionale_colori_2048px_bianco.png",
+      "bytes": 72510,
+      "sha256": "5a96ab4810e62d897eb26d9b7cde87da03671b018b5eb0834cb931aa224852dd"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_logo_funzionale_colori_512px_bianco.png",
+      "bytes": 16267,
+      "sha256": "a4e78c1ad5e22383808c0659a42fbcc824c01bf0990fff52b8ff157d85cd701a"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_logo_nero_2048px_bianco.png",
+      "bytes": 69333,
+      "sha256": "7c80f1e7451bb73acf8d792a02a27b344fa445cf0e155d1a9db7b09010fde1d0"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_logo_nero_512px_bianco.png",
+      "bytes": 13967,
+      "sha256": "60b879b5ae43009c8b0469218bc947535f575702755e110f21a8b068ebdf8d5f"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_logo_scala_grigi_2048px_bianco.png",
+      "bytes": 64243,
+      "sha256": "dad26cf86a945de273a3adcbe402fe70060c3fc8341e11a0b7e0f57e233f10a2"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_logo_scala_grigi_512px_bianco.png",
+      "bytes": 14219,
+      "sha256": "1f037e87b3442bb1c2f198109e26227a831cb723c7e54737d2a50062cc706c59"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_logo_storico_colori_2048px_bianco.png",
+      "bytes": 65303,
+      "sha256": "9807a73e5b6a2c9960c6e713cfe731ff297d9657fc26895e45a56595f40c9ef4"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_logo_storico_colori_512px_bianco.png",
+      "bytes": 14604,
+      "sha256": "74699abcc89262673b9bc0266e02e140a3ee0b16c162a90c9ebbbc734cac434e"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_simbolo_nero_512px_bianco.png",
+      "bytes": 21560,
+      "sha256": "095afbae94d38c5591ffcd30849d417d8f7fba40c1af452e92a0e73608d96da3"
+    },
+    {
+      "path": "01_Loghi/PNG_Sfondo_Bianco/bisped_simbolo_rosso_512px_bianco.png",
+      "bytes": 20526,
+      "sha256": "b60bdf30a84f56aa4f4de670b6493e2cd55899f1f7dfc378ecd8099429efeca1"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_bianco_1024px.png",
+      "bytes": 24427,
+      "sha256": "c4e7ba681016208bf8b0fb21d8093ddf5dcc264fbefdc07b2b6aaf27a9eb8726"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_bianco_2048px.png",
+      "bytes": 52944,
+      "sha256": "36ead97b0ab952b5675e1e6278d6deb2b776606e27a2a67e220a77fdd78634c0"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_bianco_4096px.png",
+      "bytes": 117048,
+      "sha256": "710e43c63781fe763e89559ab4997b513fa97cbd0a61910e25d763963e718e40"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_bianco_512px.png",
+      "bytes": 11688,
+      "sha256": "a283a02ca699e6962f2b71c2a267eb4fb58175c76ee5043312cfb38a608b1155"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_colori_negativo_1024px.png",
+      "bytes": 26783,
+      "sha256": "5ee62de106c679de6342d3e8d3853e6e1597bb9d0654b3fc0c034cfcaa787c08"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_colori_negativo_2048px.png",
+      "bytes": 57927,
+      "sha256": "b2389329ff9887c1a76d7ef43c5c2fd68547024f4c79f281a1a583ef50b67065"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_colori_negativo_4096px.png",
+      "bytes": 126884,
+      "sha256": "8cbc34195853b9cec8edee87328d73d7532035c9a7c09c3d7c24bbba6a3081d8"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_colori_negativo_512px.png",
+      "bytes": 12848,
+      "sha256": "2ab1322af01e5d80974eb32263fb89eb9f9863f8fa60b75a0b2480dd170d5a9e"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_funzionale_colori_1024px.png",
+      "bytes": 34618,
+      "sha256": "c55f0e7b43a72003b077947bde660fca130c96f81972fb2922259f746e70c9f5"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_funzionale_colori_2048px.png",
+      "bytes": 73623,
+      "sha256": "a15a9a4ab4fe34d9a933399bc7b30ed038957af804d9a5dc8069e5371eb51e9d"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_funzionale_colori_4096px.png",
+      "bytes": 158791,
+      "sha256": "d5dfad33d376f0a880c9b46a6b4b68af6dd9a316569609df55920b492f913390"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_funzionale_colori_512px.png",
+      "bytes": 16597,
+      "sha256": "0f998daccc9da813b9c89349b9193e6aaf119f7c58fde79b2bb340a7bfeed36f"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_nero_1024px.png",
+      "bytes": 26627,
+      "sha256": "ca869beaba3c2bc78f7c0c4961cf8c5362958603dd27701be765cd85faf466b6"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_nero_2048px.png",
+      "bytes": 58127,
+      "sha256": "f97e4cac4efc65b060af0df98a012cfecd7e73f0c25894c401e2113540196fcf"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_nero_4096px.png",
+      "bytes": 127540,
+      "sha256": "ea51339d0796ebec2b8258d98ccbee391399985de1c2ce0244b35325695a7846"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_nero_512px.png",
+      "bytes": 12416,
+      "sha256": "27f3e7a42bc883fa517db3f55341835f95f27ce38acf4b35ead98c5d95e2b8c3"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_scala_grigi_1024px.png",
+      "bytes": 35528,
+      "sha256": "b86b556f18ce34034c377261a6af7409d1413c3af5034b6f492f6daad999ab66"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_scala_grigi_2048px.png",
+      "bytes": 75766,
+      "sha256": "7320aefa8de8b7aa970d5628b229756ec05736baee625c04d7239ba708831ff9"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_scala_grigi_4096px.png",
+      "bytes": 164522,
+      "sha256": "641fd7cd9cee590213fafa2aa599c69a3db4fe57f98b52d7f39983206915829e"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_scala_grigi_512px.png",
+      "bytes": 16939,
+      "sha256": "b92e40fc02cc0d5fd8cf70d0b3956dcd4fbcdddadd1e9b45519203a93435e03c"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_storico_colori_1024px.png",
+      "bytes": 34325,
+      "sha256": "8000029f50ca3b3af3b4a0af2b01be33a5e1dda3b61d640ac455127f2d4ebe5b"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_storico_colori_2048px.png",
+      "bytes": 72903,
+      "sha256": "ce4c88657f05a43ccadc8b4aa79b36a9254c9b2cab8434237b36753143469cd7"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_storico_colori_4096px.png",
+      "bytes": 158884,
+      "sha256": "d7b3074e21aaa046b9036e666bd4fa6585fd8a969e5a065bebd979bc8509f9bc"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_logo_storico_colori_512px.png",
+      "bytes": 16349,
+      "sha256": "3adb69197fc96f3ccc8e80d0144da1b1a58a589831cd7b8335932ba116fe99e9"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_bianco_1024px.png",
+      "bytes": 37578,
+      "sha256": "85081ad66a2f6abebd9d634e9b34c709ad597e0a8ba0e56dfa499d8c8ed3ff09"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_bianco_128px.png",
+      "bytes": 4184,
+      "sha256": "3bf96a0af3d7662fc7fd1247f1fcdff5da21d66690f8a0cfdfae2381afeda23c"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_bianco_256px.png",
+      "bytes": 8247,
+      "sha256": "2950a2ba51cede35a61e283c5b2db29bc77888db945326b54889587b89b4edb8"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_bianco_512px.png",
+      "bytes": 17262,
+      "sha256": "5b2404ea486ff2f36cf732c17c375db91b872610a6f362b4fefba71d0ee1b82a"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_bianco_64px.png",
+      "bytes": 2269,
+      "sha256": "3f8f306a34d4885d043c87eaf0ea0f2d9af0a609b099f2fd1c3bad5fbdd69234"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_nero_1024px.png",
+      "bytes": 40757,
+      "sha256": "7856811a6bf54d523fe3e19bcd88597893212d6ce5dec6eb6bcf1087820cec26"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_nero_128px.png",
+      "bytes": 4356,
+      "sha256": "67466f33d3d81b6b3ff1deb1438e6ceaaa2f75ee5a800aaba1e31e3be7678a52"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_nero_256px.png",
+      "bytes": 8846,
+      "sha256": "9fc716bf0eba5d43e2c8938d8f1ca5287ab20f0b3e4984e495ac2b3b7bbbf7fb"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_nero_512px.png",
+      "bytes": 18690,
+      "sha256": "79540519dbca8c536f5725d655d458b92b5d6e36f0b4acd85f51c0001310651f"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_nero_64px.png",
+      "bytes": 2183,
+      "sha256": "15ce78951c5526baa7eebaea9878a04bbd108cb1d20636d5312d1831310f29eb"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_rosso_1024px.png",
+      "bytes": 45736,
+      "sha256": "17632f983786587e3db098e32d8d11aacaa236e5c9044238e2b2b05897873788"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_rosso_128px.png",
+      "bytes": 5128,
+      "sha256": "0266b5e0c906b7ae1b3150204e770cf941475d5a2d26a75d708b13b3dbc7d19f"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_rosso_256px.png",
+      "bytes": 10128,
+      "sha256": "b44bceccc3c38b2a11f4566b9789eb2370559773d50540488de36034482a4fbb"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_rosso_512px.png",
+      "bytes": 21107,
+      "sha256": "e756e6ed96c642188b27d94d652ede2aad98a34f306ce070f70d790c7750c1fc"
+    },
+    {
+      "path": "01_Loghi/PNG_Trasparenti/bisped_simbolo_rosso_64px.png",
+      "bytes": 2722,
+      "sha256": "8984ee5b97ce2b29f6828a8e9dedf3aad209d56ea9b9a6867286530971f42cc1"
+    },
+    {
+      "path": "01_Loghi/SVG/bisped_logo_bianco.svg",
+      "bytes": 10327,
+      "sha256": "abe57cca0c0d108b950887552f2fe16becb947bca67d1cbfbc8938ea770a6861"
+    },
+    {
+      "path": "01_Loghi/SVG/bisped_logo_colori_negativo.svg",
+      "bytes": 10345,
+      "sha256": "51749282d35232f3dc9df55d8e69d3cb7de28bc923511bfbd58af5b4eca05ac6"
+    },
+    {
+      "path": "01_Loghi/SVG/bisped_logo_funzionale_colori.svg",
+      "bytes": 10349,
+      "sha256": "eaf8527d3d01fd21211880f931c067abbb9624c248428091f94c72714c8f32e4"
+    },
+    {
+      "path": "01_Loghi/SVG/bisped_logo_nero.svg",
+      "bytes": 10323,
+      "sha256": "93b16950472d4c65af3c6d43292c70334e6c5b2c598d7ab8fa89cd86a7df536e"
+    },
+    {
+      "path": "01_Loghi/SVG/bisped_logo_scala_grigi.svg",
+      "bytes": 10337,
+      "sha256": "ec31606f0c7c43bf7bdbe66f9cfb4b21b85d45634280ddb1ee2533898836a4c6"
+    },
+    {
+      "path": "01_Loghi/SVG/bisped_logo_storico_colori.svg",
+      "bytes": 10343,
+      "sha256": "9e715b0056d5bb72dd191c88cca8760e9c480b187e1b98465736196b2f09d557"
+    },
+    {
+      "path": "01_Loghi/SVG/bisped_simbolo_bianco.svg",
+      "bytes": 3821,
+      "sha256": "ae04cb638c65632bbf40bf5a7581dcb3ac4eeeb6465dd1f9edbaeabd1be30ba0"
+    },
+    {
+      "path": "01_Loghi/SVG/bisped_simbolo_nero.svg",
+      "bytes": 3817,
+      "sha256": "739541a64f71311b9d30fc8e0fa702c01de78d2ad9d14da26f62f9fe818c6afa"
+    },
+    {
+      "path": "01_Loghi/SVG/bisped_simbolo_rosso.svg",
+      "bytes": 3819,
+      "sha256": "21a9978f4fa449af8244fdda01bad55c82a6bff8ac1533019da36d730d4c90d8"
+    },
+    {
+      "path": "01_Loghi/Specifiche/bisped_geometria_tracciati.json",
+      "bytes": 50207,
+      "sha256": "96853c2a36b3a442e6950b2a9fdaa3357f0665f6a5ed967e0af29ff979beb7b7"
+    },
+    {
+      "path": "01_Loghi/Specifiche/verifica_tecnica_loghi.json",
+      "bytes": 12969,
+      "sha256": "ab11457d8768888dcb6ef3c75f4faa5f9a95b603d11d2e4a29e1818c07b746ac"
+    },
+    {
+      "path": "02_Manuale/BISPED_Manuale_Brand_v1.pdf",
+      "bytes": 446780,
+      "sha256": "22ca1cac86a0e3d9c0baa9c23b9800a9f0d1968308f173b4d56b15f723105663"
+    },
+    {
+      "path": "02_Manuale/BISPED_Manuale_Brand_v1_editabile.html",
+      "bytes": 407548,
+      "sha256": "656a2c2bc1f4b9a9f327c5f41815bd6ac6138c5af3084ff47e42b2f8f57c66e7"
+    },
+    {
+      "path": "02_Manuale/BISPED_Panoramica_Brand.pdf",
+      "bytes": 71565,
+      "sha256": "d31b0e34fff42fcc0f22e8b583849b63b000b5b052dfacd0e8a52d2b48221d6a"
+    },
+    {
+      "path": "02_Manuale/BISPED_Panoramica_Brand.png",
+      "bytes": 143667,
+      "sha256": "061a692a922d794faa973285cc6ae5414f275a41e8f726068f285f81a3058e98"
+    },
+    {
+      "path": "02_Manuale/BISPED_Scheda_Rapida_Designer.pdf",
+      "bytes": 71846,
+      "sha256": "46cdb347007ab74957b2d5089804c50bf07d14077876afd9974594d2a31a6240"
+    },
+    {
+      "path": "03_Palette/BISPED_Scheda_Palette.pdf",
+      "bytes": 50085,
+      "sha256": "6fe370ef3ef622a02f559fe12d4d53b78bd365706a2a5a6040ae65463fde4e04"
+    },
+    {
+      "path": "03_Palette/BISPED_design_tokens.json",
+      "bytes": 6135,
+      "sha256": "d124026e56c1fc9f13025fc900b611e24fe8a98f005735b6d319c18c465d68d3"
+    },
+    {
+      "path": "03_Palette/BISPED_palette.ase",
+      "bytes": 1458,
+      "sha256": "1509d8957859e4edd610c844854b3757ccbccca512fa620a6d8b6d5ef059d16e"
+    },
+    {
+      "path": "03_Palette/BISPED_palette.gpl",
+      "bytes": 289,
+      "sha256": "8d8353dee6298b8793ed51fe0cc6aa5746e4874144bd26bee4a72a906c65a39a"
+    },
+    {
+      "path": "03_Palette/BISPED_tokens.css",
+      "bytes": 2120,
+      "sha256": "913aab0290e360920acc6beef108bc5778a2e944bd7da52ad37387387c7c4ef1"
+    },
+    {
+      "path": "03_Palette/LEGGIMI_PALETTE.txt",
+      "bytes": 4367,
+      "sha256": "04b1332e5b890801b6d745f299e46a0d9051646217ccb38cddb9bb51bd33f04e"
+    },
+    {
+      "path": "03_Palette/Tabella_contrasti.txt",
+      "bytes": 1006,
+      "sha256": "c35a1f0ad72bf7c2892b44cc14077d167e2e466d609bd629e0d9457ae258636b"
+    },
+    {
+      "path": "03_Palette/contrast_pairs.json",
+      "bytes": 4852,
+      "sha256": "cb1ec6f9c8cf3f7ef0b28992f3ba45993ea7750b5b4c5fa1173d35e195cd3756"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-Black.ttf",
+      "bytes": 419968,
+      "sha256": "6342d3ea6dc088b43867f615e807d898adf100c93edb978b8e52c5eb71a264da"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-BlackItalic.ttf",
+      "bytes": 428036,
+      "sha256": "1737f7d5b391520e9adcc3ea8c730a0854fe6fdd9b9c93c4100c89beb215a931"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-Bold.ttf",
+      "bytes": 420428,
+      "sha256": "288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-BoldItalic.ttf",
+      "bytes": 425296,
+      "sha256": "948405a16cdc62701da5f4005ed068ca5f4d27061d98f7974ccfc37831d9581d"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-ExtraBold.ttf",
+      "bytes": 421796,
+      "sha256": "e6756ad5690b77606aa62249a7b420d9902d45cae4b0048a24911fd4324b0a22"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-ExtraBoldItalic.ttf",
+      "bytes": 428284,
+      "sha256": "31b58a00cb9e8d00cb936057285282310e81d2f834461264c543c96983af64a6"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-ExtraLight.ttf",
+      "bytes": 414676,
+      "sha256": "f3c7079d9eb4a799251a844acea9eb55f99094479306e2ac1bee875dd9f7ae80"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-ExtraLightItalic.ttf",
+      "bytes": 420260,
+      "sha256": "22fca887d9a9336e8a29601b19683947a57b53911c74e251c3657ee798635275"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-Italic.ttf",
+      "bytes": 417388,
+      "sha256": "bbc051dd204b5019a1aa0bc0ae2aa8a05ab13e7a3f979fa357631dc7feb6833a"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-Light.ttf",
+      "bytes": 412844,
+      "sha256": "164414f0aacbe98a7e64addc43f7b3bfd2e32f7b90e101feeab227f14c371bda"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-LightItalic.ttf",
+      "bytes": 419468,
+      "sha256": "c3f9efa776957eefaeac8a2991a990fd1bba6cb928dbaeab7abd0655f3a7693c"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-Medium.ttf",
+      "bytes": 417300,
+      "sha256": "97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-MediumItalic.ttf",
+      "bytes": 423452,
+      "sha256": "51c2c8d7c36f7c26e6e2678b5c3069b329bde9a081154553b0f5bc2d4fc14075"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-Regular.ttf",
+      "bytes": 411640,
+      "sha256": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-SemiBold.ttf",
+      "bytes": 419744,
+      "sha256": "78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-SemiBoldItalic.ttf",
+      "bytes": 423976,
+      "sha256": "eff2930c3d3b35d3fcf5f76252b6baef4c3e907d9d2fde1d16cf5d417f8deef4"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-Thin.ttf",
+      "bytes": 406736,
+      "sha256": "22453f995345e5618d539315a8501f4c74ca41d1898ce44e7d1b8206f0d097d4"
+    },
+    {
+      "path": "04_Font/Desktop_TTF/Inter-ThinItalic.ttf",
+      "bytes": 413532,
+      "sha256": "d89ffb2849ef91246283de40a929f671b6e0c8ad1c235701f9362fb0406b4cce"
+    },
+    {
+      "path": "04_Font/LEGGIMI_FONT.md",
+      "bytes": 5068,
+      "sha256": "1033ccf9a83bccc6170af0bc1f410920a9bbbb58668e39612fbbc716d23d809f"
+    },
+    {
+      "path": "04_Font/LICENSE_Inter_OFL-1.1.txt",
+      "bytes": 4380,
+      "sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a"
+    },
+    {
+      "path": "04_Font/Variable/InterVariable-Italic.ttf",
+      "bytes": 910252,
+      "sha256": "d6f1f6a172d9e588438db9f986fd5cfad7b30f644374080a8a9d4d91e344586f"
+    },
+    {
+      "path": "04_Font/Variable/InterVariable.ttf",
+      "bytes": 879708,
+      "sha256": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-Black.woff2",
+      "bytes": 111668,
+      "sha256": "12ed0eed6749099b46c7b2e8198dc30c2d7e0f2a4e5fb1d12f0b6ae2c4f33cc4"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-BlackItalic.woff2",
+      "bytes": 118420,
+      "sha256": "308e101141e9dee3b6b121614da03969eb8179886975a9eeb5348021b04368fe"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-Bold.woff2",
+      "bytes": 114840,
+      "sha256": "fa888127b6da015b65569f0351f3b5c391ad928904951f1c20e9f8462a8d95ea"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-BoldItalic.woff2",
+      "bytes": 121500,
+      "sha256": "4a10532d76c90c4597c0ad4bfc9284600e597d3012dd1ec16c1d44e0ad0058ab"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-ExtraBold.woff2",
+      "bytes": 114856,
+      "sha256": "6f75025856f8db1b2186e9cb89be9de9894932c8b7b20f4df5e65916ff714e34"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-ExtraBoldItalic.woff2",
+      "bytes": 121516,
+      "sha256": "53bb20ba292e2ac28a0777bf0f56f31b98be432a3cc04359e2eb608c758349c7"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-ExtraLight.woff2",
+      "bytes": 112728,
+      "sha256": "ba4fc81dbb25871f1bcabc664b1e37703fca0a05f7248a923e7db497c6d211cc"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-ExtraLightItalic.woff2",
+      "bytes": 119320,
+      "sha256": "38bad3a6a9ad1a7fcd8082e6423ba5e0baea16598f2cf304e527844f697e32b2"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-Italic.woff2",
+      "bytes": 117700,
+      "sha256": "2d078cb3bc8f934740d53b39dd23b0678f2f97477e49ec785dd9d8acd8b96bfc"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-Light.woff2",
+      "bytes": 112592,
+      "sha256": "e111a1e2ad914ccda9179b95e83fb10234dd52a1932e0b93c480476227983fd9"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-LightItalic.woff2",
+      "bytes": 119608,
+      "sha256": "050265b27d11860a26c66c054210852661abb5d229c4e0bb3525757a830f3790"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-Medium.woff2",
+      "bytes": 114348,
+      "sha256": "0ff3e94614e1493eb556314fd247ae6c4a85a7783b4cc86be539940cf83f2a48"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-MediumItalic.woff2",
+      "bytes": 120784,
+      "sha256": "1b0df503de488a92082a8c5d72ddc4c0229183ceb645ae1c25c2d0d63778517c"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-Regular.woff2",
+      "bytes": 111268,
+      "sha256": "e06f6b1bc553aaea4e4668023ed0ab0a147129c3107f511bc7d03d361b0ae085"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-SemiBold.woff2",
+      "bytes": 114812,
+      "sha256": "5cb7103e4e605989afebc03d989c79201e54b21b5183db33981f70db9178a301"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-SemiBoldItalic.woff2",
+      "bytes": 121416,
+      "sha256": "5e2a2bc3b5b9af0644f005693b10499dab18065d6aedbf46c8b74ccede27daeb"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-Thin.woff2",
+      "bytes": 109548,
+      "sha256": "70ca998635d9fc627dede8108f04d0989e6e03346183f0ad0917723e790f6973"
+    },
+    {
+      "path": "04_Font/Web_WOFF2/Inter-ThinItalic.woff2",
+      "bytes": 116880,
+      "sha256": "930d666b74e0dc0c26c2821f5643b701f8a41beaf3bb95ce146298104f29169c"
+    },
+    {
+      "path": "04_Font/font-manifest.json",
+      "bytes": 11759,
+      "sha256": "e6ae08fce2e172c5d4b145e6c32cb3b3dff9c11b84859c468b333baaebca3356"
+    },
+    {
+      "path": "04_Font/inter-fonts.css",
+      "bytes": 3119,
+      "sha256": "706a5aeec587e88945c730c457c40763f479e4692878e04f11f79da7e6de2ab0"
+    },
+    {
+      "path": "05_Modelli/Biglietto_visita/bisped_biglietto_85x55_bleed3_stampa_CMYK.pdf",
+      "bytes": 54793,
+      "sha256": "daa99701aa1a4f40d40a968ef37e1b260511e1190ebf4ba599077fdddb30a9e4"
+    },
+    {
+      "path": "05_Modelli/Biglietto_visita/bisped_biglietto_fronte_85x55_bleed3.svg",
+      "bytes": 11567,
+      "sha256": "482432c574c76399c33ebf54f60fb4be03202d1a4b064486301e92b416a19764"
+    },
+    {
+      "path": "05_Modelli/Biglietto_visita/bisped_biglietto_retro_85x55_bleed3.svg",
+      "bytes": 1967,
+      "sha256": "c6c43d2c874589876eccc6fb012541e2d9bc48b6ede369a32e0ea34092201cdf"
+    },
+    {
+      "path": "05_Modelli/Carta_intestata/bisped_carta_intestata_A4.svg",
+      "bytes": 14518,
+      "sha256": "d61a71099606b56e5ae03262a4d761b9af18622a7092b60928dc3f2f12e93c9e"
+    },
+    {
+      "path": "05_Modelli/Carta_intestata/bisped_carta_intestata_A4_stampa_CMYK.pdf",
+      "bytes": 54857,
+      "sha256": "5373196310541a0978a35c9b6b73da9f59f2edb533ab508222bfe6a7ebdf9482"
+    },
+    {
+      "path": "05_Modelli/LEGGIMI_Modelli.md",
+      "bytes": 5009,
+      "sha256": "2f21d9231cf7b0f93ee2ded7547570677b10349697688cfc607fc210d5085a6f"
+    },
+    {
+      "path": "05_Modelli/Scheda_offerta/bisped_scheda_offerta_A4.svg",
+      "bytes": 15778,
+      "sha256": "393858e349e801afdf5a069c6cbdf55d488320a3cf109145554c11f3c1115e01"
+    },
+    {
+      "path": "05_Modelli/Scheda_offerta/bisped_scheda_offerta_A4_stampa_CMYK.pdf",
+      "bytes": 55146,
+      "sha256": "71c4803a6061814552594c50ac4e5ed6a0d97382501167b67070a71d1d372a59"
+    },
+    {
+      "path": "06_Social/LEGGIMI_Social.md",
+      "bytes": 2609,
+      "sha256": "36381990e56819a6b4c081dffe51aa7af83c9f753f6fa2d2ba0027ae593ad5d1"
+    },
+    {
+      "path": "06_Social/bisped_social_AI_1080x1350.png",
+      "bytes": 113748,
+      "sha256": "b5fe374d2f9bab2f88bb151fdeb50587d6c1c5f1c64ab5718da26e6ddb34bee0"
+    },
+    {
+      "path": "06_Social/bisped_social_AI_1080x1350.svg",
+      "bytes": 13319,
+      "sha256": "0bb52772b90a0f5ba9c2a121c7ca02cf2d771a70f8083b3485a847730995292f"
+    },
+    {
+      "path": "06_Social/bisped_social_hardware_1080x1080.png",
+      "bytes": 68775,
+      "sha256": "50ef9d717f9e95836194c2460c3c6856d5063565d643cc2610011cf73d41b97b"
+    },
+    {
+      "path": "06_Social/bisped_social_hardware_1080x1080.svg",
+      "bytes": 12428,
+      "sha256": "c64da718ee1c0ae4c9c71c79f6a93672e135aba241046037d036b3a2c4dd3b66"
+    },
+    {
+      "path": "06_Social/bisped_story_1080x1920.png",
+      "bytes": 91948,
+      "sha256": "bee012327e16a488b4e170d23c06ee27d425d64678bbb90f15ea99c4d0ccc311"
+    },
+    {
+      "path": "06_Social/bisped_story_1080x1920.svg",
+      "bytes": 12493,
+      "sha256": "98c8d0ecad75546765667c8a562f26992ddeeb8c489883fc058002fe80718e6b"
+    },
+    {
+      "path": "07_Digital/Firma_email/LEGGIMI_Firma_email.md",
+      "bytes": 2670,
+      "sha256": "840f26074d145ac82635dea121942991bbada1159079346f3880c6e6523d37f3"
+    },
+    {
+      "path": "07_Digital/Firma_email/bisped_firma_email.html",
+      "bytes": 1369,
+      "sha256": "121f1c7379b3041f370bf48ba388db12d51f709b3544c55a2d01f51dc062f43a"
+    },
+    {
+      "path": "07_Digital/Firma_email/bisped_firma_email_testo.txt",
+      "bytes": 133,
+      "sha256": "0b65e3b63989413a539d3db3e847fceef31fed46112fec7bcc76c4a6feae2e85"
+    },
+    {
+      "path": "07_Digital/Firma_email/bisped_logo_firma.png",
+      "bytes": 34618,
+      "sha256": "c55f0e7b43a72003b077947bde660fca130c96f81972fb2922259f746e70c9f5"
+    },
+    {
+      "path": "07_Digital/LEGGIMI_DIGITAL.txt",
+      "bytes": 933,
+      "sha256": "92ee35d331ad26caf86f8b4a8ee372f6412da592fac66c35b330c488410782e1"
+    },
+    {
+      "path": "08_Originali_e_fonti/FONTI_E_PROVENIENZA.txt",
+      "bytes": 1656,
+      "sha256": "f5d334c45944c0c934c0c896f8a8f94c325e179bbcb141551af78ec97b745893"
+    },
+    {
+      "path": "08_Originali_e_fonti/bisped_logo_originale_450x98.png",
+      "bytes": 22211,
+      "sha256": "441e0a5b9f2e21c0840f91e22520651068e967fb4b31326d2ffc06f8da5121a4"
+    },
+    {
+      "path": "08_Originali_e_fonti/bisped_simbolo_riferimento_sito_512x512.png",
+      "bytes": 204145,
+      "sha256": "28c037d63a49a7f4a4fd3f46ab2a5acd0327d36b7f2475a2e3390702e10a35a0"
+    }
+  ]
+}

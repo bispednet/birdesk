@@ -1,0 +1,26 @@
+BISPED - VERIFICA DI CONSEGNA v1.0
+
+Controlli completati sul pacchetto del 22 novembre 2026:
+- Manuale: 26 pagine renderizzate e ispezionate, con revisioni grafiche.
+- Logo: 9 SVG con tracciati, senza bitmap incorporate o font da installare.
+- PDF logo: 18 file vettoriali, nessuna immagine raster e nessuna risorsa font.
+- PDF logo nero: riempimenti soltanto K100. Bianco negativo: foratura 0/0/0/0.
+- PNG trasparenti: RGBA con pixel trasparenti e opachi; profilo sRGB incluso.
+- EPS: 9 file RGB con grafica vettoriale, senza bitmap o testo attivi.
+- Inter: font originali, caratteri italiani e simbolo euro presenti.
+- Palette ASE: gruppi e campioni riletti con parser binario.
+- Contrasti: calcolo da valori sRGB; rapporto normale AA valutato senza arrotondare.
+- Modelli stampa: 4 pagine PDF, senza raster; font Inter incorporati.
+- Biglietti: due pagine; taglio 85x55mm, pagina/abbondanza91x61mm.
+- Social: dimensioni1080x1080,1080x1350,1080x1920 verificate.
+- Firma email: testi e link presenti, logo225px con altezza automatica.
+- Coerenza: palette, misure, minimi, font e margini allineati fra le cartelle.
+
+Limiti dichiarati:
+- Ricostruzione vettoriale da raster; non originale d'archivio.
+- CMYK nominali senza conversione ICC certificata. PDF/X non dichiarato.
+- Nessun riferimento Pantone assegnato senza campione fisico.
+- Le prove su carta, materiali speciali e nei client email restano verifiche di produzione.
+- I modelli contengono campi da compilare e dati amministrativi da confermare.
+
+MANIFEST_SHA256.json elenca dimensioni e impronte dei file del kit, escluso se stesso.

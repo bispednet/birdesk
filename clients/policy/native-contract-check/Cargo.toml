@@ -1,0 +1,18 @@
+[package]
+name = "birdesk-native-contract-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Isolated check of the actual client modules, without desktop capture libraries.
+[workspace]
+
+[features]
+birdesk-lite = []
+
+[dependencies]
+hbb_common = { path = "../../native/libs/hbb_common" }
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }

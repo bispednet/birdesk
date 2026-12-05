@@ -1,0 +1,28 @@
+{
+  "version": "2.0.0-rc.1",
+  "date": "2026-12-03",
+  "surface": "production technician HTML/CSS/JS copied to isolated QA harness",
+  "data": "synthetic only; visually labelled",
+  "mock_api": true,
+  "mock_in_production": false,
+  "checked": [
+    "Desktop remote workspace layout",
+    "Repair list and repair dialog",
+    "Intake wizard labels",
+    "Reports layout",
+    "Navigation and dialog controls"
+  ],
+  "regressions_fixed": [
+    "Ambiguous wizard field labels",
+    "Raw native/pending status labels",
+    "Billing actions incorrectly shown for active/unverified sessions"
+  ],
+  "not_checked": [
+    "Authentication through real browser UI",
+    "Every form on every viewport",
+    "Native client UI",
+    "Mobile touchscreen acceptance"
+  ],
+  "api_evidence": "monolith-http.json",
+  "scope_note": "Visual evidence does not substitute the separate real-process HTTP integration tests."
+}

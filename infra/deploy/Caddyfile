@@ -1,0 +1,32 @@
+{
+    email {$ACME_EMAIL}
+    admin off
+}
+{$BIRDESK_DOMAIN} {
+    encode zstd gzip
+    request_body {
+        max_size 1MB
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+    # Native admission endpoint is reachable only within the application container.
+    @internal path /birdesk/v1/internal/* /internal/*
+    handle @internal {
+        respond 404
+    }
+    handle /ws/id {
+        reverse_proxy server:21118
+    }
+    handle /ws/relay {
+        reverse_proxy server:21119
+    }
+    handle {
+        reverse_proxy server:8090
+    }
+}

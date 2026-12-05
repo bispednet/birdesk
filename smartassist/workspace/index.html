@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>birdesk · Area tecnici bisped</title>
+  <link rel="stylesheet" href="/smartassist/style.css">
+  <link rel="stylesheet" href="/smartassist/workspace.css">
+  <link rel="icon" href="/smartassist/assets/birdesk-icon.svg">
+  <script src="/smartassist/i18n.js"></script>
+  <script src="/smartassist/theme.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspaceMain" data-i18n="skip_to_content">Vai al contenuto</a>
+  <div id="authScreen"></div>
+  <div id="workspace" hidden>
+
+  <header class="workspace-header">
+    <a class="workspace-brand" href="/smartassist/" aria-label="birdesk, area tecnici"><img class="logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><span data-i18n="brand_area">AREA TECNICI</span></a>
+    <nav class="workspace-nav" data-i18n-aria="nav_label" aria-label="Area di lavoro">
+      <button type="button" data-view="repairs" class="nav-tab-btn active" data-i18n="nav_repairs">Interventi</button>
+      <button type="button" data-view="customers" class="nav-tab-btn" data-i18n="nav_customers">Clienti</button>
+      <button type="button" data-view="tickets" class="nav-tab-btn"><span data-i18n="nav_tickets">Richieste</span> <span id="ticketCount" class="nav-count" hidden>0</span></button>
+      <button type="button" data-view="reports" class="nav-tab-btn" data-i18n="nav_reports">Report e ore</button>
+      <button type="button" data-view="remote" class="nav-tab-btn"><span data-i18n="nav_remote">Teleassistenza</span> <span id="newDeviceBadge" class="nav-count" hidden>0</span></button>
+    </nav>
+    <div class="workspace-account">
+      <button type="button" data-lang-toggle class="lang-toggle-sa" title="Passa a Inglese (English)" aria-label="Passa a Inglese (English)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        <span data-lang-label>EN</span>
+      </button>
+      <button type="button" data-theme-toggle class="theme-toggle-sa" title="Cambia tema" aria-label="Cambia tema">
+        <svg data-icon-sun class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M5.64 5.64l1.41 1.41m9.9 9.9 1.41 1.41M3 12h2m14 0h2M5.64 18.36l1.41-1.41m9.9-9.9 1.41-1.41"/></svg>
+        <svg data-icon-moon width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+        <span data-theme-label>Chiaro</span>
+      </button>
+      <button type="button" id="optionsButton" class="account-options-pill" data-i18n-title="nav_options" title="Opzioni"><span aria-hidden="true">⚙</span><span class="account-options-label" data-i18n="nav_options">Opzioni</span></button>
+      <button type="button" id="securityButton" class="account-chip"><span id="userInitial">B</span><span id="userName">Tecnico</span><span aria-hidden="true">⌄</span></button>
+    </div>
+  </header>
+  <div class="workspace-banner"><span><span class="live-dot"></span><span id="serverStatus" data-i18n="connecting_store">Connessione al gestionale…</span></span><span id="shopNameHeader">Bisped</span><span id="shopTaglineHeader" data-i18n="shop_tagline_default">Assistenza, in un unico posto.</span><button type="button" id="logoutButton" class="text-button" data-i18n="nav_logout">Esci</button></div>
+  <div class="container" id="workspaceMain" tabindex="-1">
+    <div class="workspace-heading"><div><p class="eyebrow" id="sectionEyebrow" data-i18n="vw_repairs_eyebrow">SMARTASSIST · INTERVENTI</p><h1 id="sectionTitle" data-i18n="vw_repairs_title">Elenco assistenze.</h1><p id="sectionDescription" data-i18n="vw_repairs_desc">Dalla più recente alle precedenti. Cerca per nome, telefono, dispositivo o stato.</p></div><div class="heading-actions"><button type="button" class="btn btn-secondary" id="refreshWorkspace" data-i18n-title="btn_refresh_title" title="Aggiorna dati" data-i18n="btn_refresh">↻ Aggiorna</button><button type="button" class="btn btn-primary" data-bind-click="0" data-i18n="btn_new_intake">＋ Ingresso apparato</button></div></div>
+    <div id="globalNotice" role="status" aria-live="polite" hidden></div>
+    <section id="remoteView" class="view-panel" style="display:none"></section>
+    <section id="ticketsView" class="view-panel" style="display:none"></section>
+    <section id="reportsView" class="view-panel" style="display:none"></section>
+    <section id="securityView" class="view-panel" style="display:none"></section>
+
+
+    <!-- KPI Stats Bar -->
+    <section class="stats-grid" id="repairStats">
+      <div class="stat-card">
+        <div class="stat-icon blue">🛠️</div>
+        <div>
+          <div class="stat-value" id="statOpen">0</div>
+          <div class="stat-label" data-i18n="kpi_open">In Lavorazione / Aperte</div>
+        </div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-icon amber">⏳</div>
+        <div>
+          <div class="stat-value" id="statWaiting">0</div>
+          <div class="stat-label" data-i18n="kpi_waiting">In Attesa Ricambi</div>
+        </div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-icon emerald">📦</div>
+        <div>
+          <div class="stat-value" id="statReady">0</div>
+          <div class="stat-label" data-i18n="kpi_ready">Pronte per Ritiro</div>
+        </div>
+      </div>
+
+      <div class="stat-card">
+        <div class="stat-icon purple">💰</div>
+        <div>
+          <div class="stat-value" id="statRevenue">€ 0.00</div>
+          <div class="stat-label" data-i18n="kpi_revenue">Incasso Mese Corrente</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Filter & Search Bar -->
+    <section class="filter-bar" id="filtersSection">
+      <div class="filter-field">
+        <label for="nameFilter" data-i18n="flt_name">Nome cliente</label>
+        <input type="text" id="nameFilter" class="filter-input" data-i18n-ph="flt_name_ph" placeholder="Cognome, nome o azienda…">
+      </div>
+
+      <div class="filter-field">
+        <label for="phoneFilter" data-i18n="flt_phone">Numero di telefono</label>
+        <input type="tel" id="phoneFilter" class="filter-input" data-i18n-ph="flt_phone_ph" placeholder="Cellulare o fisso…">
+      </div>
+
+      <div class="filter-field filter-field-wide">
+        <label for="searchInput" data-i18n="flt_search">Ricerca rapida</label>
+        <div class="search-input-wrapper">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="searchInput" class="search-input" data-i18n-ph="flt_search_ph" placeholder="N° scheda, dispositivo, marca, difetto, seriale o tracking…" aria-label="Cerca riparazioni">
+        </div>
+      </div>
+
+      <div class="filter-field">
+        <label for="categoryFilter" data-i18n="flt_category">Categoria</label>
+        <select id="categoryFilter" class="select-filter" aria-label="Filtra per categoria">
+          <option value="" data-i18n="flt_all_categories">Tutte le categorie</option>
+          <option value="Computer">Computer</option>
+          <option value="Smartphone">Smartphone</option>
+          <option value="Console">Console</option>
+          <option value="Tablet" data-i18n="cat_tablet">Tablet / Altro</option>
+        </select>
+      </div>
+
+      <div class="filter-field">
+        <label for="stateFilter" data-i18n="flt_state">Stato</label>
+        <select id="stateFilter" class="select-filter" data-bind-change="1" aria-label="Filtra per stato">
+          <option value="" data-i18n="flt_all_states">Tutti gli Stati</option>
+          <option value="active" data-i18n="flt_active_states">In lavorazione (escl. chiuse)</option>
+          <option value="100" data-i18n="st_100">Aperta / In Carico</option>
+          <option value="200" data-i18n="st_200">Attesa Preventivo</option>
+          <option value="300" data-i18n="st_300">Inviata a Lab</option>
+          <option value="400" data-i18n="st_400">Attesa Ricambi</option>
+          <option value="500" data-i18n="st_500">Rientrata da Lab</option>
+          <option value="600" data-i18n="st_600">Pronta per Ritiro</option>
+          <option value="700" data-i18n="st_700">Chiusa / Riconsegnata</option>
+          <option value="900" data-i18n="st_900">Annullata</option>
+        </select>
+      </div>
+
+      <div class="filter-field filter-field-date">
+        <label for="dateFromFilter" data-i18n="flt_from">Dal</label>
+        <input type="date" id="dateFromFilter" class="filter-input">
+      </div>
+
+      <div class="filter-field filter-field-date">
+        <label for="dateToFilter" data-i18n="flt_to">Al</label>
+        <input type="date" id="dateToFilter" class="filter-input">
+      </div>
+
+      <div class="filter-actions">
+        <button type="button" class="btn btn-secondary btn-sm" data-bind-click="2" data-i18n="btn_reset">↺ Reset</button>
+      </div>
+    </section>
+
+    <!-- VIEW: REPAIRS TABLE -->
+    <section id="repairsView" class="view-panel">
+      <div class="table-card">
+        <div class="table-pagination table-pagination-top">
+          <span class="pagination-summary" id="repairsCountSummary" data-i18n="loading_repairs">Caricamento assistenze…</span>
+          <div class="pagination-controls">
+            <label class="pagination-size-label" for="pageSizeSelect" data-i18n="show_label">Mostra</label>
+            <select id="pageSizeSelect" class="select-filter select-page-size" aria-label="Interventi per pagina">
+              <option value="25" selected>25 per pagina</option>
+              <option value="50">50 per pagina</option>
+              <option value="100">100 per pagina</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="repairsPrevTop" disabled data-i18n="btn_prev">← Precedente</button>
+            <span class="pagination-page-label" id="repairsPageTop" data-i18n="page_single">Pagina 1</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="repairsNextTop" disabled data-i18n="btn_next">Successiva →</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="th_ticket">N° Scheda</th>
+                <th data-i18n="th_date">Data</th>
+                <th data-i18n="th_customer_contact">Cliente & Recapito</th>
+                <th data-i18n="th_device">Apparato</th>
+                <th data-i18n="th_defect_backup">Difetto & Dati da Salvare</th>
+                <th data-i18n="th_pin">PIN / Password</th>
+                <th data-i18n="th_balance">Saldo</th>
+                <th data-i18n="th_state">Stato</th>
+                <th style="text-align: right;" data-i18n="th_actions">Azioni</th>
+              </tr>
+            </thead>
+            <tbody id="repairsTableBody">
+              <tr>
+                <td colspan="9" style="text-align: center; padding: 2.5rem;" data-i18n="loading_repairs_rows">Caricamento schede in corso...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-pagination table-pagination-bottom">
+          <span class="pagination-summary" id="repairsCountSummaryBottom"></span>
+          <div class="pagination-controls">
+            <button type="button" class="btn btn-secondary btn-sm" id="repairsPrevBottom" disabled data-i18n="btn_prev">← Precedente</button>
+            <span class="pagination-page-label" id="repairsPageBottom" data-i18n="page_single">Pagina 1</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="repairsNextBottom" disabled data-i18n="btn_next">Successiva →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: CUSTOMERS TABLE -->
+    <section id="customersView" class="view-panel" style="display: none;">
+      <div class="table-card">
+        <div style="padding: 0.85rem 1rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
+          <input type="text" id="custSearchInput" class="search-input" style="max-width: 380px;" data-i18n-ph="cust_search_ph" placeholder="Cerca cliente per nominativo, cellulare, città...">
+          <span style="font-size: 0.8rem; color: var(--text-secondary);" id="custCountLabel"></span>
+        </div>
+        <div class="table-responsive">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="th_cust_code">Cod. Cliente</th>
+                <th data-i18n="th_cust_name">Nominativo / Ragione Sociale</th>
+                <th data-i18n="th_cust_mobile">Cellulare Diretto</th>
+                <th data-i18n="th_cust_city">Città</th>
+                <th data-i18n="th_cust_devices">Apparati Portati</th>
+                <th style="text-align: right;" data-i18n="th_actions">Azioni</th>
+              </tr>
+            </thead>
+            <tbody id="customersTableBody">
+              <tr>
+                <td colspan="6" style="text-align: center; padding: 2.5rem;" data-i18n="loading_customers">Caricamento clienti...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- MODAL: WIZARD ACCETTAZIONE RAPIDO (INGRESSO APPARATO)             -->
+  <!-- ================================================================= -->
+  <div class="modal-overlay" role="dialog" aria-modal="true" id="wizardModal">
+    <div class="modal large">
+      <div class="modal-header">
+        <h3 data-i18n="wz_title">⚡ Ingresso Apparato in Assistenza</h3>
+        <button class="modal-close" data-bind-click="3">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <form id="wizardForm" data-bind-submit="4">
+
+          <!-- SEZIONE 1: INTESTATARIO (ANTI-DUPLICATO OBBLIGATORIO) -->
+          <div class="wizard-section">
+            <div class="wizard-section-title">
+              <span>👤</span> <span data-i18n="wz_sec1">1. Intestatario / Recapito (Obbligatori)</span>
+            </div>
+
+            <!-- Customer Macro-Category Toggle (Retail vs Business) -->
+            <div class="category-toggle-group">
+              <button type="button" class="cat-toggle-btn active" id="btnCustPrivato" data-bind-click="5" data-i18n="wz_privato">
+                👤 Privato (Retail)
+              </button>
+              <button type="button" class="cat-toggle-btn" id="btnCustAzienda" data-bind-click="6" data-i18n="wz_azienda">
+                🏢 Azienda (Business / P.IVA)
+              </button>
+            </div>
+            <input type="hidden" id="wzCustomerType" value="Privato">
+            <input type="hidden" id="wzCustomerId">
+
+            <div class="form-grid">
+              <div class="form-group autocomplete-wrapper">
+                <label id="lblCustomerName" for="wzName" data-i18n="wz_name_priv">Nominativo / Cognome e Nome * (Scrivi per cercare)</label>
+                <input type="text" id="wzName" required data-i18n-ph="wz_name_ph" placeholder="Inizia a digitare il cognome..." data-bind-input="7" autocomplete="off">
+                <div id="wzNameDropdown" class="autocomplete-dropdown"></div>
+              </div>
+
+              <div class="form-group">
+                <label for="wzMobile" data-i18n="wz_mobile">Cellulare per WhatsApp / Notifiche *</label>
+                <input type="text" id="wzMobile" required data-i18n-ph="wz_mobile_ph" placeholder="Es. 3331234567" data-bind-input="8" autocomplete="off">
+              </div>
+
+              <div class="form-group">
+                <label for="wzEmail" data-i18n="wz_email">Email Cliente (per invio ricevuta/notifiche)</label>
+                <input type="email" id="wzEmail" placeholder="cliente@email.com" autocomplete="off">
+              </div>
+
+              <div class="form-group">
+                <label for="wzCity" data-i18n="wz_city">Città</label>
+                <input type="text" id="wzCity" value="Piombino">
+              </div>
+
+              <div class="form-group">
+                <label for="wzPhone" data-i18n="wz_phone">Telefono Fisso / Altro</label>
+                <input type="text" id="wzPhone" data-i18n-ph="wz_optional" placeholder="Opzionale">
+              </div>
+
+              <div class="form-group" id="groupVatNo" style="display: none;">
+                <label for="wzVatNo" data-i18n="wz_vat">Partita IVA / Codice Fiscale Azienda</label>
+                <input type="text" id="wzVatNo" data-i18n-ph="wz_vat_ph" placeholder="P.IVA a 11 cifre...">
+              </div>
+            </div>
+
+            <!-- Duplicate / Existing Customer Banner -->
+            <div id="wzExistingAlert" style="display: none; margin-top: 0.65rem; background: rgba(16, 185, 129, 0.15); border: 1px solid var(--success); border-radius: var(--radius-sm); padding: 0.65rem 0.85rem; font-size: 0.82rem;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span id="wzExistingText" style="color: #147447; font-weight: 700;"></span>
+                <button type="button" class="btn btn-secondary btn-sm" data-bind-click="9" data-i18n="wz_btn_history">📜 Mostra Storico Apparati</button>
+              </div>
+            </div>
+
+            <!-- Customer Device History Collapsible Box -->
+            <div id="wzHistoryBox" class="customer-history-box">
+              <div style="font-size: 0.75rem; font-weight: 700; color: #93c5fd; margin-bottom: 0.35rem; text-transform: uppercase;" data-i18n="wz_history_heading">
+                Apparati Portati in Precedenza da questo Cliente:
+              </div>
+              <div id="wzHistoryList"></div>
+            </div>
+          </div>
+
+          <!-- SEZIONE 2: APPARATO, ACCESSORI & PIN -->
+          <div class="wizard-section">
+            <div class="wizard-section-title">
+              <span>💻</span> <span data-i18n="wz_sec2">2. Apparato in Accettazione & Password</span>
+            </div>
+
+            <!-- Device Macro-Category Selector -->
+            <span id="deviceCategoryLabel" class="group-label" data-i18n="wz_macrocat">Macrocategoria dispositivo *</span>
+            <div class="device-category-group" role="group" aria-labelledby="deviceCategoryLabel">
+              <button type="button" class="device-cat-btn active" id="devCatComputer" data-bind-click="10">
+                <span style="font-size: 1.25rem;">💻</span>
+                <span>Computer</span>
+              </button>
+              <button type="button" class="device-cat-btn" id="devCatSmartphone" data-bind-click="11">
+                <span style="font-size: 1.25rem;">📱</span>
+                <span>Smartphone</span>
+              </button>
+              <button type="button" class="device-cat-btn" id="devCatConsole" data-bind-click="12">
+                <span style="font-size: 1.25rem;">🎮</span>
+                <span>Console</span>
+              </button>
+              <button type="button" class="device-cat-btn" id="devCatTablet" data-bind-click="13">
+                <span style="font-size: 1.25rem;">📟</span>
+                <span data-i18n="cat_tablet">Tablet / Altro</span>
+              </button>
+            </div>
+            <input type="hidden" id="wzDeviceCategory" value="Computer">
+
+            <!-- Brand Fast Chips -->
+            <div style="margin-bottom: 0.75rem;">
+              <span id="brandQuickLabel" class="group-label" data-i18n="wz_brand_quick">Marche · scelta rapida</span>
+              <div class="chip-group" id="brandChips" role="group" aria-labelledby="brandQuickLabel"></div>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="wzBrand" data-i18n="wz_brand_sel">Marca selezionata</label>
+                <input type="text" id="wzBrand" data-i18n-ph="wz_brand_ph" placeholder="Marca (es. Apple, Samsung, HP...)">
+              </div>
+
+              <div class="form-group">
+                <label for="wzModel" data-i18n="wz_model">Modello Apparato *</label>
+                <input type="text" id="wzModel" required data-i18n-ph="wz_model_ph" placeholder="Es. iPhone 13, Pavilion 15, Galaxy S22...">
+              </div>
+
+              <!-- High Visibility PIN / Password Box -->
+              <div class="form-group full" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--radius-sm); padding: 0.75rem;">
+                <label style="color: #8d5a12; font-weight: 800; font-size: 0.85rem;" for="wzPin" data-i18n="wz_pin_lbl">🔑 PIN / PASSWORD DI SBLOCCO (Cruciale per i test):</label>
+                <div class="password-field"><input type="password" autocomplete="new-password" id="wzPin" style="font-size: 1.1rem; font-weight: 800; font-family: monospace; letter-spacing: 0.05em; color: #8d5a12; border-color: rgba(245, 158, 11, 0.4);" data-i18n-ph="wz_pin_ph" placeholder="PIN numerico / Password / Segno grafico..."><button type="button" class="btn btn-secondary btn-sm" data-action="reveal-pin" data-target="wzPin" aria-pressed="false" data-i18n="pin_show">Mostra</button></div>
+                <div class="chip-group" style="margin-top: 0.4rem;">
+                  <span class="chip" data-bind-click="14" data-i18n="wz_no_pin">Senza PIN</span>
+                  <span class="chip" data-bind-click="15">0000</span>
+                  <span class="chip" data-bind-click="16">1234</span>
+                  <span class="chip" data-bind-click="17" data-i18n="wz_win_pwd">Password Windows</span>
+                  <span class="chip" data-bind-click="18" data-i18n="wz_pattern_l">Segno grafico a L</span>
+                </div>
+              </div>
+
+              <!-- Accessories -->
+              <div class="form-group full">
+                <label for="wzAccessories" data-i18n="wz_acc_lbl">Accessori Consegnati:</label>
+                <input type="text" id="wzAccessories" data-i18n-ph="wz_acc_ph" placeholder="Es. Alimentatore originale, cavo, borsa...">
+                <div class="chip-group" id="accessoryChips"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SEZIONE 3: DIFETTO, DATI DA SALVARE & PREVENTIVO -->
+          <div class="wizard-section">
+            <div class="wizard-section-title">
+              <span>🛠️</span> <span data-i18n="wz_sec3">3. Difetto, Dati da Salvare & Preventivo</span>
+            </div>
+
+            <!-- Defect Fast Chips -->
+            <div class="form-group" style="margin-bottom: 0.85rem;">
+              <label for="wzDefect" data-i18n="wz_defect_lbl">Difetto / Anomalia Riscontrata * (Click rapido sui guasti più frequenti):</label>
+              <div class="chip-group" id="defectChips" style="margin-bottom: 0.4rem;"></div>
+              <textarea id="wzDefect" required rows="2" data-i18n-ph="wz_defect_ph" placeholder="Descrivi il guasto segnalato dal cliente..."></textarea>
+            </div>
+
+            <!-- Backup Data High Visibility -->
+            <div class="form-group" style="margin-bottom: 0.85rem; background: rgba(139, 92, 246, 0.08); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: var(--radius-sm); padding: 0.75rem;">
+              <label for="wzBackup" style="color: #654993; font-weight: 800; font-size: 0.85rem;" data-i18n="wz_backup_lbl">💾 DATI DA SALVARE / BACKUP RICHIESTO:</label>
+              <div class="chip-group" id="backupChips" style="margin-bottom: 0.4rem;"></div>
+              <input type="text" id="wzBackup" data-i18n-ph="wz_backup_ph" placeholder="Specificare cosa salvare (es. Foto, Posta, Desktop) oppure Nessun dato...">
+            </div>
+
+            <!-- Financials -->
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="wzQuote" data-i18n="wz_quote">Preventivo indicativo (€)</label>
+                <input type="number" min="0" step="0.01" id="wzQuote" value="0.00">
+              </div>
+
+              <div class="form-group">
+                <label for="wzAdvance" data-i18n="wz_advance">Acconto Versato (€)</label>
+                <input type="number" min="0" step="0.01" id="wzAdvance" value="0.00">
+              </div>
+            </div>
+          </div>
+
+            <div class="form-group"><label for="wzSerial" data-i18n="wz_serial">Numero di serie</label>
+                <input id="wzSerial" type="text" data-i18n-ph="wz_optional" placeholder="Facoltativo"></div>
+          <div class="modal-footer" style="margin: 1.25rem -1.25rem -1.25rem; padding: 0.85rem 1.25rem;">
+            <button type="button" class="btn btn-secondary" data-bind-click="19" data-i18n="btn_cancel">Annulla</button>
+            <button type="submit" class="btn btn-primary" style="font-size: 0.95rem; padding: 0.55rem 1.25rem;" data-i18n="wz_submit">
+              ✅ Salva & Genera Ricevuta Doppia
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- MODAL: GESTIONE SCHEDA / MODIFICA RAPIDA                          -->
+  <!-- ================================================================= -->
+  <div class="modal-overlay" role="dialog" aria-modal="true" id="editModal">
+    <div class="modal large">
+      <div class="modal-header">
+        <h3 id="editTitle" data-i18n="ed_title">⚙️ Gestione Scheda</h3>
+        <button class="modal-close" data-bind-click="20">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="editForm" data-bind-submit="21">
+          <input type="hidden" id="edId">
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="edState" data-i18n="ed_state">Stato Avanzamento *</label>
+                <select id="edState" required style="font-weight: 700;"></select>
+            </div>
+
+            <div class="form-group">
+              <label for="edTracking" data-i18n="ed_tracking">Codice Tracciamento Cliente</label>
+                <input type="text" id="edTracking" readonly style="color: #2358a5; font-weight: bold;">
+            </div>
+
+            <div class="form-group">
+              <label for="edName" data-i18n="ed_customer">Cliente</label>
+                <input type="text" id="edName" required>
+            </div>
+
+            <div class="form-group">
+              <label for="edCustomerType" data-i18n="ed_cust_type">Tipo Cliente</label>
+                <select id="edCustomerType">
+                <option value="Privato" data-i18n="wz_privato">Privato (Retail)</option>
+                <option value="Azienda" data-i18n="wz_azienda">Azienda (Business)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="edMobile" data-i18n="ed_mobile">Cellulare</label>
+                <input type="text" id="edMobile" required>
+            </div>
+
+            <div class="form-group">
+              <label for="edEmail" data-i18n="ed_email">Email</label>
+                <input type="email" id="edEmail">
+            </div>
+
+            <div class="form-group">
+              <label for="edDeviceCategory" data-i18n="ed_category">Macrocategoria Dispositivo</label>
+                <select id="edDeviceCategory">
+                <option value="Computer">💻 Computer</option>
+                <option value="Smartphone">📱 Smartphone</option>
+                <option value="Console">🎮 Console</option>
+                <option value="Tablet" data-i18n="cat_tablet">📟 Tablet / Altro</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="edBrand" data-i18n="ed_brand">Marca</label>
+                <input type="text" id="edBrand">
+            </div>
+
+            <div class="form-group">
+              <label for="edModel" data-i18n="ed_model">Modello</label>
+                <input type="text" id="edModel" required>
+            </div>
+
+            <div class="form-group full">
+              <label for="edPin" data-i18n="ed_pin">PIN / Password</label>
+                <div class="password-field"><input type="password" autocomplete="off" id="edPin" style="color: #8d5a12; font-weight: bold; font-family: monospace;"><button type="button" class="btn btn-secondary btn-sm" data-action="reveal-pin" data-target="edPin" aria-pressed="false" data-i18n="pin_show">Mostra</button></div>
+            </div>
+
+            <div class="form-group full">
+              <label for="edBackup" data-i18n="ed_backup">Dati da Salvare / Backup</label>
+                <input type="text" id="edBackup" style="color: #654993;">
+            </div>
+
+            <div class="form-group full">
+              <label for="edDefect" data-i18n="ed_defect">Difetto Iniziale</label>
+                <textarea id="edDefect" rows="2"></textarea>
+            </div>
+
+            <div class="form-group full">
+              <label for="edResolution" data-i18n="ed_resolution">Intervento Tecnico Eseguito / Note</label>
+                <textarea id="edResolution" rows="2" data-i18n-ph="ed_resolution_ph" placeholder="Componenti sostituiti, test eseguiti..."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label for="edTotal" data-i18n="ed_total">Importo Totale Saldo (€)</label>
+                <input type="number" min="0" step="0.01" id="edTotal" value="0.00" data-bind-input="22">
+            </div>
+
+            <div class="form-group">
+              <label for="edAdvance" data-i18n="ed_advance">Acconto Versato (€)</label>
+                <input type="number" min="0" step="0.01" id="edAdvance" value="0.00" data-bind-input="23">
+            </div>
+
+            <div class="form-group full" style="background: rgba(16, 185, 129, 0.1); border: 1px solid var(--success); padding: 0.65rem 0.85rem; border-radius: var(--radius-sm);">
+              <span style="font-size: 0.85rem; color: var(--text-secondary);" data-i18n="ed_due_lbl">Saldo da Incassare al Ritiro: </span>
+              <strong id="edDueDisplay" style="font-size: 1.2rem; color: #147447; margin-left: 0.5rem;">€ 0.00</strong>
+            </div>
+          </div>
+
+            <div class="form-grid">
+              <div class="form-group"><label for="edPhone" data-i18n="ed_phone">Telefono fisso</label>
+                <input id="edPhone" type="tel"></div>
+              <div class="form-group"><label for="edSerial" data-i18n="ed_serial">Numero di serie</label>
+                <input id="edSerial" type="text"></div>
+              <div class="form-group"><label for="edAccessories" data-i18n="ed_accessories">Accessori consegnati</label>
+                <input id="edAccessories" type="text"></div>
+              <div class="form-group"><label for="edQuote" data-i18n="ed_quote">Preventivo (€)</label>
+                <input id="edQuote" type="number" min="0" step="0.01"></div>
+              <div class="form-group full-width"><label for="edReturnNotes" data-i18n="ed_return_notes">Note di riconsegna</label>
+                <textarea id="edReturnNotes" rows="2"></textarea></div>
+            </div>
+          <div class="modal-footer" style="margin: 1.25rem -1.25rem -1.25rem; padding: 0.85rem 1.25rem; justify-content: space-between;">
+            <button type="button" class="btn btn-secondary" style="color: var(--danger); border-color: var(--danger);" data-bind-click="24" data-i18n="btn_delete">🗑️ Elimina</button>
+            <div style="display: flex; gap: 0.5rem;">
+              <button type="button" class="btn btn-secondary" data-bind-click="25" data-i18n="btn_cancel">Annulla</button>
+              <button type="submit" class="btn btn-primary" data-i18n="btn_save_changes">Salva Modifiche</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- MODAL: STAMPA RICEVUTA DOPPIA (A4 DIVISO 2)                       -->
+  <!-- ================================================================= -->
+  <div class="modal-overlay" role="dialog" aria-modal="true" id="doubleReceiptModal">
+    <div class="modal large">
+      <div class="modal-header">
+        <h3 data-i18n="rcp_title">📄 Stampa Ricevuta Doppia (A4 Diviso 2)</h3>
+        <button class="modal-close" data-bind-click="26">&times;</button>
+      </div>
+
+      <div class="modal-body" style="background: #e2e8f0; padding: 1rem;">
+        <div id="doubleReceiptContent" class="double-sheet-container printable-area">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bind-click="27" data-i18n="btn_close">Chiudi</button>
+        <button class="btn btn-primary" data-bind-click="28" style="font-size: 0.95rem;" data-i18n="rcp_print_btn">
+          🖨️ Stampa Foglio A4 (Cliente + Laboratorio)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- MODAL: STORICO APPARATI PER CLIENTE                               -->
+  <!-- ================================================================= -->
+  <div class="modal-overlay" role="dialog" aria-modal="true" id="custHistoryModal">
+    <div class="modal large">
+      <div class="modal-header">
+        <h3 id="custHistoryTitle" data-i18n="hist_title">📜 Storico Apparati Cliente</h3>
+        <button class="modal-close" data-bind-click="29">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="custHistoryContent"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bind-click="30" data-i18n="btn_close">Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- MODAL: WHATSAPP RAPIDO                                            -->
+  <!-- ================================================================= -->
+  <div class="modal-overlay" role="dialog" aria-modal="true" id="waModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 data-i18n="wa_title">💬 Notifica WhatsApp</h3>
+        <button class="modal-close" data-bind-click="31">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group" style="margin-bottom: 0.75rem;">
+          <label for="waPhone" data-i18n="wa_to">Destinatario:</label>
+                <input type="text" id="waPhone" readonly style="color: #25d366; font-weight: bold;">
+        </div>
+        <div class="form-group">
+          <label for="waMsg" data-i18n="wa_msg">Messaggio:</label>
+                <textarea id="waMsg" rows="5"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bind-click="32" data-i18n="btn_cancel">Annulla</button>
+        <button class="btn btn-whatsapp" data-bind-click="33" data-i18n="wa_open">Apri WhatsApp con il messaggio</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- MODAL: IMPOSTAZIONI LABORATORIO                                   -->
+  <!-- ================================================================= -->
+  <div class="modal-overlay" role="dialog" aria-modal="true" id="shopModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 data-i18n="shop_title">⚙️ Dati Intestazione Laboratorio</h3>
+        <button class="modal-close" data-bind-click="34">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="shopForm" data-bind-submit="35">
+          <div class="form-group" style="margin-bottom: 0.75rem;">
+            <label for="shName" data-i18n="shop_name">Nome / Ragione Sociale Negozio</label>
+                <input type="text" id="shName" required>
+          </div>
+          <div class="form-group" style="margin-bottom: 0.75rem;">
+            <label for="shTag" data-i18n="shop_tag">Sottotitolo / Attività</label>
+                <input type="text" id="shTag">
+          </div>
+          <div class="form-group" style="margin-bottom: 0.75rem;">
+            <label for="shAddr" data-i18n="shop_addr">Indirizzo Completo</label>
+                <input type="text" id="shAddr">
+          </div>
+          <div class="form-group" style="margin-bottom: 0.75rem;">
+            <label for="shVat" data-i18n="shop_vat">Partita IVA / Codice Fiscale</label>
+                <input type="text" id="shVat">
+          </div>
+          <div class="form-group" style="margin-bottom: 0.75rem;">
+            <label for="shPhone" data-i18n="shop_phone">Telefono / WhatsApp Assistenza</label>
+                <input type="text" id="shPhone">
+          </div>
+          <div class="form-group" style="margin-bottom: 0.75rem;">
+            <label for="shSms" data-i18n="shop_sms">Template Notifica WhatsApp ([NOME], [ID_RPR_NO], [MODEL], [DUE], [SHOP])</label>
+                <textarea id="shSms" rows="3"></textarea>
+          </div>
+          <div class="form-group"><label for="shEmail" data-i18n="shop_email">Email laboratorio</label>
+                <input id="shEmail" type="email"></div>
+          <div class="modal-footer" style="margin: 1rem -1.25rem -1.25rem; padding: 0.85rem 1.25rem;">
+            <button type="button" class="btn btn-secondary" data-bind-click="36" data-i18n="btn_cancel">Annulla</button>
+            <button type="submit" class="btn btn-primary" data-i18n="shop_save">Salva Dati</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/smartassist/core.js" defer></script>
+  <script src="/smartassist/auth.js" defer></script>
+  <script src="/smartassist/app.js" defer></script>
+  <script src="/smartassist/admin.js" defer></script>
+  <script src="/smartassist/customers.js" defer></script>
+  <script src="/smartassist/inbox.js" defer></script>
+  <script src="/smartassist/workspace.js" defer></script>
+  <script src="/smartassist/bindings.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+BISPED - CONTRASTI DIGITALI
+Rapporti sRGB W3C; verdetto prima dell’arrotondamento.
+Testo normale AA >=4,5:1; testo grande AA >=3:1.
+Grande: almeno 24 CSS px regolare oppure 18,67 CSS px grassetto.
+
+Testo	Fondo	Rapporto	AA normale	AA grande
+#202124	#FFFFFF	16.10:1	SI	SI
+#202124	#F5F5F3	14.75:1	SI	SI
+#62656A	#FFFFFF	5.85:1	SI	SI
+#62656A	#F5F5F3	5.36:1	SI	SI
+#FE000D	#FFFFFF	4.02:1	NO	SI
+#FFFFFF	#FE000D	4.02:1	NO	SI
+#C9000A	#FFFFFF	6.02:1	SI	SI
+#FFFFFF	#C9000A	6.02:1	SI	SI
+#919191	#FFFFFF	3.15:1	NO	SI
+#919191	#202124	5.11:1	SI	SI
+#FE000D	#202124	4.00:1	NO	SI
+#FFFFFF	#202124	16.10:1	SI	SI
+#000000	#FE000D	5.22:1	SI	SI
+#FFFFFF	#62656A	5.85:1	SI	SI
+#C9000A	#F5F5F3	5.52:1	SI	SI
+#FE000D	#F5F5F3	3.69:1	NO	SI
+#919191	#000000	6.66:1	SI	SI
+
+Il criterio esenta il logotipo, non i testi della comunicazione.
+Per i pulsanti con testo bianco normale usare il rosso UI #C9000A.
+Il colore da solo non deve comunicare stati, errori o azioni.
+Fonte: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html

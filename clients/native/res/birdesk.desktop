@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Birdesk
+GenericName=Bisped Remote Desktop
+Comment=Assistenza remota Bisped
+Exec=birdesk %u
+Icon=birdesk
+Terminal=false
+Type=Application
+Categories=Network;RemoteAccess;
+MimeType=x-scheme-handler/birdesk;
+StartupWMClass=net.bisped.birdesk

@@ -1,0 +1,30 @@
+[package]
+name = "birdesk-identity-api"
+version = "2.0.0-rc.1"
+edition = "2021"
+
+[features]
+default = []
+s3 = ["s3software/aws"]
+
+[dependencies]
+log = "0.4"
+tokio = { version = "1", features = ["full"] }
+bcrypt = "0.15"
+rocket = { version = "0.5", default-features = false, features = ["json", "secrets"] }
+sqlx = { version = "0.9", features = ["sqlite", "runtime-tokio", "macros", "chrono", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rocket_okapi = { version = "0.8" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+state = { path = "../api-state" }
+utils = { path = "../api-utils" }
+oauth2 = { path = "../api-oauth2" }
+s3software = { path = "../api-s3software", default-features = false }
+uuid = { version = "1.10", features = ["v4"] }
+base64 = "0.22"
+url = { version = "2", features = ["serde"] }
+urlencoding = "2.1"
+tar = "0.4"
+flate2 = "1"
+clap = { version = "4.5", features = ["derive"] }

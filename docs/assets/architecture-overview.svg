@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="birdesk operating topologies">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1L10 5L0 9Z" fill="#475569"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1L10 5L0 9Z" fill="#C9000A"/>
+    </marker>
+    <style>
+      .h1{font-family:Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;font-size:16px;font-weight:800;fill:#202124}
+      .h2{font-family:Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;font-size:13.5px;font-weight:800}
+      .b{font-family:Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;font-size:12px;font-weight:700;fill:#202124}
+      .s{font-family:Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;font-size:11px;fill:#52555A}
+      .m{font-family:'JetBrains Mono', 'Cascadia Code', Consolas, monospace;font-size:10.5px;fill:#334155}
+    </style>
+  </defs>
+  <rect width="960" height="520" rx="14" fill="#FFFFFF" stroke="#E2E4E9" stroke-width="1.5"/>
+
+  <!-- Left Panel: Split Zero-Knowledge -->
+  <rect x="24" y="24" width="540" height="472" rx="12" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/>
+  <rect x="24" y="24" width="540" height="42" rx="12" fill="#202124"/>
+  <rect x="24" y="50" width="540" height="16" fill="#202124"/>
+  <text x="42" y="45" class="h2" fill="#FFFFFF">1. PROFILO SEPARATO ZERO-KNOWLEDGE (CONSIGLIATO NEGOZI)</text>
+  <text x="42" y="61" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="10.5" fill="#D1D5DB">Trasporto cifrato sulla VPS · Anagrafiche e PIN esclusivamente in negozio</text>
+
+  <!-- Customer Lite box -->
+  <rect x="44" y="90" width="190" height="92" rx="9" fill="#FFFFFF" stroke="#202124" stroke-width="1.5"/>
+  <rect x="54" y="100" width="44" height="18" rx="4" fill="#F3F4F6" stroke="#D1D5DB"/>
+  <text x="64" y="113" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="10" font-weight="800" fill="#202124">LITE</text>
+  <text x="106" y="113" class="b">birdesk Lite</text>
+  <text x="54" y="134" class="s">• Solo ricezione (blocco Rust)</text>
+  <text x="54" y="150" class="s">• Password temp. 10 caratteri</text>
+  <text x="54" y="166" class="s">• Nessun dato su disco server</text>
+
+  <!-- Technician box -->
+  <rect x="354" y="90" width="190" height="92" rx="9" fill="#FFFFFF" stroke="#C9000A" stroke-width="1.8"/>
+  <rect x="364" y="100" width="82" height="18" rx="4" fill="#FEE2E2" stroke="#FCA5A5"/>
+  <text x="371" y="113" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="10" font-weight="800" fill="#C9000A">TECHNICIAN</text>
+  <text x="454" y="113" class="b">Staff</text>
+  <text x="364" y="134" class="s">• Sessioni multi-finestra P2P</text>
+  <text x="364" y="150" class="s">• WebView SmartAssist integrata</text>
+  <text x="364" y="166" class="s">• Windows / Linux / Android</text>
+
+  <!-- P2P Direct Arrow -->
+  <path d="M238 122 H348" stroke="#0E7C66" stroke-width="2.2" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <rect x="247" y="98" width="94" height="20" rx="4" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="255" y="112" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="10" font-weight="700" fill="#065F46">P2P diretto E2EE</text>
+
+  <!-- VPS Minimal Box -->
+  <rect x="44" y="242" width="225" height="118" rx="9" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.6"/>
+  <text x="58" y="264" class="b" fill="#1E3A8A">VPS Relay Minimale</text>
+  <text x="58" y="280" class="m">birdesk-server relay</text>
+  <text x="58" y="298" class="s">• TCP/UDP 21116 Rendezvous</text>
+  <text x="58" y="314" class="s">• TCP 21117 Relay cifrato / 21115</text>
+  <text x="58" y="330" class="s">• Grant 60s + id_ed25519.pub</text>
+  <text x="58" y="346" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" fill="#1E3A8A">ZERO CRM / PIN / password</text>
+
+  <!-- Arrows from clients to VPS -->
+  <path d="M128 182 V236" stroke="#475569" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <path d="M396 182 V214 H222 V236" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <text x="242" y="206" class="s">Fallback dietro NAT simmetrico</text>
+
+  <!-- Local Shop Store Box -->
+  <rect x="294" y="242" width="250" height="232" rx="9" fill="#FFFFFF" stroke="#C9000A" stroke-width="1.8"/>
+  <text x="308" y="264" class="b" fill="#C9000A">smartassist-store (In Negozio)</text>
+  <text x="308" y="281" class="m">127.0.0.1:8095 | LAN 0.0.0.0:8095</text>
+  <rect x="308" y="293" width="222" height="58" rx="6" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="318" y="311" class="m">smartassist.sqlite3</text>
+  <text x="318" y="327" class="s">Clienti, schede riparazione, consuntivi,</text>
+  <text x="318" y="341" class="s">PIN cifrati AES-256-GCM (AAD ticket)</text>
+
+  <rect x="308" y="360" width="222" height="50" rx="6" fill="#F8F9FA" stroke="#E5E7EB"/>
+  <text x="318" y="378" class="m">store-auth.sqlite3</text>
+  <text x="318" y="394" class="s">Operatori Argon2id + TOTP 2FA</text>
+
+  <rect x="308" y="418" width="222" height="44" rx="6" fill="#F8F9FA" stroke="#E5E7EB"/>
+  <text x="318" y="435" class="m">Archivio portatile .bsa</text>
+  <text x="318" y="449" class="s">Migrazione Standalone ↔ LAN re-keyed</text>
+
+  <!-- Arrow Technician -> Local Store -->
+  <path d="M465 182 V236" stroke="#C9000A" stroke-width="2" marker-end="url(#arrRed)"/>
+  <text x="472" y="216" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" fill="#C9000A">HTTP/TLS</text>
+
+  <!-- Multi-station note -->
+  <rect x="44" y="378" width="225" height="96" rx="9" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="58" y="399" class="b">Postazioni LAN Concorrenti</text>
+  <text x="58" y="417" class="s">Windows, Linux, macOS &amp; Android</text>
+  <text x="58" y="433" class="s">accedono via HTTP/TLS :8443.</text>
+  <text x="58" y="451" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" fill="#B91C1C">Nessun file SQLite su SMB/NAS</text>
+
+  <!-- Right Panel: Monolith -->
+  <rect x="584" y="24" width="352" height="472" rx="12" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/>
+  <rect x="584" y="24" width="352" height="42" rx="12" fill="#1E3A8A"/>
+  <rect x="584" y="50" width="352" height="16" fill="#1E3A8A"/>
+  <text x="602" y="45" class="h2" fill="#FFFFFF">2. MONOLITE HTTPS UNIFICATO</text>
+  <text x="602" y="61" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="10.5" fill="#DBEAFE">Un processo singolo dietro Caddy TLS (Porte 80/443)</text>
+
+  <!-- Caddy Box -->
+  <rect x="610" y="88" width="300" height="62" rx="8" fill="#FFFFFF" stroke="#0E7C66" stroke-width="1.6"/>
+  <text x="626" y="110" class="b" fill="#0E7C66">Caddy Reverse Proxy + ACME TLS</text>
+  <text x="626" y="128" class="s">Header HSTS, X-Frame-Options DENY</text>
+  <text x="626" y="142" class="s">Blocca /birdesk/v1/internal/* (HTTP 404)</text>
+
+  <path d="M760 150 V176" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- Single Process Monolith -->
+  <rect x="610" y="182" width="300" height="292" rx="10" fill="#FFFFFF" stroke="#1E3A8A" stroke-width="1.8"/>
+  <text x="626" y="206" class="b" fill="#1E3A8A">birdesk-server (Processo Unico Rust)</text>
+
+  <rect x="626" y="220" width="268" height="48" rx="6" fill="#F8F9FA" stroke="#E5E7EB"/>
+  <text x="638" y="239" class="m">/, /download, /track</text>
+  <text x="638" y="255" class="s">Portale pubblico (smartassist/portal/dist)</text>
+
+  <rect x="626" y="276" width="268" height="48" rx="6" fill="#F8F9FA" stroke="#E5E7EB"/>
+  <text x="638" y="295" class="m">/smartassist/ + /birdesk/v2/*</text>
+  <text x="638" y="311" class="s">Gestionale Workspace + Core + Easyfatt XML</text>
+
+  <rect x="626" y="332" width="268" height="62" rx="6" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="638" y="351" class="m">birdesk-control (Broker Sicurezza)</text>
+  <text x="638" y="367" class="s">Cookie HttpOnly + CSRF, TOTP MFA oblig.,</text>
+  <text x="638" y="382" class="s">telemetria Ed25519, catalogo SHA-256</text>
+
+  <rect x="626" y="402" width="268" height="56" rx="6" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="638" y="421" class="m">relay-engine + API Loopback</text>
+  <text x="638" y="437" class="s">Rendezvous 21116, Relay 21117, API identità</text>
+  <text x="638" y="450" class="s">confinata su 127.0.0.1:21114</text>
+</svg>

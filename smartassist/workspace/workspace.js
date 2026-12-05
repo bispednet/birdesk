@@ -1,0 +1,748 @@
+/* birdesk technician workspace. All operational records come from the Rust APIs. */
+window.BirdeskWorkspace = (function () {
+  'use strict';
+  const C = BirdeskCore;
+  const esc = C.escape;
+  const api = (path, method, data) => BirdeskAuth.request('/birdesk/v2' + path, method, data);
+  const legacy = path => BirdeskAuth.request('/smartassist/api' + path);
+  const authApi = (path, method, data) => BirdeskAuth.request('/birdesk/v1' + path, method, data);
+  const tr = (key, fb, vars) => (typeof window !== 'undefined' && window.BirdeskI18n?.t?.(key, vars)) || fb;
+  const isEn = () => typeof window !== 'undefined' && window.BirdeskI18n?.get?.() === 'en';
+  const locale = () => (isEn() ? 'en-GB' : 'it-IT');
+
+  let view = 'repairs', initialized = false, poller = null, user = null;
+  let devices = [], sessions = [], selectedCustomer = null, customerTarget = null, report = null;
+  let selectedBilling = null, refreshing = false, reportFilters = {};
+  let modalFocus = new Map(), customerDebounce = null, toastTimer = null;
+  let generation = 0, knownDeviceIds = null;
+
+  const byId = id => document.getElementById(id);
+  const icon = (name, size = 22) => {
+    const paths = {
+      monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+      arrow: '<path d="M5 12h14M14 7l5 5-5 5"/>',
+      clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      people: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M18 15a5 5 0 0 1 3 4v2"/>',
+      shield: '<path d="M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3zM8 12l3 3 5-6"/>',
+      search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M16 16l5 5"/>',
+      file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"/>'
+    };
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.monitor}</svg>`;
+  };
+
+  function notify(message, type = 'success') {
+    const toast = byId('toast');
+    toast.textContent = message; toast.className = 'toast ' + type; toast.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, type === 'error' ? 10000 : 5500);
+  }
+
+  function empty(title, text, glyph = 'monitor') {
+    return `<div class="empty-state"><span>${icon(glyph, 30)}</span><strong>${esc(title)}</strong><p>${esc(text)}</p></div>`;
+  }
+
+  function renderRemoteShell() {
+    const en = isEn();
+    const prevQ = byId('deviceSearch')?.value || '';
+    const prevRemoteId = byId('remoteId')?.value || '';
+    const prevNote = byId('connectionNote')?.value || '';
+    byId('remoteView').innerHTML = `
+      <div class="remote-top">
+        <section class="connect-card panel"><div class="panel-kicker">${icon('monitor')}<span>${en ? 'NEW CONNECTION' : 'NUOVA CONNESSIONE'}</span><span class="keyboard-hint">Alt + R</span></div><h2>${en ? 'One ID. Right to work.' : 'Un ID. Sei già al lavoro.'}</h2><p>${en ? 'Ask the customer to open birdesk and share their Device ID.' : 'Chiedi al cliente di aprire birdesk e comunicarti il suo ID.'}</p>
+          <form id="connectionForm"><label for="remoteId">${en ? 'Customer Device ID' : 'ID del cliente'}</label><div class="connection-input"><input id="remoteId" name="device_id" autocomplete="off" placeholder="123 456 789" maxlength="64" required aria-describedby="remoteIdHelp"><button type="submit" class="btn btn-primary" id="connectSubmit">${en ? 'Connect' : 'Connetti'}</button></div><p class="field-help" id="remoteIdHelp">${en ? 'Enter the temporary password inside the remote session window.' : 'La password temporanea si inserisce nella finestra remota.'}</p>
+          <div class="connection-customer"><div><label>${en ? 'Link intervention' : 'Associa l’intervento'}</label><span id="connectionCustomer"></span></div><button type="button" class="text-button" data-action="choose-launch-customer">${en ? 'Select customer' : 'Scegli cliente'}</button></div>
+          <div class="connection-options"><label class="check-label"><input type="checkbox" id="rememberCustomer" disabled>${en ? 'Remember customer link in directory' : 'Ricorda l’associazione in rubrica'}</button><button class="text-button" type="button" id="clearLaunchCustomer" hidden>${en ? 'Unassigned' : 'Senza anagrafica'}</button></div><label class="sr-only" for="connectionNote">${en ? 'Session reason' : 'Motivo dell’intervento'}</label><input id="connectionNote" class="connection-note" maxlength="2000" placeholder="${en ? 'Reason for support (optional)' : 'Motivo dell’intervento (facoltativo)'}"></form>
+        </section>
+        <aside class="overview-card panel"><div class="panel-kicker">${en ? 'STATUS RIGHT NOW' : 'LA SITUAZIONE, ADESSO'}</div><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><p class="overview-note">${icon('shield', 18)}${en ? 'Each remote session tracks its own customer and verified duration.' : 'Ogni sessione mantiene il proprio cliente e il proprio conteggio.'}</p><a class="text-button" href="/" target="_blank" rel="noopener">${en ? 'Open customer download portal ↗' : 'Apri il portale download clienti ↗'}</a></aside>
+      </div>
+      <section class="workspace-section"><div class="section-heading"><h2>${en ? 'Your remote sessions' : 'Le tue connessioni'} <span class="muted-count" id="sessionCount">0</span></h2><span class="field-help">${en ? 'Device-verified time · refreshes every 20s' : 'Tempo verificato dal dispositivo · aggiornamento ogni 20 s'}</span></div><div id="sessionCards" class="session-grid">${empty(en ? 'Loading sessions' : 'Caricamento connessioni', en ? 'Fetching active sessions from server.' : 'Recupero delle sessioni dal server.')}</div></section>
+      <section class="workspace-section panel directory"><div class="section-heading"><div><h2>${en ? 'Device Directory' : 'Rubrica dispositivi'}</h2><p>${en ? 'Find customer endpoints or assign newly registered IDs.' : 'Ritrova le postazioni dei clienti o associa quelle appena arrivate.'}</p></div><div class="directory-search">${icon('search', 18)}<input id="deviceSearch" type="search" placeholder="${en ? 'ID, alias or customer…' : 'ID, nome o cliente…'}" aria-label="${en ? 'Search device directory' : 'Cerca nella rubrica dispositivi'}"></div></div><div id="newDevicesNotice" class="device-notice" hidden></div><div class="table-responsive"><table><thead><tr><th>${en ? 'Device / ID' : 'Dispositivo / ID'}</th><th>${en ? 'Customer' : 'Cliente'}</th><th>${en ? 'Last seen' : 'Ultima attività'}</th><th>${en ? 'Presence' : 'Presenza'}</th><th class="text-right">${en ? 'Actions' : 'Azioni'}</th></tr></thead><tbody id="devicesBody"><tr><td colspan="5">${en ? 'Loading directory…' : 'Caricamento rubrica…'}</td></tr></tbody></table></div><p class="table-footnote">${en ? 'Presence shows recent server check-in activity. You can still connect even if status is stale.' : 'La presenza indica un’attività rilevata di recente. Se manca un dato aggiornato, puoi comunque provare a collegarti.'}</p></section>`;
+    byId('deviceSearch').value = prevQ;
+    byId('remoteId').value = prevRemoteId;
+    byId('connectionNote').value = prevNote;
+    byId('connectionForm').addEventListener('submit', launchConnection);
+    byId('clearLaunchCustomer').addEventListener('click', () => setLaunchCustomer(null));
+    byId('deviceSearch').addEventListener('input', renderDevices);
+    setLaunchCustomer(selectedCustomer);
+  }
+
+  function renderReportsShell() {
+    const en = isEn();
+    const prevFrom = byId('reportFrom')?.value;
+    const prevTo = byId('reportTo')?.value;
+    byId('reportsView').innerHTML = `
+      <section class="panel report-controls"><form id="reportForm"><div class="form-group"><label for="reportFrom">${en ? 'From' : 'Dal'}</label><input type="date" id="reportFrom" required></div><div class="form-group"><label for="reportTo">${en ? 'To' : 'Al'}</label><input type="date" id="reportTo" required></div><div class="form-group report-customer"><label>${en ? 'Customer' : 'Cliente'}</label><button type="button" class="select-like" id="reportCustomerButton" data-action="choose-report-customer">${en ? 'All customers' : 'Tutti i clienti'}</button></div><button class="btn btn-primary" type="submit">${en ? 'Update report' : 'Aggiorna report'}</button><button type="button" class="btn btn-secondary" id="exportReport">${en ? 'Billing CSV' : 'CSV addebiti'}</button><button type="button" class="btn btn-secondary" data-admin-only data-admin-action="danea-export">Danea Easyfatt</button></form><p id="reportScope" class="field-help"></p></section>
+      <div id="reportContent">${empty(en ? 'Pick a date range' : 'Scegli il periodo', en ? 'Statistics include only server-verified sessions.' : 'Le statistiche leggono solo sessioni registrate dal server.', 'clock')}</div>`;
+    const today = new Date();
+    byId('reportFrom').value = prevFrom || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`;
+    byId('reportTo').value = prevTo || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(today);
+    byId('reportForm').addEventListener('submit', e => { e.preventDefault(); loadReport(); });
+    byId('exportReport').addEventListener('click', exportReport);
+    if (user) {
+      byId('reportScope').textContent = C.isAdmin(user)
+        ? (en ? 'Administrator view: all technicians. Charges must be confirmed before export.' : 'Vista amministratore: tutti i tecnici. Gli addebiti devono essere confermati prima di esportarli.')
+        : (en ? 'Showing sessions and hours for your account. Billing confirmation is admin-only.' : 'La vista mostra le sessioni e le ore del tuo account. La conferma per la fatturazione è riservata all’amministratore.');
+      document.querySelectorAll('[data-admin-only]').forEach(n => n.hidden = !C.isAdmin(user));
+    }
+  }
+
+  function renderSharedModals() {
+    const en = isEn();
+    let extra = document.getElementById('workspaceSharedModals');
+    if (!extra) {
+      extra = document.createElement('div');
+      extra.id = 'workspaceSharedModals';
+      byId('workspace').append(extra);
+    }
+    extra.innerHTML = `
+      <div class="modal-overlay" id="remoteCustomerModal" role="dialog" aria-modal="true" aria-labelledby="customerPickerTitle"><div class="modal"><div class="modal-header"><h3 id="customerPickerTitle">${en ? 'Select a customer' : 'Associa un cliente'}</h3><button type="button" class="modal-close" data-action="close-modal" data-modal="remoteCustomerModal" aria-label="${esc(tr('btn_close', 'Chiudi'))}">×</button></div><div class="modal-body"><label for="customerPickerSearch">${en ? 'Search SmartAssist customer directory' : 'Cerca nell’anagrafica SmartAssist'}</label><input id="customerPickerSearch" type="search" placeholder="${en ? 'Name, company, phone or customer ID…' : 'Nome, ragione sociale, telefono o codice cliente…'}" autocomplete="off"><div id="customerPickerResults" class="customer-picker-results"></div></div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="unassociated">${en ? 'Continue unassigned' : 'Continua senza anagrafica'}</button></div></div></div>
+      <div class="modal-overlay" id="billingModal" role="dialog" aria-modal="true" aria-labelledby="billingTitle"><div class="modal"><div class="modal-header"><h3 id="billingTitle">${en ? 'Review session charge' : 'Verifica intervento'}</h3><button type="button" class="modal-close" data-action="close-modal" data-modal="billingModal" aria-label="${esc(tr('btn_close', 'Chiudi'))}">×</button></div><div class="modal-body"><p id="billingSummary"></p><form id="billingForm"><div class="form-grid"><div class="form-group"><label for="billMinutes">${en ? 'Billable minutes' : 'Minuti da addebitare'}</label><input id="billMinutes" type="number" min="0" step="1" required></div><div class="form-group"><label for="billRate">${en ? 'Hourly rate (€)' : 'Tariffa oraria (€)'}</label><input id="billRate" type="number" min="0" step="0.01" required></div><div class="form-group full-width"><label for="billNote">${en ? 'Billing description' : 'Descrizione per la fatturazione'}</label><textarea id="billNote" rows="3" maxlength="2000"></textarea></div></div><p class="field-help">${en ? 'Measured session time stays untouched. Admin must confirm before export.' : 'Il tempo misurato resta invariato. L’amministratore conferma gli addebiti prima dell’esportazione.'}</p><div class="modal-footer"><button type="submit" class="btn btn-primary">${en ? 'Save billing draft' : 'Salva bozza addebito'}</button></div></form></div></div></div>
+      <div class="modal-overlay" id="deviceEditModal" role="dialog" aria-modal="true" aria-labelledby="deviceEditTitle"><div class="modal"><div class="modal-header"><h3 id="deviceEditTitle">${en ? 'Device details' : 'Dettagli postazione'}</h3><button type="button" class="modal-close" data-action="close-modal" data-modal="deviceEditModal" aria-label="${esc(tr('btn_close', 'Chiudi'))}">×</button></div><div class="modal-body"><form id="deviceEditForm"><input type="hidden" id="deviceEditId"><div class="form-group"><label for="deviceAlias">${en ? 'Device alias / display name' : 'Nome della postazione'}</label><input id="deviceAlias" maxlength="200"></div><div class="form-group"><label for="deviceNotes">${en ? 'Technician notes' : 'Note per il tecnico'}</label><textarea id="deviceNotes" rows="4" maxlength="2000"></textarea></div><div class="modal-footer"><button class="btn btn-primary" type="submit">${en ? 'Save details' : 'Salva dettagli'}</button></div></form></div></div></div>`;
+    byId('customerPickerSearch').addEventListener('input', () => { clearTimeout(customerDebounce); customerDebounce = setTimeout(loadPickerCustomers, 200); });
+    byId('billingForm').addEventListener('submit', saveBilling);
+    byId('deviceEditForm').addEventListener('submit', saveDevice);
+  }
+
+  function initShell() {
+    renderRemoteShell();
+    renderReportsShell();
+    renderSharedModals();
+    BirdeskAdmin.init();
+    BirdeskInbox.init();
+    BirdeskCustomers.init();
+    document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => switchView(button.dataset.view)));
+    byId('securityButton').addEventListener('click', () => switchView('security'));
+    byId('optionsButton')?.addEventListener('click', () => switchView('security'));
+    byId('logoutButton').addEventListener('click', () => BirdeskAuth.logout());
+    byId('refreshWorkspace').addEventListener('click', () => refreshCurrent());
+    document.addEventListener('click', onAction);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('focus', () => { if (BirdeskAuth.authenticated && view === 'remote') refreshRemote(); });
+    window.addEventListener('hashchange', () => {
+      const requested = location.hash.slice(1);
+      if (BirdeskAuth.authenticated && ['remote', 'tickets', 'repairs', 'customers', 'reports', 'security'].includes(requested)) switchView(requested);
+    });
+  }
+
+  function refreshLanguage() {
+    if (!initialized) return;
+    renderRemoteShell();
+    renderReportsShell();
+    renderSharedModals();
+    BirdeskInbox.refreshLanguage();
+    switchView(view);
+  }
+
+  async function start(account) {
+    user = account;
+    if (!initialized) { initShell(); initialized = true; await initializeSmartAssist(); }
+    else { await loadMetadata(); await loadStats(); await loadRepairs(); }
+    setLaunchCustomer(null);
+    byId('userName').textContent = user.name || user.username || (isEn() ? 'Technician' : 'Tecnico');
+    byId('userInitial').textContent = (user.name || user.username || 'B').substring(0, 1).toUpperCase();
+    byId('reportScope').textContent = C.isAdmin(user)
+      ? (isEn() ? 'Administrator view: all technicians. Charges must be confirmed before export.' : 'Vista amministratore: tutti i tecnici. Gli addebiti devono essere confermati prima di esportarli.')
+      : (isEn ? 'Showing sessions and hours for your account. Billing confirmation is admin-only.' : 'La vista mostra le sessioni e le ore del tuo account. La conferma per la fatturazione è riservata all’amministratore.');
+    document.querySelectorAll('[data-admin-only]').forEach(n => n.hidden = !C.isAdmin(user));
+    const desired = location.hash.slice(1);
+    const initial = ['repairs','customers','tickets','reports','remote','security'].includes(desired) ? desired : 'repairs';
+    switchView(initial);
+    if (initial !== 'remote') refreshRemote().catch(() => {});
+    if (initial !== 'tickets') BirdeskInbox.load().catch(() => {});
+    clearInterval(poller);
+    poller = setInterval(() => { if (!document.hidden && view !== 'security') refreshRemote(); }, 20000);
+  }
+
+  function suspend() {
+    generation++; knownDeviceIds = null; clearInterval(poller); poller = null; user = null;
+    sessions = []; devices = []; report = null; selectedBilling = null; selectedCustomer = null;
+    reportFilters = {}; customerTarget = null;
+    if (byId('reportCustomerButton')) byId('reportCustomerButton').textContent = isEn() ? 'All customers' : 'Tutti i clienti';
+    for (const id of ['devicesBody', 'sessionCards', 'reportContent', 'repairsTableBody', 'customersTableBody', 'doubleReceiptContent', 'custHistoryContent', 'securityView', 'wzNameDropdown', 'wzExistingText', 'wzHistoryList', 'customerPickerResults', 'ticketDetails', 'ticketComments']) byId(id)?.replaceChildren();
+    document.querySelectorAll('.modal-overlay').forEach(n => n.classList.remove('active'));
+    document.querySelectorAll('input,textarea').forEach(n => { if (n.type !== 'date' && n.type !== 'checkbox') n.value = ''; });
+    if (byId('stateFilter')) byId('stateFilter').value = '';
+    if (byId('categoryFilter')) byId('categoryFilter').value = '';
+    if (byId('nameFilter')) byId('nameFilter').value = '';
+    if (byId('phoneFilter')) byId('phoneFilter').value = '';
+    if (byId('dateFromFilter')) byId('dateFromFilter').value = '';
+    if (byId('dateToFilter')) byId('dateToFilter').value = '';
+    if (byId('pageSizeSelect')) byId('pageSizeSelect').value = String(window.BirdeskI18n?.getDefaultPageSize?.() || 25);
+    if (typeof allRepairs !== 'undefined') allRepairs = [];
+    if (typeof currentRepair !== 'undefined') currentRepair = null;
+    if (typeof resetRepairsPagination === 'function') resetRepairsPagination();
+  }
+
+  function switchView(next) {
+    if (!['repairs', 'customers', 'tickets', 'reports', 'remote', 'security'].includes(next)) return;
+    view = next;
+    document.querySelectorAll('.view-panel').forEach(p => p.style.display = 'none');
+    byId(next + 'View').style.display = 'block';
+    document.querySelectorAll('[data-view]').forEach(b => { b.classList.toggle('active', b.dataset.view === next); b.setAttribute('aria-current', b.dataset.view === next ? 'page' : 'false'); });
+    byId('repairStats').style.display = next === 'repairs' ? 'grid' : 'none';
+    byId('filtersSection').style.display = next === 'repairs' ? 'flex' : 'none';
+    const titles = {
+      tickets: [tr('vw_tickets_eyebrow', 'RICHIESTE DAL PORTALE'), tr('vw_tickets_title', 'Ogni richiesta, al posto giusto.'), tr('vw_tickets_desc', 'Segui le richieste dei clienti e condividi gli aggiornamenti con la squadra.')],
+      remote: [tr('vw_remote_eyebrow', 'BISPED REMOTE DESKTOP'), tr('vw_remote_title', 'Teleassistenza.'), tr('vw_remote_desc', 'Connettiti alle postazioni dei clienti e controlla le sessioni remote.')],
+      repairs: [tr('vw_repairs_eyebrow', 'SMARTASSIST · INTERVENTI'), tr('vw_repairs_title', 'Elenco assistenze.'), tr('vw_repairs_desc', 'Dalla più recente alle precedenti. Cerca per nome, telefono, dispositivo o stato.')],
+      customers: [tr('vw_customers_eyebrow', 'SMARTASSIST · ANAGRAFICHE'), tr('vw_customers_title', 'I clienti, con la loro storia.'), tr('vw_customers_desc', 'Gli stessi clienti per laboratorio e teleassistenza, senza doppie anagrafiche.')],
+      reports: [tr('vw_reports_eyebrow', 'ATTIVITÀ E FATTURAZIONE'), tr('vw_reports_title', 'Il tempo diventa chiaro.'), tr('vw_reports_desc', 'Ore misurate, clienti e tecnici. Addebiti verificabili prima della fatturazione.')],
+      security: [tr('vw_security_eyebrow', 'OPZIONI, ACCOUNT E ARCHIVIO'), tr('vw_security_title', 'Opzioni e impostazioni.'), tr('vw_security_desc', 'Lingua, tema, preferenze del gestionale, archivio del negozio (.bsa) e sicurezza.')]
+    };
+    [byId('sectionEyebrow').textContent, byId('sectionTitle').textContent, byId('sectionDescription').textContent] = titles[next];
+    if (location.hash !== '#' + next) history.replaceState(null, '', '#' + next);
+    refreshCurrent();
+  }
+
+  async function refreshCurrent() {
+    if (view === 'remote') await refreshRemote();
+    else if (view === 'tickets') await BirdeskInbox.load();
+    else if (view === 'repairs') await Promise.all([loadRepairs(), loadStats()]);
+    else if (view === 'customers') await loadCustomers();
+    else if (view === 'reports') await loadReport();
+    else if (view === 'security') await loadSecurity();
+  }
+
+  async function refreshRemote() {
+    if (refreshing || !BirdeskAuth.authenticated) return;
+    const epoch = generation; refreshing = true;
+    try {
+      const [deviceRows, sessionRows] = await Promise.all([api('/devices'), api('/sessions')]);
+      if (epoch !== generation || !BirdeskAuth.authenticated) return;
+      devices = Array.isArray(deviceRows) ? deviceRows : deviceRows.items || [];
+      if (knownDeviceIds) {
+        const arrived = devices.filter(d => !knownDeviceIds.has(d.id));
+        if (arrived.length) notify((isEn() ? 'New endpoints registered · ID: ' : 'Nuove postazioni registrate · ID: ') + arrived.slice(0, 4).map(d => d.id).join(', '));
+      }
+      knownDeviceIds = new Set(devices.map(d => d.id));
+      sessions = Array.isArray(sessionRows) ? sessionRows : sessionRows.items || [];
+      renderDevices(); renderSessions();
+      byId('onlineCount').textContent = devices.filter(d => d.online === true).length;
+      byId('activeCount').textContent = sessions.filter(s => s.state === 'active').length;
+      byId('unassignedCount').textContent = devices.filter(d => !d.customer_id).length;
+      byId('currentHours').textContent = C.hours(sessions.reduce((sum, s) => sum + C.measuredSeconds(s), 0));
+      const count = devices.filter(d => !d.customer_id).length;
+      byId('newDeviceBadge').textContent = count; byId('newDeviceBadge').hidden = !count;
+      byId('serverStatus').textContent = (isEn() ? 'Workspace synced · ' : 'Gestionale aggiornato · ') + new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).format(new Date());
+      byId('serverStatus').parentElement.classList.remove('offline');
+    } catch {
+      if (epoch === generation) {
+        byId('serverStatus').textContent = isEn() ? 'Sync interrupted · retry' : 'Dati non aggiornati · riprova';
+        byId('serverStatus').parentElement.classList.add('offline');
+      }
+    } finally { refreshing = false; }
+  }
+
+  function renderDevices() {
+    const en = isEn();
+    const q = (byId('deviceSearch')?.value || '').trim().toLocaleLowerCase(locale());
+    const list = devices.filter(d => [d.id, d.alias, d.hostname, d.customer_name].join(' ').toLocaleLowerCase(locale()).includes(q));
+    byId('devicesBody').innerHTML = list.length ? list.map(d => `<tr><td><div class="device-identity"><span class="device-glyph">${icon('monitor', 19)}</span><div><strong>${esc(d.alias || d.hostname || (en ? 'Customer workstation' : 'Postazione cliente'))}</strong><span class="mono subline">${esc(d.id)}<span class="platform-label">${esc(d.platform || '')}</span></span></div></div></td><td>${d.customer_id ? `<button class="table-link" data-action="history" data-customer-id="${esc(d.customer_id)}" data-name="${esc(d.customer_name)}">${esc(d.customer_name || d.customer_id)}</button>` : `<span class="muted">${en ? 'Unassigned' : 'Senza anagrafica'}</span>`}<button class="text-button subline" data-action="device-customer" data-id="${esc(d.id)}">${d.customer_id ? (en ? 'Change link' : 'Modifica associazione') : (en ? 'Assign customer' : 'Associa cliente')}</button></td><td>${esc(d.last_seen_at ? C.dateTime(d.last_seen_at) : (en ? 'Registered · awaiting ping' : 'Registrato · presenza da verificare'))}</td><td><span class="status-pill ${d.online === true ? 'online' : 'offline'}"><i></i>${d.online === true ? (en ? 'Recently active' : 'Attività recente') : d.last_seen_at ? (en ? 'Unverified' : 'Da verificare') : (en ? 'Registered' : 'Registrato')}</span></td><td><div class="table-actions"><button class="icon-button" data-action="device-edit" data-id="${esc(d.id)}" title="${en ? 'Edit name and notes' : 'Modifica nome e note'}" aria-label="${esc(d.alias || d.id)}">⋯</button><button class="btn btn-secondary btn-sm" data-action="device-connect" data-id="${esc(d.id)}">${en ? 'Connect' : 'Connetti'}</button></div></td></tr>`).join('') : `<tr><td colspan="5">${q ? (en ? 'No devices matching filter.' : 'Nessun dispositivo corrisponde alla ricerca.') : (en ? 'Directory is empty. Registered clients appear here automatically.' : 'La rubrica è vuota. I dispositivi compariranno dopo la registrazione sul server birdesk.')}</td></tr>`;
+    const newDevices = devices.filter(d => !d.customer_id && d.created_at && Date.now() - Date.parse(d.created_at) < 86400000);
+    byId('newDevicesNotice').hidden = !newDevices.length;
+    byId('newDevicesNotice').textContent = newDevices.length
+      ? `${newDevices.length} ${en ? 'new endpoints in last 24h · ID' : 'nuove postazioni nelle ultime 24 ore · ID'}: ${newDevices.slice(0, 4).map(d => d.id).join(', ')}${newDevices.length > 4 ? '…' : ''}`
+      : '';
+  }
+
+  function renderSessions() {
+    const en = isEn();
+    const active = sessions.filter(s => !['closed', 'stopped', 'expired', 'rejected'].includes(s.state));
+    byId('sessionCount').textContent = active.length;
+    byId('sessionCards').innerHTML = active.length ? active.map(s => `<article class="session-card"><div class="session-top"><span class="status-pill ${s.state === 'active' ? 'online' : 'pending'}"><i></i>${esc(C.sessionLabel(s))}</span><span class="mono session-id">${esc(s.device_id)}</span></div><h3>${esc(s.customer_name || (en ? 'Unassigned session' : 'Intervento senza anagrafica'))}</h3><p>${esc(s.note || (en ? 'Remote assistance' : 'Assistenza remota'))}</p><div class="session-time"><strong>${C.duration(C.measuredSeconds(s))}</strong><span>${s.state === 'active' ? (en ? 'verified duration' : 'tempo verificato') : (en ? 'awaiting connection' : 'in attesa di connessione')}</span></div><div class="session-meta"><span>${esc(s.technician_name || (en ? 'Technician' : 'Tecnico'))}</span><button class="text-button" data-action="session-customer" data-id="${esc(s.id)}">${s.customer_id ? (en ? 'Change customer' : 'Cambia cliente') : (en ? 'Assign customer' : 'Associa cliente')}</button></div><div class="session-footer"><a class="btn btn-secondary btn-sm" href="${esc(C.connectionUri(s.device_id))}">${en ? 'Open viewer' : 'Apri finestra'}</a><button type="button" class="text-button" data-action="session-stop" data-id="${esc(s.id)}">${en ? 'Stop recording' : 'Chiudi registrazione'}</button></div></article>`).join('') : empty(en ? 'Ready for next remote session' : 'Pronto per la prossima assistenza', en ? 'Active remote sessions and timers appear here.' : 'Le connessioni aperte compariranno qui, ognuna con il proprio tempo.');
+  }
+
+  function setLaunchCustomer(customer) {
+    selectedCustomer = customer;
+    const node = byId('connectionCustomer');
+    if (node) node.textContent = customer ? `${customer.name} · ${customer.id}` : (isEn() ? 'Unassigned · ad-hoc intervention' : 'Nessuna anagrafica · intervento occasionale');
+    if (byId('clearLaunchCustomer')) byId('clearLaunchCustomer').hidden = !customer;
+    if (byId('rememberCustomer')) {
+      byId('rememberCustomer').disabled = !customer;
+      if (!customer) byId('rememberCustomer').checked = false;
+    }
+  }
+
+  async function launchConnection(e) {
+    e.preventDefault(); const button = byId('connectSubmit'); button.disabled = true;
+    const en = isEn();
+    try {
+      const device_id = C.normalizeId(byId('remoteId').value);
+      if (BirdeskAuth.capabilities?.vps_auth_required !== false) {
+        const mfa = await authApi('/mfa/status');
+        if (mfa.required_for_remote && !mfa.enabled) {
+          switchView('security');
+          notify(en ? 'Enable 2FA on your account before starting remote sessions.' : 'Per connetterti ai clienti, attiva prima il secondo fattore del tuo account.', 'error');
+          return;
+        }
+      }
+      const session = await api('/sessions', 'POST', { device_id, customer_id: selectedCustomer?.id || null, note: byId('connectionNote').value.trim() });
+      if (selectedCustomer && byId('rememberCustomer').checked) {
+        try { await api('/devices/' + encodeURIComponent(device_id) + '/customer', 'PUT', { customer_id: selectedCustomer.id }); }
+        catch { notify(en ? 'Session logged, but directory customer link failed.' : 'La richiesta è stata creata, ma l’associazione in rubrica non è stata salvata. Potrai completarla in seguito.', 'error'); }
+      }
+      const nativeLink = document.createElement('a'); nativeLink.href = C.connectionUri(device_id); nativeLink.hidden = true; document.body.append(nativeLink); nativeLink.click(); nativeLink.remove();
+      notify(en ? 'Session created. Complete approval inside the birdesk desktop window; timer starts when connected.' : 'Richiesta creata. Completa l’accesso nella finestra birdesk; il conteggio partirà alla connessione verificata.');
+      await refreshRemote();
+      return session;
+    } catch (error) { notify(error.message, 'error'); }
+    finally { button.disabled = false; }
+  }
+
+  async function pickCustomer(target) {
+    const en = isEn();
+    customerTarget = target; byId('customerPickerSearch').value = '';
+    byId('customerPickerTitle').textContent = target.type === 'report' ? (en ? 'Filter by customer' : 'Filtra per cliente') : (en ? 'Select a customer' : 'Associa un cliente');
+    byId('remoteCustomerModal').querySelector('[data-action="unassociated"]').textContent = target.type === 'report' ? (en ? 'All customers' : 'Tutti i clienti') : (en ? 'Continue unassigned' : 'Continua senza anagrafica');
+    openModal('remoteCustomerModal'); await loadPickerCustomers();
+  }
+
+  async function loadPickerCustomers() {
+    const en = isEn();
+    const q = byId('customerPickerSearch').value.trim();
+    try {
+      const list = await legacy('/customers?q=' + encodeURIComponent(q));
+      if (q !== byId('customerPickerSearch').value.trim()) return;
+      byId('customerPickerResults').innerHTML = list.length ? list.slice(0, 35).map(c => `<button type="button" class="customer-result" data-action="choose-customer" data-customer="${esc(JSON.stringify({ id: c.id, name: c.name }))}"><span class="customer-avatar">${esc((c.name || '?').substring(0, 1))}</span><span><strong>${esc(c.name)}</strong><small>${esc(c.id)} · ${esc(c.mobile || c.phone || c.city || tr('no_contact', 'Nessun recapito'))}</small></span><span aria-hidden="true">→</span></button>`).join('') : empty(en ? 'No customers found' : 'Nessun cliente trovato', en ? 'You can connect unassigned and link a customer later.' : 'Puoi collegarti senza anagrafica e associare l’intervento in seguito.', 'people');
+    } catch (e) { byId('customerPickerResults').textContent = e.message; }
+  }
+
+  async function applyCustomer(customer) {
+    if (!customerTarget) return;
+    const en = isEn();
+    const target = customerTarget;
+    try {
+      if (target.type === 'launch') setLaunchCustomer(customer);
+      else if (target.type === 'report') { reportFilters.customer_id = customer?.id || ''; byId('reportCustomerButton').textContent = customer?.name || (en ? 'All customers' : 'Tutti i clienti'); }
+      else await api('/' + (target.type === 'device' ? 'devices' : 'sessions') + '/' + encodeURIComponent(target.id) + '/customer', 'PUT', { customer_id: customer?.id || null });
+      closeModal('remoteCustomerModal'); customerTarget = null;
+      if (['device', 'session'].includes(target.type)) {
+        notify(customer ? (en ? 'Customer assigned.' : 'Cliente associato.') : (en ? 'Link removed.' : 'Associazione rimossa.'));
+        await refreshRemote();
+      }
+    } catch (e) { notify(e.message, 'error'); }
+  }
+
+  function currentReportQuery() {
+    const from = byId('reportFrom').value, to = byId('reportTo').value;
+    if (!from || !to || from > to) throw new Error(isEn() ? 'Select a valid date range.' : 'Scegli un intervallo di date valido.');
+    return C.reportQuery({ ...reportFilters, from, to });
+  }
+
+  async function loadReport() {
+    try { const data = await api('/reports?' + currentReportQuery()); report = data; renderReport(); }
+    catch (e) { notify(e.message, 'error'); }
+  }
+
+  function renderReport() {
+    if (!report) return;
+    const en = isEn();
+    const s = report.summary || {}; const rows = report.entries || [];
+    const groupTable = (list, heading, key) => `<section class="panel breakdown"><h2>${heading}</h2><div class="table-responsive"><table><thead><tr><th>${key}</th><th>${en ? 'Sessions' : 'Sessioni'}</th><th>${en ? 'Verified time' : 'Tempo verificato'}</th><th>${en ? 'Billable' : 'Da addebitare'}</th></tr></thead><tbody>${list.length ? list.map(r => `<tr><td><strong>${esc(r.name || (en ? 'Unassigned' : 'Senza anagrafica'))}</strong></td><td>${Number(r.sessions) || 0}</td><td>${C.hours(r.actual_seconds)}</td><td>${C.money(r.billable_amount_cents)}</td></tr>`).join('') : `<tr><td colspan="4">${en ? 'No sessions in range.' : 'Nessuna sessione nel periodo.'}</td></tr>`}</tbody></table></div></section>`;
+    byId('reportContent').innerHTML = `<div class="report-metrics"><div class="metric panel"><span>${en ? 'Verified time' : 'Tempo verificato'}</span><strong>${C.hours(s.actual_seconds)}</strong><small>${Number(s.sessions) || 0} ${en ? 'recorded sessions' : 'sessioni registrate'}</small></div><div class="metric panel"><span>${en ? 'Confirmed time' : 'Tempo confermato'}</span><strong>${C.hours((Number(s.billable_minutes) || 0) * 60)}</strong><small>${en ? 'Approved billable minutes' : 'Minuti approvati per la fatturazione'}</small></div><div class="metric panel"><span>${en ? 'Confirmed billing' : 'Addebiti confermati'}</span><strong>${C.money(s.billable_amount_cents)}</strong><small>${Number(s.confirmed_sessions) || 0} ${en ? 'confirmed items' : 'interventi confermati'}</small></div><div class="metric panel"><span>${en ? 'Unassigned' : 'Senza anagrafica'}</span><strong>${C.hours(s.unassociated_seconds)}</strong><small>${en ? 'Link customer before invoicing' : 'Da associare prima della fatturazione'}</small></div></div>
+      <div class="report-breakdowns">${groupTable(report.by_customer || [], en ? 'By Customer' : 'Per cliente', en ? 'Customer' : 'Cliente')}${groupTable(report.by_technician || [], en ? 'By Technician' : 'Per tecnico', en ? 'Technician' : 'Tecnico')}</div>
+      <section class="panel report-detail"><div class="section-heading"><div><h2>${en ? 'Session breakdown' : 'Dettaglio interventi'}</h2><p>${en ? 'Measured durations and billable minutes remain strictly separated.' : 'Il tempo misurato e i minuti fatturabili rimangono distinti.'}</p></div><span class="muted-count">${rows.length}</span></div><p class="report-wall-time">${en ? 'Non-overlapping wall-clock time:' : 'Tempo di calendario senza sovrapposizioni:'} <strong>${s.technician_clock_seconds === undefined ? (en ? 'Unavailable' : 'Non disponibile') : C.hours(s.technician_clock_seconds)}</strong>.</p><div class="table-responsive"><table><thead><tr>${C.isAdmin(user) ? `<th>${en ? 'Export' : 'Esporta'}</th>` : ''}<th>${en ? 'Customer / Device' : 'Cliente / Postazione'}</th><th>${en ? 'Technician' : 'Tecnico'}</th><th>${en ? 'Start / End' : 'Inizio / Fine'}</th><th>${en ? 'Measured' : 'Misurato'}</th><th>${en ? 'Charge' : 'Addebito'}</th><th>${en ? 'Status' : 'Verifica'}</th><th>${esc(tr('th_actions', 'Azioni'))}</th></tr></thead><tbody>${rows.length ? rows.map(r => `<tr>${C.isAdmin(user) ? `<td>${r.billing_status === 'confirmed' && r.customer_id && !r.export_id && r.state === 'closed' ? `<input type="checkbox" data-billing-session="${esc(r.id)}" aria-label="${esc(r.id)}">` : '—'}</td>` : ''}<td><strong>${esc(r.customer_name || (en ? 'Unassigned' : 'Senza anagrafica'))}</strong><span class="subline mono">${esc(r.device_id)}</span><span class="subline report-note">${esc(r.billing_note || r.note || '')}</span></td><td>${esc(r.technician_name || r.technician_id)}</td><td>${esc(C.dateTime(r.started_at))}<span class="subline">${esc(C.dateTime(r.ended_at))}</span></td><td class="mono">${C.duration(C.measuredSeconds(r))}</td><td>${Number(r.billable_minutes) || 0} min<span class="subline">${C.money((Number(r.billable_minutes) || 0) * (Number(r.hourly_rate_cents) || 0) / 60)}</span></td><td><span class="status-pill ${r.billing_status === 'confirmed' ? 'online' : 'pending'}">${esc(C.billingLabel(r.export_id ? 'exported' : r.billing_status))}</span><span class="subline">${esc(C.verificationLabel(r))}</span></td><td><div class="report-row-actions">${reportActions(r)}</div></td></tr>`).join('') : `<tr><td colspan="7">${en ? 'No sessions match current filters.' : 'Nessun intervento per i filtri selezionati.'}</td></tr>`}</tbody></table></div><p class="table-footnote">${en ? 'CSV includes confirmed billing rows. Use Danea Easyfatt export for XML invoicing.' : 'Il CSV contiene gli addebiti confermati. Per Danea Easyfatt seleziona gli interventi confermati e genera l’XML.'}</p></section>`;
+  }
+
+  function reportActions(row) {
+    const en = isEn();
+    if (row.billing_status === 'confirmed' || row.billing_status === 'exported') return row.export_id && C.isAdmin(user) ? `<button class="btn btn-secondary btn-sm" data-admin-action="download-danea" data-export-id="${esc(row.export_id)}">${en ? 'Download XML' : 'Scarica XML'}</button>` : `<span class="field-help">${esc(C.billingLabel(row.billing_status))}</span>`;
+    let html = `<button class="btn btn-secondary btn-sm" data-action="session-customer" data-id="${esc(row.id)}">${row.customer_id ? (en ? 'Customer' : 'Cliente') : (en ? 'Assign' : 'Associa cliente')}</button>`;
+    if (!C.canEditBilling(row)) return html + `<span class="field-help">${esc(row.state === 'closed' ? (en ? 'Unverified' : 'Da verificare') : C.sessionLabel(row))}</span>`;
+    html += `<button class="btn btn-secondary btn-sm" data-action="billing-edit" data-id="${esc(row.id)}">${en ? 'Billing' : 'Addebito'}</button>`;
+    if (C.isAdmin(user) && row.customer_id) html += `<button class="btn btn-primary btn-sm" data-action="billing-confirm" data-id="${esc(row.id)}">${en ? 'Confirm' : 'Conferma'}</button>`;
+    return html;
+  }
+
+  function download(url, filename) {
+    const parsed = new URL(url, window.location.origin);
+    if (parsed.origin !== window.location.origin || !(/^\/birdesk\/v2\/reports\/export\.csv$/.test(parsed.pathname) || /^\/birdesk\/v2\/billing\/exports\/[^/]+\/xml$/.test(parsed.pathname))) throw new Error(isEn() ? 'Invalid download path.' : 'Percorso di download non valido.');
+    const link = document.createElement('a'); link.href = parsed.href; link.download = filename; document.body.append(link); link.click(); link.remove();
+  }
+
+  async function exportReport() {
+    try {
+      await authApi('/auth/me');
+      download('/birdesk/v2/reports/export.csv?' + currentReportQuery(), `birdesk-billing-${byId('reportFrom').value}-${byId('reportTo').value}.csv`);
+      notify(isEn() ? 'CSV export downloaded (confirmed items only).' : 'Download CSV richiesto. Sono inclusi gli addebiti confermati.');
+    } catch (e) { notify(e.message, 'error'); }
+  }
+
+  function openBilling(id) {
+    selectedBilling = (report?.entries || sessions).find(s => s.id === id);
+    if (!selectedBilling) return;
+    const s = selectedBilling;
+    byId('billingSummary').textContent = `${s.customer_name || (isEn() ? 'Unassigned' : 'Senza anagrafica')} · ID ${s.device_id} · ${C.duration(C.measuredSeconds(s))}`;
+    byId('billMinutes').value = s.billable_minutes || 0;
+    byId('billRate').value = ((s.hourly_rate_cents || 0) / 100).toFixed(2);
+    byId('billNote').value = s.billing_note || s.note || '';
+    openModal('billingModal');
+  }
+
+  async function saveBilling(e) {
+    e.preventDefault(); if (!selectedBilling) return;
+    try {
+      await api('/sessions/' + encodeURIComponent(selectedBilling.id) + '/billing', 'PUT', { billable_minutes: Number(byId('billMinutes').value), hourly_rate_cents: Math.round(Number(byId('billRate').value) * 100), note: byId('billNote').value.trim() });
+      closeModal('billingModal');
+      notify(isEn() ? 'Billing draft saved.' : 'Bozza addebito salvata.');
+      await loadReport();
+    } catch (error) { notify(error.message, 'error'); }
+  }
+
+  function openDevice(id) {
+    const d = devices.find(row => row.id === id); if (!d) return;
+    byId('deviceEditId').value = id; byId('deviceAlias').value = d.alias || ''; byId('deviceNotes').value = d.notes || '';
+    openModal('deviceEditModal');
+  }
+
+  async function saveDevice(e) {
+    e.preventDefault();
+    try {
+      await api('/devices/' + encodeURIComponent(byId('deviceEditId').value), 'PATCH', { alias: byId('deviceAlias').value.trim(), notes: byId('deviceNotes').value.trim() });
+      closeModal('deviceEditModal');
+      notify(isEn() ? 'Workstation updated.' : 'Postazione aggiornata.');
+      await refreshRemote();
+    } catch (error) { notify(error.message, 'error'); }
+  }
+
+  function encodeBase64(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+
+  async function loadSecurity() {
+    const en = isEn();
+    const curLang = window.BirdeskI18n?.get?.() || 'it';
+    const curTheme = window.BirdeskTheme?.get?.() || 'dark';
+    const curPageSize = window.BirdeskI18n?.getDefaultPageSize?.() || 25;
+
+    byId('securityView').innerHTML = `
+      <section class="panel admin-users" style="margin-top:0;margin-bottom:22px">
+        <div class="section-heading"><div><h2>${esc(tr('opt_pref_title', 'Preferenze di utilizzo'))}</h2><p>${esc(tr('opt_pref_desc', 'Imposta lingua dell’interfaccia, tema visivo e numero predefinito di interventi per pagina.'))}</p></div></div>
+        <div style="padding:12px 24px 24px">
+          <div class="options-card-form">
+            <div class="form-group">
+              <label for="optLangSelect">${esc(tr('opt_lang_lbl', 'Lingua interfaccia / Language'))}</label>
+              <select id="optLangSelect">
+                <option value="it" ${curLang === 'it' ? 'selected' : ''}>Italiano (IT)</option>
+                <option value="en" ${curLang === 'en' ? 'selected' : ''}>English (EN)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="optThemeSelect">${esc(tr('opt_theme_lbl', 'Tema grafico'))}</label>
+              <select id="optThemeSelect">
+                <option value="dark" ${curTheme === 'dark' ? 'selected' : ''}>Bisped Dark</option>
+                <option value="light" ${curTheme === 'light' ? 'selected' : ''}>Bisped Light</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="optPageSizeSelect">${esc(tr('opt_pagesize_lbl', 'Interventi per pagina (predefinito)'))}</label>
+              <select id="optPageSizeSelect">
+                <option value="25" ${curPageSize === 25 ? 'selected' : ''}>${esc(tr('page_size_25', '25 per pagina'))}</option>
+                <option value="50" ${curPageSize === 50 ? 'selected' : ''}>${esc(tr('page_size_50', '50 per pagina'))}</option>
+                <option value="100" ${curPageSize === 100 ? 'selected' : ''}>${esc(tr('page_size_100', '100 per pagina'))}</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="security-grid">
+        <section class="panel security-card"><div class="security-icon">${icon('shield', 28)}</div><h2>${en ? 'Two-Factor Authentication (2FA)' : 'Accesso protetto (2FA)'}</h2><p id="mfaStatus">${en ? 'Checking 2FA status…' : 'Verifica del secondo fattore…'}</p><div id="mfaControls"></div></section>
+        <section class="panel security-card"><div class="security-icon">${icon('people', 28)}</div><h2>${esc(user?.name || (en ? 'Your account' : 'Il tuo account'))}</h2><p>${C.isAdmin(user) ? (en ? 'Administrator · full control of shop archive, customers, options and staff.' : 'Amministratore · gestione completa del negozio, anagrafiche, archivi e operatori.') : (en ? 'Technician · repair tickets, customers and remote sessions.' : 'Tecnico · interventi, anagrafiche e sessioni remote.')}</p><p class="field-help">${en ? 'Permissions are enforced server-side on every API request.' : 'I permessi vengono verificati sul server del negozio ad ogni operazione.'}</p>${C.isAdmin(user) ? `<button class="btn btn-secondary" id="shopSettingsButton">${en ? 'Shop header & WhatsApp settings' : 'Impostazioni laboratorio'}</button>` : ''}<a class="text-button" href="/smartassist/track.html" target="_blank" rel="noopener">${en ? 'Open customer tracking portal ↗' : 'Apri tracciamento clienti ↗'}</a></section>
+      </div>
+      <div id="securityResult" class="panel recovery-panel" hidden></div>
+      <section id="storeArchivePanel" class="panel admin-users" hidden></section>
+      <section id="nativeDownloads" class="panel admin-users"></section>
+      <section id="adminUsers" class="panel admin-users" hidden></section>`;
+
+    byId('optLangSelect')?.addEventListener('change', (ev) => {
+      window.BirdeskI18n?.set?.(ev.target.value, true);
+      notify(tr('opt_saved', 'Preferenze salvate.'));
+    });
+    byId('optThemeSelect')?.addEventListener('change', (ev) => {
+      window.BirdeskTheme?.set?.(ev.target.value);
+      notify(tr('opt_saved', 'Preferenze salvate.'));
+    });
+    byId('optPageSizeSelect')?.addEventListener('change', (ev) => {
+      const sz = window.BirdeskI18n?.setDefaultPageSize?.(ev.target.value) || Number(ev.target.value) || 25;
+      if (byId('pageSizeSelect')) {
+        byId('pageSizeSelect').value = String(sz);
+        byId('pageSizeSelect').dispatchEvent(new Event('change'));
+      }
+      notify(tr('opt_saved', 'Preferenze salvate.'));
+    });
+    byId('shopSettingsButton')?.addEventListener('click', openShopModal);
+
+    try {
+      const status = await authApi('/mfa/status');
+      byId('mfaStatus').textContent = status.enabled
+        ? (en ? `TOTP 2FA enabled · ${Number(status.recovery_codes_remaining) || 0} recovery codes remaining.` : `Autenticazione a due fattori attiva · ${Number(status.recovery_codes_remaining) || 0} codici di recupero disponibili.`)
+        : (en ? 'Add two-factor authentication to protect your account even if your password is exposed.' : 'Aggiungi un secondo fattore per proteggere l’account anche se la password viene conosciuta.');
+      byId('mfaControls').innerHTML = status.enabled
+        ? `<form id="disableMfaForm"><label for="disableMfaCode">${en ? 'Authenticator or recovery code' : 'Codice dell’autenticatore o recupero'}</label><input id="disableMfaCode" autocomplete="one-time-code" required><button class="btn btn-secondary" type="submit">${en ? 'Disable 2FA' : 'Disattiva secondo fattore'}</button></form>`
+        : `<button class="btn btn-primary" id="enrollMfa">${en ? 'Enable 2FA' : 'Attiva secondo fattore'}</button>`;
+      byId('enrollMfa')?.addEventListener('click', enrollMfa);
+      byId('disableMfaForm')?.addEventListener('submit', disableMfa);
+    } catch (e) { byId('mfaStatus').textContent = e.message; }
+
+    await loadStorePanel();
+    await loadTechnicianDownloads();
+    if (C.isAdmin(user)) await loadUsers();
+  }
+
+  async function loadStorePanel() {
+    const panel = byId('storeArchivePanel'); if (!panel) return;
+    if (BirdeskAuth.capabilities?.vps_auth_required !== false) { panel.hidden = true; return; }
+    const en = isEn();
+    try {
+      const info = await authApi('/store/info');
+      const isStandalone = info.mode !== 'network';
+      const adminBlock = C.isAdmin(user) ? `
+        <div class="security-grid" style="margin-top:16px">
+          <div class="panel security-card">
+            <h3>${en ? 'Export Encrypted Archive (.bsa)' : 'Esporta Archivio Cifrato (.bsa)'}</h3>
+            <p class="field-help">${en ? 'Bundles repairs, customers, encrypted PINs and local users for moving to another PC, Linux server or NAS.' : 'Impacchetta schede, clienti, PIN cifrati e utenti per trasferirli su un altro PC o server Linux/NAS.'}</p>
+            <form id="storeExportForm">
+              <div class="form-group"><label for="exportPassphrase">${en ? 'Encryption passphrase (min 8 chars)' : 'Passphrase di cifratura (min 8 caratteri)'}</label><input id="exportPassphrase" type="password" minlength="8" required autocomplete="new-password"></div>
+              <button class="btn btn-primary" type="submit" id="exportArchiveBtn" style="margin-top:10px">${en ? 'Download archive (.bsa)' : 'Scarica archivio (.bsa)'}</button>
+            </form>
+          </div>
+          <div class="panel security-card">
+            <h3>${en ? 'Import / Restore Archive (.bsa)' : 'Importa / Ripristina Archivio (.bsa)'}</h3>
+            <p class="field-help">${en ? 'Verifies AEAD integrity and automatically re-keys every repair PIN under this Store’s local key.' : 'Verifica integrità, decifra l’archivio e ri-cifra automaticamente i PIN con la chiave locale di questo server.'}</p>
+            <form id="storeImportForm">
+              <div class="form-group"><label for="importArchiveFile">${en ? 'Archive file (.bsa)' : 'File archivio (.bsa)'}</label><input id="importArchiveFile" type="file" accept=".bsa,application/octet-stream" required></div>
+              <div class="form-group" style="margin-top:8px"><label for="importPassphrase">${en ? 'Archive passphrase' : 'Passphrase dell’archivio'}</label><input id="importPassphrase" type="password" minlength="8" required autocomplete="off"></div>
+              <label class="check-label" style="margin-top:10px"><input type="checkbox" id="importReplaceUsers">${en ? 'Replace local operator accounts as well' : 'Sostituisci anche gli utenti operatori locali'}</label>
+              <button class="btn btn-secondary" type="submit" id="importArchiveBtn" style="margin-top:10px">${en ? 'Import archive' : 'Importa archivio'}</button>
+            </form>
+          </div>
+        </div>
+        <div class="security-grid" style="margin-top:16px">
+          <div class="panel security-card">
+            <h3>${en ? 'Shop Installation Mode (Standalone / LAN Server)' : 'Modalità installazione negozio (Standalone / Rete LAN)'}</h3>
+            <p class="field-help">${en ? 'Use Standalone for single PC (127.0.0.1 only) or LAN Network Server to serve multiple Windows, Linux and macOS desks.' : 'Usa Standalone per singola postazione (solo 127.0.0.1) oppure Server di Rete LAN per condividere il database tra più postazioni.'}</p>
+            <form id="storeModeForm" style="margin-top:12px">
+              <div class="form-group" style="width:100%"><label for="storeModeSelect">${en ? 'Mode' : 'Modalità'}</label><select id="storeModeSelect"><option value="standalone" ${isStandalone ? 'selected' : ''}>${en ? 'Standalone · Single workstation (127.0.0.1)' : 'Standalone · Postazione singola (127.0.0.1)'}</option><option value="network" ${!isStandalone ? 'selected' : ''}>${en ? 'LAN Server · Multi-desk network (0.0.0.0)' : 'Server di Rete · Multi-postazione LAN (0.0.0.0)'}</option></select></div>
+              <div class="form-group" style="width:100%"><label for="storePublicUrl">${en ? 'Reachable URL' : 'Indirizzo raggiungibile in rete'}</label><input id="storePublicUrl" value="${esc(info.public_url || '')}" placeholder="http://192.168.1.50:8095"></div>
+              <button class="btn btn-primary" type="submit" id="saveModeBtn">${en ? 'Save mode in store.env' : 'Salva modalità in store.env'}</button>
+            </form>
+          </div>
+          <div class="panel security-card">
+            <h3>${esc(tr('opt_srv_title', 'Opzioni Sicurezza & Relay VPS'))}</h3>
+            <p class="field-help">${esc(tr('opt_srv_desc', 'Controlla l’obbligo del secondo fattore (2FA) e gli endpoint opzionali del VPS Relay P2P.'))}</p>
+            <form id="storeOptionsForm" style="margin-top:12px">
+              <label class="check-label"><input type="checkbox" id="optRequireMfa" ${info.require_mfa ? 'checked' : ''}>${esc(tr('opt_require_mfa', 'Richiedi 2FA TOTP obbligatoria al login operatori'))}</label>
+              <div class="form-group" style="width:100%"><label for="optVpsRelayServer">${esc(tr('opt_vps_relay', 'Server VPS Relay P2P (opzionale)'))}</label><input id="optVpsRelayServer" value="${esc(info.vps_relay_server || '')}" placeholder="relay.bisped.net:21116" autocomplete="off"></div>
+              <div class="form-group" style="width:100%"><label for="optVpsPublicKey">${esc(tr('opt_vps_key', 'Chiave pubblica VPS Relay (opzionale)'))}</label><input id="optVpsPublicKey" value="${esc(info.vps_public_key || '')}" placeholder="id_ed25519..." autocomplete="off"></div>
+              <button class="btn btn-primary" type="submit" id="saveStoreOptionsBtn">${esc(tr('opt_srv_save', 'Salva opzioni server'))}</button>
+            </form>
+          </div>
+        </div>` : '';
+
+      panel.hidden = false;
+      panel.innerHTML = `<div class="section-heading"><div><h2>${en ? 'Shop Archive & Store Mode' : 'Archivio Negozio & Modalità'} (${esc(isStandalone ? 'Standalone' : (en ? 'LAN Server' : 'Rete LAN'))})</h2><p>${en ? 'Listen:' : 'Ascolto:'} <strong class="mono">${esc(info.http_bind)}</strong> · URL: <strong class="mono">${esc(info.public_url)}</strong> · ${Number(info.stats?.customers || 0)} ${en ? 'customers' : 'clienti'} · ${Number(info.stats?.repairs || 0)} ${en ? 'repairs' : 'schede'} · ${Number(info.stats?.users || 0)} ${en ? 'operators' : 'operatori'}${info.data_dir ? ` · ${en ? 'Folder' : 'Cartella'}: <span class="mono">${esc(info.data_dir)}</span>` : ''}</p></div></div>${adminBlock}`;
+
+      byId('storeExportForm')?.addEventListener('submit', exportStoreArchive);
+      byId('storeImportForm')?.addEventListener('submit', importStoreArchive);
+      byId('storeModeSelect')?.addEventListener('change', () => {
+        if (byId('storeModeSelect').value === 'standalone') byId('storePublicUrl').value = 'http://127.0.0.1:8095';
+        else if (byId('storePublicUrl').value === 'http://127.0.0.1:8095') byId('storePublicUrl').value = `http://${location.hostname || 'localhost'}:8095`;
+      });
+      byId('storeModeForm')?.addEventListener('submit', saveStoreMode);
+      byId('storeOptionsForm')?.addEventListener('submit', saveStoreOptions);
+    } catch { panel.hidden = true; }
+  }
+
+  async function saveStoreOptions(e) {
+    e.preventDefault();
+    const btn = byId('saveStoreOptionsBtn');
+    btn.disabled = true;
+    try {
+      await authApi('/store/options', 'POST', {
+        require_mfa: Boolean(byId('optRequireMfa').checked),
+        vps_relay_server: byId('optVpsRelayServer').value.trim(),
+        vps_public_key: byId('optVpsPublicKey').value.trim()
+      });
+      notify(tr('opt_srv_saved', 'Opzioni di sicurezza e relay salvate in store.env.'));
+      await loadStorePanel();
+    } catch (err) { notify(err.message, 'error'); }
+    finally { btn.disabled = false; }
+  }
+
+  async function exportStoreArchive(e) {
+    e.preventDefault(); const btn = byId('exportArchiveBtn'); btn.disabled = true;
+    try {
+      const passphrase = byId('exportPassphrase').value;
+      const response = await BirdeskAuth.fetch('/birdesk/v1/store/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passphrase }) });
+      const blob = await response.blob();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `birdesk-archivio-${new Date().toISOString().slice(0, 10)}.bsa`;
+      link.hidden = true; document.body.append(link); link.click();
+      setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 1500);
+      byId('exportPassphrase').value = '';
+      notify(isEn() ? 'Encrypted archive (.bsa) exported successfully.' : 'Archivio cifrato (.bsa) esportato correttamente.');
+    } catch (err) { notify(err.message, 'error'); }
+    finally { btn.disabled = false; }
+  }
+
+  async function importStoreArchive(e) {
+    e.preventDefault(); const btn = byId('importArchiveBtn');
+    const file = byId('importArchiveFile').files?.[0];
+    if (!file) { notify(isEn() ? 'Select a .bsa archive file first.' : 'Seleziona prima un file .bsa da ripristinare.', 'error'); return; }
+    btn.disabled = true;
+    try {
+      const passphrase = byId('importPassphrase').value;
+      const replace_users = Boolean(byId('importReplaceUsers').checked);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const result = await authApi('/store/import-archive', 'POST', { passphrase, replace_users, archive_base64: encodeBase64(bytes) });
+      byId('importPassphrase').value = '';
+      notify(isEn()
+        ? `Archive imported (${result.customers_count} customers, ${result.repairs_count} tickets, ${result.rekeyed_pins} re-keyed PINs).`
+        : `Archivio importato (${result.customers_count} clienti, ${result.repairs_count} schede, ${result.rekeyed_pins} PIN ri-cifrati).`);
+      if (result.reauthenticate) {
+        BirdeskAuth.showLogin(isEn() ? 'Users replaced: please sign in with the imported account.' : 'Utenti importati: accedi con il nuovo account.');
+        return;
+      }
+      await Promise.all([loadMetadata(), loadStats(), loadRepairs(), loadStorePanel()]);
+    } catch (err) { notify(err.message, 'error'); }
+    finally { btn.disabled = false; }
+  }
+
+  async function saveStoreMode(e) {
+    e.preventDefault(); const btn = byId('saveModeBtn'); btn.disabled = true;
+    try {
+      const mode = byId('storeModeSelect').value;
+      const public_url = byId('storePublicUrl').value.trim();
+      const res = await authApi('/store/mode', 'POST', { mode, public_url });
+      notify(isEn()
+        ? `Mode "${res.mode}" saved (bind ${res.http_bind}). Restart smartassist-store to apply the network listener.`
+        : `Modalità "${res.mode}" salvata (bind ${res.http_bind}). Riavvia il servizio smartassist-store per applicare il binding di rete.`);
+      await loadStorePanel();
+    } catch (err) { notify(err.message, 'error'); }
+    finally { btn.disabled = false; }
+  }
+
+  async function loadTechnicianDownloads() {
+    const box = byId('nativeDownloads'); if (!box) return;
+    if (BirdeskAuth.capabilities?.vps_auth_required === false) { box.hidden = true; return; }
+    const en = isEn();
+    try {
+      const response = await authApi('/releases/all');
+      const list = (Array.isArray(response) ? response : response.items || []).filter(r => r.edition === 'technician');
+      box.innerHTML = `<div class="section-heading"><div><h2>${en ? 'birdesk Technician Client' : 'Client tecnico birdesk'}</h2><p>${en ? 'Install the desktop client on your workstation to launch remote sessions.' : 'Installa l’app completa sulla tua postazione per aprire le connessioni remote.'}</p></div></div>${list.length ? `<div class="technician-releases">${list.map(r => `<div class="technician-release"><div><strong>${esc(r.platform)} · ${esc(r.architecture)}</strong><span class="subline">${en ? 'Version' : 'Versione'} ${esc(r.version)} · ${esc(C.dateTime(r.published_at))}</span></div><a class="btn btn-secondary btn-sm" href="/birdesk/v1/downloads/${encodeURIComponent(r.id)}" download>${en ? 'Download client' : 'Scarica client tecnico'}</a></div>`).join('')}</div>` : `<p class="field-help">${en ? 'No signed technician release published yet.' : 'Non è ancora stata pubblicata una versione compilata e firmata del client tecnico.'}</p>`}`;
+    } catch (e) { box.innerHTML = `<div class="section-heading"><h2>${en ? 'birdesk Technician Client' : 'Client tecnico birdesk'}</h2></div><p class="field-help">${esc(e.message)}</p>`; }
+  }
+
+  async function enrollMfa() {
+    const en = isEn();
+    try {
+      const result = await authApi('/mfa/enroll/start', 'POST', {});
+      const box = byId('securityResult'); box.hidden = false;
+      box.innerHTML = `<h2>${en ? 'Link authenticator app' : 'Collega l’app di autenticazione'}</h2><p>${en ? `Add a TOTP account using this manual key within ${Math.floor((result.expires_in || 600) / 60)} minutes.` : `Aggiungi un account TOTP usando questa chiave manuale. Completa la configurazione entro ${Math.floor((result.expires_in || 600) / 60)} minuti.`}</p><code class="secret-code">${esc(result.secret)}</code><p class="field-help">${en ? 'Store this key inside your authenticator app only.' : 'Conserva la chiave solo nella tua app di autenticazione.'}</p><form id="confirmMfaForm"><label for="confirmMfaCode">${en ? '6-digit code from app' : 'Codice a sei cifre generato dall’app'}</label><input id="confirmMfaCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required><button class="btn btn-primary" type="submit">${en ? 'Verify & activate' : 'Verifica e attiva'}</button></form>`;
+      byId('confirmMfaForm').addEventListener('submit', confirmMfa); byId('confirmMfaCode').focus();
+    } catch (e) { notify(e.message, 'error'); }
+  }
+
+  async function confirmMfa(e) {
+    e.preventDefault(); const en = isEn();
+    try {
+      const result = await authApi('/mfa/enroll/confirm', 'POST', { code: byId('confirmMfaCode').value.trim() });
+      byId('securityResult').innerHTML = `<h2>${en ? 'Two-factor enabled' : 'Secondo fattore attivato'}</h2><p>${en ? 'Save these one-time recovery codes in a secure place.' : 'Salva questi codici di recupero in un luogo protetto. Ogni codice si può usare una sola volta.'}</p><div class="recovery-codes">${(result.recovery_codes || []).map(c => `<code>${esc(c)}</code>`).join('')}</div><button class="btn btn-primary" id="mfaDone">${en ? 'Codes saved · sign in again' : 'Ho salvato i codici · accedi di nuovo'}</button>`;
+      byId('mfaDone').addEventListener('click', () => BirdeskAuth.showLogin(en ? '2FA enabled. Sign in with password and OTP code.' : 'Secondo fattore attivato. Accedi con la password e il nuovo codice.'));
+      byId('mfaControls').replaceChildren(); byId('mfaStatus').textContent = en ? 'Enabled · sign in required.' : 'Attivo · nuovo accesso richiesto.';
+    } catch (error) { notify(error.message, 'error'); }
+  }
+
+  async function disableMfa(e) {
+    e.preventDefault(); const en = isEn();
+    if (!confirm(en ? 'Disable 2FA on this account?' : 'Disattivare il secondo fattore di questo account?')) return;
+    try {
+      await authApi('/mfa/disable', 'POST', { code: byId('disableMfaCode').value.trim() });
+      BirdeskAuth.showLogin(en ? '2FA disabled. Sign in again.' : 'Secondo fattore disattivato. Accedi nuovamente.');
+    } catch (error) { notify(error.message, 'error'); }
+  }
+
+  async function loadUsers() { return BirdeskAdmin.loadUsers(user); }
+
+  async function onAction(event) {
+    const button = event.target.closest('[data-action]'); if (!button) return;
+    const d = button.dataset;
+    const en = isEn();
+    try {
+      switch (d.action) {
+        case 'brand': selectBrandChip(d.value); break;
+        case 'defect': selectDefectChip(d.value); break;
+        case 'accessory': toggleAccessoryChip(d.value); break;
+        case 'backup': selectBackupChip(d.value); break;
+        case 'select-customer': selectCustomerFromDropdown(JSON.parse(d.customer)); break;
+        case 'history': openCustomerHistoryModal(d.customerId, d.name); break;
+        case 'receipt': openDoubleReceipt(d.id); break;
+        case 'history-receipt': closeModal('custHistoryModal'); openDoubleReceipt(d.id); break;
+        case 'edit': openEditModal(d.id); break;
+        case 'whatsapp': openWhatsAppModal(d.id); break;
+        case 'past-device': usePastDevice(d.category, d.brand, d.model); break;
+        case 'reveal-pin': {
+          const input = byId(d.target || 'edPin');
+          input.type = input.type === 'password' ? 'text' : 'password';
+          button.textContent = input.type === 'password' ? tr('pin_show', 'Mostra') : tr('pin_hide', 'Nascondi');
+          button.setAttribute('aria-pressed', String(input.type === 'text'));
+          break;
+        }
+        case 'close-modal': closeModal(d.modal); break;
+        case 'choose-launch-customer': await pickCustomer({ type: 'launch' }); break;
+        case 'choose-report-customer': await pickCustomer({ type: 'report' }); break;
+        case 'device-customer': await pickCustomer({ type: 'device', id: d.id }); break;
+        case 'session-customer': await pickCustomer({ type: 'session', id: d.id }); break;
+        case 'choose-customer': await applyCustomer(JSON.parse(d.customer)); if (view === 'reports') await loadReport(); break;
+        case 'unassociated': await applyCustomer(null); if (view === 'reports') await loadReport(); break;
+        case 'device-connect': { const device = devices.find(row => row.id === d.id); byId('remoteId').value = d.id; setLaunchCustomer(device?.customer_id ? { id: device.customer_id, name: device.customer_name } : null); byId('remoteId').scrollIntoView({ behavior: 'smooth', block: 'center' }); byId('connectSubmit').focus(); break; }
+        case 'device-edit': openDevice(d.id); break;
+        case 'session-stop': if (confirm(en ? 'Close recording for this session? Also close the remote desktop window to end access.' : 'Chiudere la registrazione di questo intervento? Per interrompere il controllo remoto, chiudi anche la finestra della connessione.')) { await api('/sessions/' + encodeURIComponent(d.id) + '/stop', 'POST', {}); await refreshRemote(); notify(en ? 'Recording closed.' : 'Registrazione chiusa. Chiudi la finestra remota per interrompere il collegamento.'); } break;
+        case 'billing-edit': openBilling(d.id); break;
+        case 'billing-confirm': if (confirm(en ? 'Confirm this charge for export? Verify customer, minutes and rate.' : 'Confermare questo addebito per l’esportazione? Verifica cliente, durata e tariffa.')) { await api('/sessions/' + encodeURIComponent(d.id) + '/billing/confirm', 'POST', {}); notify(en ? 'Billing charge confirmed.' : 'Addebito confermato.'); await loadReport(); } break;
+      }
+    } catch (error) { notify(error.message, 'error'); }
+  }
+
+  function openModal(id) {
+    const modal = byId(id); if (!modal) return;
+    modalFocus.set(id, document.activeElement); modal.classList.add('active');
+    const heading = modal.querySelector('h3'); if (heading && !heading.id) { heading.id = id + 'Title'; modal.setAttribute('aria-labelledby', heading.id); }
+    setTimeout(() => modal.querySelector('input:not([type="hidden"]),textarea,select,button')?.focus(), 20);
+  }
+
+  function closeModal(id) {
+    const modal = byId(id); if (!modal) return; modal.classList.remove('active');
+    if (id === 'editModal' || id === 'wizardModal') {
+      byId(id === 'editModal' ? 'edPin' : 'wzPin').type = 'password';
+      document.querySelectorAll('[data-action="reveal-pin"]').forEach(button => { button.textContent = tr('pin_show', 'Mostra'); button.setAttribute('aria-pressed', 'false'); });
+    }
+    modalFocus.get(id)?.focus(); modalFocus.delete(id);
+  }
+
+  function onKey(e) {
+    const modals = [...document.querySelectorAll('.modal-overlay.active')]; const top = modals.at(-1);
+    if (e.key === 'Escape' && top) { e.preventDefault(); closeModal(top.id); return; }
+    if (e.key === 'Tab' && top) {
+      const focusable = [...top.querySelectorAll('button:not([disabled]),a[href],input:not([type="hidden"]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]')].filter(n => n.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0], last = focusable.at(-1);
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      return;
+    }
+    if (!BirdeskAuth.authenticated || top) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); (view === 'remote' ? byId('deviceSearch') : view === 'customers' ? byId('custSearchInput') : byId('searchInput')).focus(); }
+    if (e.altKey && e.key.toLowerCase() === 'r') { e.preventDefault(); switchView('remote'); byId('remoteId').focus(); }
+    if (e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openWizard(); }
+    if (e.key === 'Enter' && e.target.matches('[role="button"][data-action]')) e.target.click();
+  }
+
+  function openCustomerReport(customer) { reportFilters.customer_id = customer.id; byId('reportCustomerButton').textContent = customer.name; switchView('reports'); }
+  document.addEventListener('DOMContentLoaded', () => BirdeskAuth.boot());
+  return { start, suspend, switchView, refreshLanguage, notify, openModal, closeModal, openCustomerReport, download };
+})();

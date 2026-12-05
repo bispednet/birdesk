@@ -1,0 +1,87 @@
+CREATE TABLE IF NOT EXISTS shop_config (
+ id INTEGER PRIMARY KEY CHECK(id=1), name TEXT, tagline TEXT, address TEXT,
+ vat TEXT, phone TEXT, email TEXT, sms_text TEXT
+);
+INSERT OR IGNORE INTO shop_config(id,name,tagline,address,vat,phone,email,sms_text)
+ VALUES(1,'BISPED','Assistenza informatica','','','','','La riparazione è pronta per il ritiro.');
+CREATE TABLE IF NOT EXISTS customers (
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, customer_type TEXT DEFAULT 'Privato',
+ mobile TEXT NOT NULL, phone TEXT, email TEXT, city TEXT, address TEXT,
+ fiscal_code TEXT, vat_no TEXT, notes TEXT, merged_ids TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS repairs (
+ id TEXT PRIMARY KEY, year INTEGER NOT NULL, number INTEGER NOT NULL,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL, state_id INTEGER NOT NULL DEFAULT 100,
+ customer_id TEXT NOT NULL REFERENCES customers(id), customer_name TEXT NOT NULL,
+ customer_type TEXT DEFAULT 'Privato', mobile TEXT NOT NULL, phone TEXT, email TEXT,
+ device_category TEXT DEFAULT 'Computer', brand TEXT, model TEXT NOT NULL,
+ serial TEXT, accessories TEXT, pin TEXT, defect TEXT NOT NULL,
+ backup_data TEXT, resolution TEXT, return_notes TEXT,
+ quote_amount REAL DEFAULT 0, advance_amount REAL DEFAULT 0, total_amount REAL DEFAULT 0,
+ tracking_code TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name);
+CREATE INDEX IF NOT EXISTS idx_customers_mobile ON customers(mobile);
+CREATE INDEX IF NOT EXISTS idx_customers_email ON customers(email);
+CREATE INDEX IF NOT EXISTS idx_customers_cf ON customers(fiscal_code);
+CREATE INDEX IF NOT EXISTS idx_repairs_customer ON repairs(customer_id);
+CREATE INDEX IF NOT EXISTS idx_repairs_year_number ON repairs(year,number);
+CREATE INDEX IF NOT EXISTS idx_repairs_recent ON repairs(created_at DESC,year DESC,number DESC);
+CREATE INDEX IF NOT EXISTS idx_repairs_state ON repairs(state_id);
+CREATE TABLE IF NOT EXISTS birdesk_schema(version INTEGER PRIMARY KEY, migrated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS birdesk_audit (
+ id TEXT PRIMARY KEY, at TEXT NOT NULL, actor_id TEXT NOT NULL,
+ action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+ details TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS remote_devices (
+ id TEXT PRIMARY KEY, alias TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT '',
+ hostname TEXT NOT NULL DEFAULT '', customer_id TEXT REFERENCES customers(id),
+ created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+ native_uuid TEXT UNIQUE, public_key_fingerprint TEXT NOT NULL DEFAULT '',
+ revision INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_devices_customer ON remote_devices(customer_id);
+CREATE TABLE IF NOT EXISTS remote_sessions (
+ id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES remote_devices(id),
+ technician_id TEXT NOT NULL, technician_name TEXT NOT NULL,
+ customer_id TEXT REFERENCES customers(id), repair_id TEXT REFERENCES repairs(id) ON DELETE SET NULL,
+ state TEXT NOT NULL CHECK(state IN ('requested','active','closed')),
+ verification TEXT NOT NULL DEFAULT 'pending' CHECK(verification IN ('pending','native','manual')),
+ requested_at TEXT NOT NULL, started_at TEXT, ended_at TEXT, last_heartbeat_at TEXT,
+ actual_seconds INTEGER NOT NULL DEFAULT 0 CHECK(actual_seconds>=0),
+ billable_minutes INTEGER NOT NULL DEFAULT 0 CHECK(billable_minutes>=0),
+ hourly_rate_cents INTEGER NOT NULL DEFAULT 0 CHECK(hourly_rate_cents>=0),
+ billing_status TEXT NOT NULL DEFAULT 'unreviewed' CHECK(billing_status IN ('unreviewed','draft','confirmed')),
+ billing_note TEXT NOT NULL DEFAULT '', billing_confirmed_by TEXT, billing_confirmed_at TEXT,
+ note TEXT NOT NULL DEFAULT '', close_reason TEXT NOT NULL DEFAULT '',
+ native_connection_id TEXT UNIQUE, revision INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_tech ON remote_sessions(technician_id,requested_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_customer ON remote_sessions(customer_id,requested_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_state ON remote_sessions(state);
+CREATE TABLE IF NOT EXISTS remote_session_intervals (
+ id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES remote_sessions(id),
+ started_at TEXT NOT NULL, observed_until TEXT NOT NULL, closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_interval_session ON remote_session_intervals(session_id);
+CREATE TABLE IF NOT EXISTS remote_session_events (
+ event_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES remote_sessions(id),
+ kind TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS customer_external_ids (
+ customer_id TEXT NOT NULL REFERENCES customers(id), system TEXT NOT NULL,
+ external_id TEXT NOT NULL, PRIMARY KEY(customer_id,system), UNIQUE(system,external_id)
+);
+CREATE TABLE IF NOT EXISTS billing_exports (
+ id TEXT PRIMARY KEY, created_at TEXT NOT NULL, actor_id TEXT NOT NULL, format TEXT NOT NULL,
+ document_date TEXT NOT NULL, request_hash TEXT UNIQUE NOT NULL, content TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS billing_export_sessions (
+ session_id TEXT PRIMARY KEY REFERENCES remote_sessions(id), export_id TEXT NOT NULL REFERENCES billing_exports(id)
+);
+CREATE TABLE IF NOT EXISTS repair_counters(year INTEGER PRIMARY KEY,last_number INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS native_session_links (
+ session_id TEXT PRIMARY KEY REFERENCES remote_sessions(id), native_session_id TEXT UNIQUE NOT NULL,
+ connection_id TEXT NOT NULL, technician_native_id TEXT NOT NULL
+);

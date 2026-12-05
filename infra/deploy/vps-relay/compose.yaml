@@ -1,0 +1,29 @@
+name: birdesk-vps-relay
+services:
+  relay:
+    build:
+      context: ../../..
+      dockerfile: infra/deploy/Dockerfile
+    image: birdesk-server:2.0.0-rc.1
+    command: ["birdesk-server", "relay"]
+    restart: unless-stopped
+    environment:
+      BIRDESK_ENV: relay-only
+      BIRDESK_DATA_DIR: /data
+      BIRDESK_RENDEZVOUS_PORT: "21116"
+      BIRDESK_RELAY_HOST: ${BIRDESK_RELAY_HOST:-}
+      BIRDESK_RELAY_ONLY: "1"
+      RUST_LOG: warn
+    ports:
+      - "21115:21115"
+      - "21116:21116"
+      - "21116:21116/udp"
+      - "21117:21117"
+    volumes:
+      - birdesk-vps-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+volumes:
+  birdesk-vps-data:

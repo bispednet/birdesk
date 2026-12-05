@@ -1,0 +1,236 @@
+# API birdesk — monolite Rust e SmartAssist
+
+Contratti verificati sui moduli `infra/control`, `smartassist/core`, `smartassist/store` e `infra/server`. Per la tabella completa delle variabili e opzioni vedere [OPTIONS_REFERENCE.md](OPTIONS_REFERENCE.md).
+
+## Runtime, identità e convenzioni
+
+`birdesk-server` ospita nello stesso processo HTTP, gestionale SmartAssist, identità, rendezvous e relay. Il frontend pubblico e l'area `/smartassist/` sono incorporati nell'eseguibile. L'API nativa account ascolta solo su loopback; il client accede attraverso il broker `/api/*`. Le chiamate HTTP gestionali non trasportano lo schermo remoto.
+
+| Base | Responsabilità |
+|---|---|
+| `/birdesk/v1` | Login/MFA, utenti, richieste pubbliche, catalogo release, bridge interno, store options/mode/archive |
+| `/birdesk/v1/store/*` | Solo `smartassist-store`: `GET /store/info`, `POST /store/mode`, `POST /store/options`, `POST /store/export`, `POST /store/import-archive` |
+| `/smartassist/api` | Clienti, laboratorio, configurazione, tracking riparazioni |
+| `/birdesk/v2` | Dispositivi, sessioni remote, tempi, consuntivi, export Danea |
+| `/api/*` | Proxy nativo autenticato, con percorsi sensibili disabilitati |
+| `/healthz`, `/readyz` | Salute e dipendenze del monolite |
+
+Gli ID clienti e schede SmartAssist mantengono il formato originario: **non sono tutti UUID**. Gli ID delle sessioni `birdesk` sono UUID; `device_id` è l'ID del motore nativo. Date schede importate: stringhe originali; nuove schede: `YYYY-MM-DD HH:MM:SS` in Europe/Rome. Sessioni: RFC3339 UTC; timestamp della telemetria: secondi Unix. Importi SmartAssist in euro; tariffe remote in centesimi/ora; durate verificate in secondi, consuntivi in minuti.
+
+Le liste SmartAssist e `/birdesk/v2/devices|sessions` sono array JSON. Gli elenchi control come utenti, ticket e release usano `{ "items": [...] }`; i ticket includono anche `total`, riferito ai record restituiti. Non presumere un unico wrapper o una paginazione comune a tutte le API.
+
+Gli errori control hanno `{ "error": "codice", "message": "codice" }`; quelli di dominio SmartAssist `{ "error": "descrizione" }`. Stati principali: 400 input non valido, 401 sessione assente/revocata, 403 permesso/CSRF negato, 404 risorsa assente, 409 conflitto operativo, 429 limite richieste, 503 dipendenza non disponibile. Gli errori JSON dell'extractor possono avere il formato Axum. Non affidarsi al rifiuto generalizzato di campi sconosciuti: vengono usati i campi previsti da ciascun handler.
+
+## Login, sessioni e MFA
+
+| Metodo | Percorso | Accesso e comportamento |
+|---|---|---|
+| POST | `/birdesk/v1/auth/login` | Credenziali account nativo oppure continuazione challenge |
+| GET | `/birdesk/v1/auth/me` | Identità, CSRF e capabilities della sessione corrente |
+| POST | `/birdesk/v1/auth/logout` | Revoca sessione/token locale e richiesta logout nativo |
+| POST | `/api/login` | Login nativo attraverso lo stesso broker MFA |
+| GET | `/api/login-options` | Array vuoto: nessun provider OAuth/OIDC pubblicato |
+| GET | `/birdesk/v1/auth/native-session` | Bearer in header → cookie e redirect 303 a `/smartassist/` |
+| GET | `/birdesk/v1/mfa/status` | Stato TOTP, recovery rimanenti, obbligo MFA per remoto |
+| POST | `/birdesk/v1/mfa/enroll/start` | Segreto TOTP/URI autenticatore; scadenza 600 s |
+| POST | `/birdesk/v1/mfa/enroll/confirm` | `{ "code": "123456" }`; attiva MFA e restituisce 8 recovery una sola volta |
+| POST | `/birdesk/v1/mfa/disable` | Richiede fattore valido; revoca le sessioni e richiede nuovo login |
+
+Login browser:
+
+```json
+{"username":"tecnico.personale","password":"password-account"}
+```
+
+Quando MFA è già attiva:
+
+```json
+{"mfa_required":true,"challenge":"valore-opaco"}
+```
+
+Continuare sullo stesso endpoint:
+
+```json
+{"challenge":"valore-opaco","code":"codice-TOTP-o-recovery"}
+```
+
+Il login completo restituisce `user: {id,guid,name,email,is_admin}`, `csrf_token` e `capabilities: {mfa,smartassist,parallel_sessions}`. Il bearer nativo non viene restituito al portale; il client nativo riceve il contratto token previsto dal motore.
+
+Il cookie `birdesk_session` è HttpOnly, SameSite=Lax, `Path=/`, Secure su HTTPS, durata corrente 28.800 secondi. Il database conserva l'hash del cookie e cifra il token upstream. Le mutazioni con cookie richiedono `X-CSRF-Token` e controllo dell'origine. Dopo ricaricamento recuperare il token CSRF con `/auth/me`; non salvare bearer in localStorage e non inserirli nelle URL. Lo scambio SSO nativo usa esclusivamente l'header Authorization.
+
+Ogni richiesta autorizzata ricontrolla l'identità attiva presso l'autorità nativa e il token registrato dal broker. Un bearer ottenuto aggirando il broker non è accettato. L'attivazione/disattivazione MFA revoca le sessioni precedenti; TOTP e recovery sono monouso. Con `BIRDESK_REQUIRE_MFA=true`, impostazione predefinita, la connessione remota richiede un token ottenuto dopo verifica MFA; un primo login senza MFA consente di completare l'attivazione.
+
+## Account e audit control
+
+Tutti questi endpoint richiedono sessione e ruolo amministratore:
+
+| Metodo | Percorso | Contratto |
+|---|---|---|
+| GET | `/birdesk/v1/users` | `{items:[{id,guid,name,email,is_admin,status}]}` |
+| POST | `/birdesk/v1/users` | `{name,password,email?,is_admin?}`; nome 3–100, password 14–128 caratteri; gruppo nativo `Default` |
+| PATCH | `/birdesk/v1/users/{id}` | Campi consentiti `name,email,status,is_admin`; revoca token e cookie dell'account modificato |
+| GET | `/birdesk/v1/audit` | Ultimi 500 eventi control `{id,at,actor,event,subject}` |
+
+Non è consentito togliersi il ruolo amministratore o disattivare il proprio account tramite questa API. La gestione clienti non usa gli scope per-cliente del vecchio servizio Python: tutti i tecnici BISPED autenticati lavorano sulla rubrica e sulle schede della stessa organizzazione; sessioni e report remoti sono limitati al tecnico proprietario, mentre l'admin vede tutti. Non presentare questo modello come segregazione multi-tenant.
+
+Il dominio SmartAssist mantiene un audit separato nella tabella `birdesk_audit`, incluso nei backup. L'endpoint `/birdesk/v1/audit` espone il registro control, non un'aggregazione di entrambi. Nel server Rust corrente non è dichiarata una catena hash né un archivio immutabile esterno.
+
+## API SmartAssist privata
+
+Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico autenticato; le eccezioni admin sono indicate.
+
+| Metodo | Percorso | Input / risultato |
+|---|---|---|
+| GET | `/stats` | KPI originali laboratorio e numero clienti |
+| GET | `/repairs` | Query `q`, `name`, `phone`, `category`, `state`, `from`, `to`, `limit` (default 25 UI / 150 API, max 500), `offset`; array schede + header `X-Total-Count` |
+| POST | `/repairs` | Scheda; risposta 201 con ID/numero/tracking assegnati dal server |
+| GET | `/repairs/{id}` | Scheda completa, PIN decifrato per uso autorizzato |
+| PUT | `/repairs/{id}` | Modifica parziale dei campi ammessi; quelli omessi restano intatti |
+| POST | `/repairs/{id}/status` | `{state_id:600}` → `{success:true,state_id:600}` |
+| DELETE | `/repairs/{id}` | Admin; `{deleted:true}` |
+| GET | `/customers` | Query `q`, `limit`, `offset`; default 25 con ricerca, 100 senza; massimo 500 |
+| POST | `/customers` | Nuova anagrafica, risposta 201 |
+| GET | `/customers/{id}` | Anagrafica e numero interventi |
+| PUT | `/customers/{id}` | Modifica parziale anagrafica |
+| GET | `/customers/check` | `mobile`, `name` → `{exists,customer?,history?}` |
+| GET | `/customers/{id}/repairs` | Storico ordinato per anno/numero |
+| GET | `/suggestions` | Liste originali per tipologia dispositivo |
+| GET | `/meta` | `{shop,states,suggestions}` |
+| POST | `/meta` | Admin; salva configurazione negozio → `{updated:true}` |
+
+Campi cliente: `id,name,customer_type,mobile,phone,email,city,address,fiscal_code,vat_no,notes,merged_ids,created_at,total_repairs`. Creazione e modifica espongono i dati anagrafici; ID, ID fusi, data creazione e conteggi sono gestiti/preservati dal server. Tipologie: `Privato`, `Azienda`.
+
+Campi scheda: `id,year,number,created_at,updated_at,state_id,state_name,state_color,customer_id,customer_name,customer_type,mobile,phone,email,device_category,brand,model,serial,accessories,pin,pin_present,defect,backup_data,resolution,return_notes,quote_amount,advance_amount,total_amount,due_amount,tracking_code`. In creazione sono accettati anche `city,address,fiscal_code,vat_no` per l'anagrafica. Cliente, cellulare e modello sono obbligatori solo sulle nuove schede; gli incompleti storici restano modificabili. Le liste non decifrano PIN: `pin` è vuoto e `pin_present` indica la presenza.
+
+Stati: 100 aperta, 200 attesa preventivo, 300 inviata a laboratorio, 400 attesa ricambi, 500 rientrata da laboratorio, 600 pronta al ritiro, 700 chiusa/riconsegnata, 900 annullata. `due_amount = max(total_amount - advance_amount, 0)`. I KPI mensili conservano il criterio originale basato sulla data di creazione delle schede chiuse; non sono un giornale degli incassi.
+
+## Tracking laboratorio pubblico
+
+`GET /smartassist/api/track?code=...&phone=...` e `GET /smartassist/api/track/{code}?phone=...` espongono soltanto stato, date, categoria/marca/modello e importi. I testi liberi `defect`, `backup_data`, `resolution` sono vuoti nella risposta pubblica; contatti, nome, PIN, seriale e note riservate sono esclusi.
+
+I nuovi codici `BTR-...` incorporano 256 bit casuali. I tracking storici richiedono anche il cellulare completo registrato; non è accettato il numero progressivo della scheda. Un errore non rivela se il codice esiste. Il server impone limiti ai tentativi. Proteggere/redigere i log HTTP: codice e telefono nelle URL sono dati riservati.
+
+## Dispositivi e sessioni remote
+
+Base `/birdesk/v2`, sessione autenticata.
+
+| Metodo | Percorso | Input / risultato |
+|---|---|---|
+| GET | `/devices?q=` | Array dispositivi reali registrati, fino a 2.000 |
+| GET | `/devices/{id}` | Dispositivo con alias, piattaforma, hostname, cliente e ultima attività |
+| PATCH | `/devices/{id}` | `{alias?,notes?}` |
+| PUT | `/devices/{id}/customer` | `{customer_id:"ID"}` oppure `{customer_id:null}` |
+| GET | `/sessions` | Query `state,customer_id,technician_id,from,to`; array, limite 50.000 |
+| POST | `/sessions` | `{device_id,customer_id:null,repair_id:null,note:"..."}` → 201, stato `requested` |
+| GET | `/sessions/{id}` | Sessione del tecnico oppure qualunque sessione per admin |
+| PUT | `/sessions/{id}/customer` | Associazione/rimozione cliente finché il consuntivo non è confermato |
+| POST | `/sessions/{id}/stop` | Chiude la registrazione contabile; non interrompe il trasporto |
+| POST | `/sessions/{id}/close` | Alias di `/stop` |
+| PUT | `/sessions/{id}/billing` | `{billable_minutes,hourly_rate_cents,note}` → bozza |
+| POST | `/sessions/{id}/billing/confirm` | Admin, conferma idempotente del consuntivo |
+| GET | `/reports` | Aggregati e dettaglio, stessi filtri temporali/cliente/tecnico |
+| GET | `/reports/export.csv` | CSV dei soli consuntivi confermati, stesso perimetro del report |
+
+`customer_id:null` significa esplicitamente senza anagrafica, anche per un dispositivo già associato. Una eventuale `repair_id` deve appartenere al cliente selezionato. Nessun dispositivo fittizio viene creato per accettare un ID: il server sincronizza i peer nativi anche prima della creazione dell'intento.
+
+Una sessione restituisce `id,device_id,technician_id,technician_name,customer_id,customer_name,repair_id,state,verification,requested_at,started_at,ended_at,last_heartbeat_at,actual_seconds,billable_minutes,hourly_rate_cents,billing_status,billing_note,note,close_reason,billing_confirmed_at,export_id`.
+
+Stati connessione: `requested`, `active`, `closed`; verifica: `pending`, `native` (il modello riserva `manual`, ma non esiste una rotta pubblica per dichiarare osservazioni manuali native); fatturazione: `unreviewed`, `draft`, `confirmed`. Il browser non può chiamare un endpoint “avvia timer verificato” o inviare heartbeat validi per sostituire il receiver.
+
+`last_seen_at` vuoto indica registrazione senza osservazioni firmate. `online` significa attività autenticata negli ultimi 90 secondi, non prova di disponibilità corrente. Il polling del registro non aggiorna questo timestamp.
+
+Il report contiene `summary`, `by_customer`, `by_technician`, `entries`, `accounting_basis`. `summary` espone `sessions,actual_seconds,billable_minutes,billable_amount_cents,confirmed_sessions,unassociated_seconds,technician_clock_seconds`. Il tempo verificato somma le connessioni; il tempo di calendario unisce gli intervalli per tecnico, evitando sovrapposizioni. I minuti/importi aggregati fatturabili comprendono solo consuntivi confermati.
+
+`from` e `to` sono giorni `YYYY-MM-DD` in Europe/Rome, estremi inclusivi; il filtro seleziona sessioni iniziate nel periodo. `customer_id=__unassociated__` seleziona quelle senza anagrafica. Un report di almeno 50.000 righe viene rifiutato con richiesta di restringere il periodo, invece di fornire totali incompleti.
+
+La bozza richiede sessione chiusa. Arrotondamenti/tempo aggiuntivo oltre i secondi verificati richiedono una nota. La conferma richiede admin, sessione nativa verificata, tempo positivo e cliente associato. Dopo conferma minuti/tariffa/cliente sono immutabili. Non sono emesse fatture automaticamente.
+
+## Easyfatt-Xml
+
+| Metodo | Percorso | Accesso |
+|---|---|---|
+| POST | `/birdesk/v2/billing/exports/danea` | Admin; crea o restituisce export identico |
+| GET | `/birdesk/v2/billing/exports/{id}/xml` | Admin; scarica XML già registrato |
+| PUT | `/birdesk/v2/customers/{id}/external/danea` | Admin; `{code:"codice-cliente-verificato"}` |
+
+```json
+{
+  "session_ids":["UUID-sessione-confermata"],
+  "document_date":"2026-12-03",
+  "document_type":"G",
+  "vat_code":"22",
+  "vat_percent":22,
+  "prices_include_vat":false,
+  "include_billing_notes":false
+}
+```
+
+Tipi ammessi: `G` rapporto d'intervento, predefinito; `L` pro-forma; `I` fattura. Il codice IVA deve esistere nell'archivio Easyfatt. Risposta: `{id,created_at,format,document_count,session_count,download_url,xml}`. Una richiesta identica restituisce lo stesso export; una sessione già esportata non può essere inserita accidentalmente in un'altra esportazione. Per correggere un documento confermato serve una procedura amministrativa esplicita, non un update SQL.
+
+I codici sorgente `DAN-*` non vengono interpretati come `CustomerCode`. Senza mapping esplicito, l'XML contiene i dati anagrafici e Easyfatt applica la propria identificazione/revisione. L'XML generato è stato validato con lo [XSD ufficiale](https://www.danea.it/public/easyfatt-xml.xsd); [tracciato e tipi documento](https://www.danea.it/software/easyfatt/xml/documenti/). Il CSV è un report amministrativo, non un formato documenti Danea dichiarato. Il collaudo nell'archivio Easyfatt BISPED resta distinto dalla validazione strutturale.
+
+## Richieste pubbliche e conversazioni
+
+| Metodo | Percorso | Accesso |
+|---|---|---|
+| GET | `/birdesk/v1/public/settings` | Pubblico; branding/contatti/origin; alias GET `/birdesk/v1/settings` |
+| POST | `/birdesk/v1/public/requests` | Pubblico; alias POST `/birdesk/v1/support-request` |
+| GET | `/birdesk/v1/track/{token}` | Token casuale di richiesta, scadenza 90 giorni |
+| POST | `/birdesk/v1/track/{token}/comments` | `{body}`; sempre commento pubblico, ticket non chiuso |
+| GET | `/birdesk/v1/tickets` | Personale autenticato; ultimi 500, `{items,total}` |
+| GET | `/birdesk/v1/tickets/{id}` | Personale; dettagli e commenti pubblici/interni |
+| PATCH | `/birdesk/v1/tickets/{id}` | Personale; `{status}` |
+| POST | `/birdesk/v1/tickets/{id}/comments` | Personale; `{body,internal:false}` |
+
+Richiesta: `{name,email,phone?,subject,description,device_id?,consent:true,website:""}`. Email obbligatoria; nome 2–200, oggetto 3–200, descrizione 10–12.000 caratteri. Non inserire password. `website` è il campo antispam e deve restare vuoto. La risposta restituisce `id,number,tracking_token,tracking_url`; l'URL pubblico usa `/support/track#TOKEN`. Il token è memorizzato solo come hash. Il servizio non invia email/SMS automatici: conservare il collegamento restituito.
+
+Stati: `new,in_progress,waiting_customer,resolved,closed`. Il PATCH corrente cambia solo lo stato: assegnatario, priorità modificabile, associazione del ticket a cliente e contratti della versione Python non sono API operative in questo monolite. Il payload mantiene `priority:"normal"` per compatibilità del frontend. Il tracking esclude contatti e note interne; mostra testo della richiesta e risposte pubbliche. Una risposta cliente aggiorna la conversazione, senza transizioni automatiche di stato.
+
+Limiti correnti: richieste 60/ora globali e 5/ora per email; letture tracking 600/minuto globali; commenti 20/ora per token. Sono contatori condivisi nel database control, non una protezione completa contro campagne distribuite.
+
+## Bridge nativo e telemetria
+
+`POST /birdesk/v1/internal/authorize` richiede bearer registrato e `X-Birdesk-Bridge-Key`, body `{device_id}`. Solo HTTP 200 con `allowed:true` autorizza il nuovo collegamento. Tutti i tecnici attivi possono lavorare anche senza anagrafica; MFA è richiesta per default. Il gate non sostituisce la password temporanea/consenso del computer ricevente e non termina da solo sessioni già aperte. La concessione recente viene usata per attribuire gli eventi all'account corretto.
+
+`POST /birdesk/v2/device-events` è autenticato dalla firma del dispositivo, non dal cookie. Campi:
+
+```json
+{
+  "device_id":"123456789",
+  "event_id":"UUID-univoco-evento",
+  "session_id":"UUID-sessione-receiver",
+  "event_type":"session_started",
+  "timestamp":1796310000,
+  "technician_id":"ID-nativo-tecnico",
+  "connection_id":"ID-connessione",
+  "signature":"firma-Ed25519-base64"
+}
+```
+
+Tipi: `session_started`, `session_heartbeat`, `session_ended`. Firma sul testo UTF-8 costituito da `birdesk-event-v1`, device, event, session, event_type, timestamp, technician_id, connection_id, separati da LF, senza LF finale. Non sono firmati nomi visualizzati come identità autorevole. Finestra timestamp ±300 s; chiave pubblica fissata nella registrazione nativa; replay evento idempotente; heartbeat ogni 30 s. Risposta `{ok:true,attributed:true|false}` o `{ok:true,duplicate:true}`.
+
+Lo start deve corrispondere a un grant recente univoco e a un solo intento del tecnico/target. Ambiguità o assenza di grant non producono ore attribuite. Intervalli senza osservazioni oltre la tolleranza non sono conteggiati integralmente. Queste API non certificano la produttività del lavoro svolto: il consuntivo richiede verifica umana.
+
+## Proxy nativo
+
+`/api/{*path}` verifica sempre token/sessione e inoltra solo verso l'autorità loopback. Backup/restore, OAuth/OIDC, TFA alternativi e server-config sono disabilitati; percorsi con traversal/encoding anomalo sono rifiutati. Le famiglie native user/peers/device/group/strategie rubrica richiedono admin; rubriche e tag mantengono anche i controlli upstream. L'inventario operativo dei tecnici è `/birdesk/v2/devices`.
+
+## Release e download
+
+| Metodo | Percorso | Comportamento |
+|---|---|---|
+| GET | `/birdesk/v1/public/releases` | Solo edizione Lite verificata; alias GET `/birdesk/v1/releases` |
+| GET | `/birdesk/v1/releases/all` | Account autenticato; Lite e Technician verificate |
+| GET | `/birdesk/v1/downloads/{id}` | Lite pubblica; Technician richiede identità autenticata |
+
+Il catalogo risiede in `$BIRDESK_DATA_DIR/releases/manifest.json`, busta `{payload,signature}`. `payload.schema=1`, array `releases` con `id,edition,version,platform,architecture,file,sha256,size_bytes,published_at,code_signed`. Edizioni ammesse `lite`, `technician`. Firma Ed25519 su JSON canonico del payload, chiave pubblica `BIRDESK_RELEASE_PUBLIC_KEY`; il publisher usa chiave privata separata.
+
+Il server verifica firma, nome file, assenza symlink, dimensione, SHA-256, data non futura e attestazione `code_signed:true`; il publisher controlla Authenticode e accettazione del binario esatto. Il manifest non sostituisce Authenticode. Un catalogo mancante/non valido produce un elenco vuoto. Nessun installer fittizio o redirect a un client upstream viene pubblicato.
+
+## Configurazione e verifiche
+
+Variabili effettive principali: `BIRDESK_DATA_DIR`, `BIRDESK_PUBLIC_URL`, `BIRDESK_NATIVE_API_URL` (solo loopback), `BIRDESK_SECRET_KEY` (32 byte casuali Base64), `BIRDESK_BRIDGE_KEY`, `BIRDESK_REQUIRE_MFA`, `BIRDESK_ENV`, `BIRDESK_HTTP_BIND`, `BIRDESK_RENDEZVOUS_PORT`, `BIRDESK_RELAY_HOST`, `BIRDESK_RELEASE_PUBLIC_KEY`, `BIRDESK_SUPPORT_EMAIL`, `BIRDESK_SUPPORT_PHONE`. Durata sessione corrente 8 ore; non esiste un parametro operativo `BIRDESK_SESSION_SECONDS` in questa versione. Per inizializzazione e rete seguire `DEPLOYMENT.md`.
+
+`GET /healthz` identifica il runtime Rust; `/readyz` verifica i database control/SmartAssist e la porta dell'identità nativa. Non costituisce una prova completa di cattura schermo o relay WAN.
+
+Riferimenti di verifica: `SMARTASSIST_PARITY.md`, `SMARTASSIST_DATA_PROOF.json`, `verification/monolith-http.json`, `VERIFICATION.md`. Il rapporto HTTP usa autorità nativa reale ed eventi firmati sintetici: non è una sessione desktop Windows. Le rotte v2/Store sopra documentate sono il contratto operativo corrente.

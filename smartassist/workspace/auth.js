@@ -1,0 +1,207 @@
+/* One shared server session for the technician workspace and native broker.
+ * Session secrets never enter persistent web storage, URLs or the DOM. */
+window.BirdeskAuth = (function () {
+  'use strict';
+  let csrf = null;
+  let user = null;
+  let capabilities = {};
+  let challenge = '';
+  let authenticated = false;
+  let epoch = 0;
+
+  const lang = () => (typeof window !== 'undefined' && window.BirdeskI18n?.get?.() === 'en') ? 'en' : 'it';
+  const tr = (key, fb) => (typeof window !== 'undefined' && window.BirdeskI18n?.t?.(key)) || fb;
+
+  const errorDictionaries = {
+    it: {
+      invalid_credentials: 'Nome utente o password non corretti.',
+      unauthorized: 'La sessione è scaduta. Accedi nuovamente.',
+      forbidden: 'Il tuo account non è autorizzato a questa operazione.',
+      rate_limited: 'Troppe richieste ravvicinate. Attendi qualche minuto.',
+      invalid_or_expired_code: 'Codice non valido o scaduto. Prova il codice successivo o un codice di recupero.',
+      invalid_code: 'Il codice non è valido. Controlla l’app di autenticazione.',
+      invalid_enrollment: 'Configurazione scaduta. Avvia nuovamente la procedura.',
+      csrf_failed: 'Verifica della sessione non riuscita. Accedi nuovamente.',
+      setup_required: 'Completa la prima configurazione dell’amministratore del negozio.',
+      setup_already_completed: 'L’account amministratore iniziale esiste già. Accedi normalmente.',
+      password_minimum_8: 'La password deve contenere almeno 8 caratteri.',
+      passphrase_minimum_8: 'La passphrase di cifratura archivio deve avere almeno 8 caratteri.',
+      archive_invalid_passphrase: 'Passphrase archivio errata oppure file .bsa danneggiato.',
+      archive_import_failed: 'Impossibile importare l’archivio selezionato. Verifica il file e riprova.',
+      invalid_mode: 'Modalità non valida.',
+      invalid_mode_config: 'Indirizzo di rete o URL pubblico non valido per questa modalità.',
+      invalid_store_options: 'Opzioni server o relay non valide.',
+      not_found: 'Elemento non trovato.',
+      conflict: 'Dati modificati o operazione già completata. Aggiorna la vista.',
+      unprocessable: 'Controlla i campi del modulo.',
+      unavailable: 'Il servizio non è disponibile. Riprova tra poco.',
+      unknown: 'Operazione non completata. Controlla i dati e riprova.'
+    },
+    en: {
+      invalid_credentials: 'Incorrect username or password.',
+      unauthorized: 'Your session has expired. Please sign in again.',
+      forbidden: 'Your account is not authorized to perform this action.',
+      rate_limited: 'Too many requests in a short time. Wait a few minutes.',
+      invalid_or_expired_code: 'Invalid or expired code. Try the next OTP or a recovery code.',
+      invalid_code: 'Invalid code. Check your authenticator app.',
+      invalid_enrollment: 'Setup expired. Restart enrollment.',
+      csrf_failed: 'Session verification failed. Please sign in again.',
+      setup_required: 'Complete first-time shop administrator setup.',
+      setup_already_completed: 'Initial administrator account already exists. Sign in normally.',
+      password_minimum_8: 'Password must be at least 8 characters long.',
+      passphrase_minimum_8: 'Archive passphrase must be at least 8 characters long.',
+      archive_invalid_passphrase: 'Wrong passphrase or corrupted .bsa archive.',
+      archive_import_failed: 'Could not import selected archive. Verify the file and retry.',
+      invalid_mode: 'Invalid operating mode.',
+      invalid_mode_config: 'Invalid network bind or public URL for this mode.',
+      invalid_store_options: 'Invalid store security or relay options.',
+      not_found: 'Item not found.',
+      conflict: 'Data modified or already completed. Refresh the view.',
+      unprocessable: 'Check the form fields and try again.',
+      unavailable: 'Service unavailable right now. Please try again shortly.',
+      unknown: 'Operation failed. Check inputs and retry.'
+    }
+  };
+
+  function message(status, data) {
+    const errors = errorDictionaries[lang()];
+    const code = typeof data?.detail === 'string' ? data.detail : typeof data?.error === 'string' ? data.error : data?.error?.code || data?.code;
+    return errors[code] || ({ 401: errors.unauthorized, 403: errors.forbidden, 404: errors.not_found, 409: errors.conflict, 422: errors.unprocessable, 429: errors.rate_limited })[status] || (status >= 500 ? errors.unavailable : errors.unknown);
+  }
+
+  async function securedFetch(url, options = {}) {
+    if (!url.startsWith('/') || url.startsWith('//') || url.includes('\\') || /[\u0000-\u0020]/.test(url)) throw new Error(tr('err_same_origin', 'Sono consentite solo richieste allo stesso server.'));
+    const requestEpoch = epoch, requireSameSession = authenticated;
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = new Headers(options.headers || {});
+    headers.set('Accept', 'application/json');
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrf) headers.set('X-CSRF-Token', csrf);
+    let response;
+    try { response = await window.fetch(url, { ...options, method, headers, credentials: 'same-origin', cache: 'no-store' }); }
+    catch (e) {
+      if (e.name === 'AbortError') throw e;
+      const error = new Error(tr('err_conn_lost', 'Connessione al server interrotta. I dati non sono stati salvati.'));
+      window.BirdeskWorkspace?.notify(error.message, 'error');
+      throw error;
+    }
+    if (requireSameSession && (!authenticated || requestEpoch !== epoch)) throw new Error(tr('err_prev_session', 'Risposta relativa a una sessione precedente.'));
+    const next = response.headers.get('X-CSRF-Token');
+    if (next) csrf = next;
+    if (!response.ok) {
+      const data = await response.clone().json().catch(() => null);
+      const error = Object.assign(new Error(message(response.status, data)), { status: response.status, data });
+      if (response.status === 401 && authenticated) showLogin(tr('err_session_expired', 'La sessione è scaduta. Accedi nuovamente.'));
+      if (!url.includes('/auth/')) window.BirdeskWorkspace?.notify(error.message, 'error');
+      throw error;
+    }
+    return response;
+  }
+
+  async function request(url, method = 'GET', body) {
+    const response = await securedFetch(url, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return response.status === 204 ? null : response.json();
+  }
+
+  function topControlsHtml() {
+    const curLang = lang();
+    const langBtnLbl = curLang === 'en' ? 'IT' : 'EN';
+    return `<div class="auth-top-controls"><button type="button" data-lang-toggle class="lang-toggle-sa" title="${BirdeskCore.escape(tr('lang_toggle_title', 'Passa a Inglese (English)'))}" aria-label="${BirdeskCore.escape(tr('lang_toggle_title', 'Passa a Inglese (English)'))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span data-lang-label>${langBtnLbl}</span></button><button type="button" data-theme-toggle class="theme-toggle-sa auth-theme-toggle" title="Cambia tema" aria-label="Cambia tema"><svg data-icon-sun class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M5.64 5.64l1.41 1.41m9.9 9.9 1.41 1.41M3 12h2m14 0h2M5.64 18.36l1.41-1.41m9.9-9.9 1.41-1.41"/></svg><svg data-icon-moon width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg><span data-theme-label>Chiaro</span></button></div>`;
+  }
+
+  function showLogin(reason = '') {
+    epoch++; csrf = null; user = null; challenge = ''; authenticated = false;
+    window.BirdeskWorkspace?.suspend();
+    document.getElementById('workspace').hidden = true;
+    const screen = document.getElementById('authScreen');
+    screen.hidden = false;
+    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><a href="/"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></a><div><span class="eyebrow" data-i18n="auth_story_eyebrow">BISPED REMOTE DESKTOP</span><h1><span data-i18n="auth_story_h1_1">Un posto solo.</span><br><span data-i18n="auth_story_h1_2">Tutto il tuo lavoro.</span></h1><p data-i18n="auth_story_p">Teleassistenza, laboratorio e clienti. Il banco di lavoro dei tecnici Bisped.</p><div class="auth-modules"><span data-i18n="auth_mod1">Connessioni remote</span><span data-i18n="auth_mod2">SmartAssist</span><span data-i18n="auth_mod3">Ore e report</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main">${topControlsHtml()}<div class="auth-form-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow" data-i18n="auth_card_eyebrow">AREA RISERVATA</p><h2 data-i18n="auth_card_h2">Buon lavoro.</h2><p data-i18n="auth_card_p">Accedi con il tuo account tecnico.</p><form id="loginForm"><div id="credentialFields"><label for="username" data-i18n="auth_username">Nome utente</label><input id="username" name="username" required autocomplete="username"><label for="password" data-i18n="auth_password">Password</label><input id="password" name="password" type="password" required autocomplete="current-password"></div><div id="mfaFields" hidden><label for="loginCode" data-i18n="auth_2fa_label">Codice 2FA (Authenticator o recupero)</label><input id="loginCode" name="code" autocomplete="one-time-code" spellcheck="false" placeholder="000000"><p class="field-help" data-i18n="auth_2fa_help">Inserisci il codice OTP a 6 cifre dall’app Authenticator (es. Google o Microsoft Authenticator) oppure un codice di recupero.</p></div><p id="loginError" class="form-error" role="alert">${BirdeskCore.escape(reason)}</p><button class="btn btn-primary" type="submit" id="loginSubmit"><span data-i18n="auth_submit">Accedi all’area tecnici</span> <span aria-hidden="true">→</span></button><button type="button" class="text-button" id="loginReset" hidden data-i18n="auth_back_login">Torna all’accesso</button></form><p class="auth-footnote"><span data-i18n="auth_footnote">La tua attività segue i permessi assegnati all’account.</span> <a href="/" data-i18n="auth_portal_link">Portale clienti</a></p></div></main></div>`;
+    window.BirdeskI18n?.applyDom?.(screen);
+    window.BirdeskTheme?.sync?.();
+    document.getElementById('loginForm').addEventListener('submit', login);
+    document.getElementById('loginReset').addEventListener('click', () => showLogin());
+    document.getElementById('username').focus();
+  }
+
+  async function login(event) {
+    event.preventDefault();
+    const button = document.getElementById('loginSubmit');
+    button.disabled = true;
+    document.getElementById('loginError').textContent = '';
+    try {
+      const payload = challenge ? { challenge, code: document.getElementById('loginCode').value.trim() } : { username: document.getElementById('username').value.trim(), password: document.getElementById('password').value };
+      const result = await request('/birdesk/v1/auth/login', 'POST', payload);
+      document.getElementById('password').value = '';
+      if (result.mfa_required) {
+        challenge = result.challenge;
+        document.getElementById('credentialFields').hidden = true;
+        document.getElementById('username').required = false;
+        document.getElementById('password').required = false;
+        document.getElementById('mfaFields').hidden = false;
+        document.getElementById('loginCode').required = true;
+        document.getElementById('loginCode').focus();
+        document.getElementById('loginReset').hidden = false;
+        button.textContent = tr('auth_verify_submit', 'Verifica e accedi');
+      } else await establish(result);
+    } catch (e) { document.getElementById('loginError').textContent = e.message; }
+    finally { button.disabled = false; }
+  }
+
+  function showSetup() {
+    epoch++; csrf = null; user = null; challenge = ''; authenticated = false;
+    window.BirdeskWorkspace?.suspend();
+    document.getElementById('workspace').hidden = true;
+    const screen = document.getElementById('authScreen');
+    screen.hidden = false;
+    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><a href="/"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></a><div><span class="eyebrow" data-i18n="setup_story_eyebrow">SMARTASSIST · NEGOZIO LOCALE</span><h1><span data-i18n="setup_story_h1_1">Archivio in negozio.</span><br><span data-i18n="setup_story_h1_2">Zero dipendenze esterne.</span></h1><p data-i18n="setup_story_p">Anagrafiche clienti, schede riparazione e addebiti restano sotto il tuo controllo in modalità PC singolo o Rete LAN.</p><div class="auth-modules"><span data-i18n="setup_mod1">Standalone</span><span data-i18n="setup_mod2">Server di Rete LAN</span><span data-i18n="setup_mod3">Archivio .bsa cifrato</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main">${topControlsHtml()}<div class="auth-form-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow" data-i18n="setup_eyebrow">PRIMA CONFIGURAZIONE</p><h2 data-i18n="setup_h2">Crea amministratore.</h2><p data-i18n="setup_p">Configura il primo account titolare per sbloccare il gestionale SmartAssist.</p><form id="setupForm"><label for="setupUser" data-i18n="setup_user">Nome utente amministratore</label><input id="setupUser" name="username" value="admin" required autocomplete="username"><label for="setupPassword" data-i18n="setup_pw">Password (minimo 8 caratteri)</label><input id="setupPassword" name="password" type="password" minlength="8" required autocomplete="new-password"><label for="setupPasswordConfirm" data-i18n="setup_pw2">Conferma password</label><input id="setupPasswordConfirm" name="confirm" type="password" minlength="8" required autocomplete="new-password"><p id="setupError" class="form-error" role="alert"></p><button class="btn btn-primary" type="submit" id="setupSubmit"><span data-i18n="setup_submit">Attiva gestionale SmartAssist</span> <span aria-hidden="true">→</span></button></form></div></main></div>`;
+    window.BirdeskI18n?.applyDom?.(screen);
+    window.BirdeskTheme?.sync?.();
+    document.getElementById('setupForm').addEventListener('submit', completeSetup);
+    document.getElementById('setupPassword').focus();
+  }
+
+  async function completeSetup(event) {
+    event.preventDefault();
+    const button = document.getElementById('setupSubmit');
+    const errNode = document.getElementById('setupError');
+    errNode.textContent = '';
+    const username = document.getElementById('setupUser').value.trim();
+    const password = document.getElementById('setupPassword').value;
+    const confirm = document.getElementById('setupPasswordConfirm').value;
+    if (password !== confirm) { errNode.textContent = tr('setup_pw_mismatch', 'Le due password non coincidono.'); return; }
+    button.disabled = true;
+    try {
+      const result = await request('/birdesk/v1/auth/setup', 'POST', { username, password });
+      document.getElementById('setupPassword').value = '';
+      document.getElementById('setupPasswordConfirm').value = '';
+      await establish(result);
+    } catch (e) { errNode.textContent = e.message; }
+    finally { button.disabled = false; }
+  }
+
+  async function establish(result) {
+    if (!result?.user || !result?.csrf_token) throw new Error(tr('err_invalid_login_resp', 'Risposta di accesso non valida.'));
+    epoch++; user = result.user; csrf = result.csrf_token; capabilities = result.capabilities || {}; challenge = ''; authenticated = true;
+    document.getElementById('authScreen').hidden = true;
+    document.getElementById('authScreen').replaceChildren();
+    document.getElementById('workspace').hidden = false;
+    await BirdeskWorkspace.start(user);
+  }
+
+  async function boot() {
+    document.getElementById('authScreen').innerHTML = `<div class="auth-loading"><img class="logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p data-i18n="auth_boot">${BirdeskCore.escape(tr('auth_boot', 'Apertura area tecnici…'))}</p></div>`;
+    window.BirdeskI18n?.applyDom?.();
+    try { await establish(await request('/birdesk/v1/auth/me')); }
+    catch (e) {
+      if (e.data?.capabilities) capabilities = e.data.capabilities;
+      if (e.status === 401 && e.data?.setup_required) showSetup();
+      else showLogin(e.status === 401 ? '' : e.message);
+    }
+  }
+
+  async function logout() {
+    try { await request('/birdesk/v1/auth/logout', 'POST', {}); showLogin(); }
+    catch (e) { if (e.status === 401) showLogin(); }
+  }
+
+  return { fetch: securedFetch, request, boot, logout, showLogin, get user() { return user; }, get capabilities() { return capabilities; }, get authenticated() { return authenticated; } };
+})();

@@ -1,0 +1,12 @@
+GIMP Palette
+Name: BISPED sRGB v1
+Columns: 4
+# RGB sRGB. Per CMYK nominali vedere BISPED_design_tokens.json
+254   0  13 Rosso storico
+145 145 145 Grigio storico
+ 32  33  36 Ink
+255 255 255 Bianco
+201   0  10 Rosso UI
+ 98 101 106 Grigio testo
+245 245 243 Fondo chiaro
+  0   0   0 Nero puro

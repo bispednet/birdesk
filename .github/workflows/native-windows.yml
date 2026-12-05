@@ -1,0 +1,135 @@
+name: birdesk Windows native release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Production requires the Bisped signing certificate; Development is clearly marked unsigned'
+        type: choice
+        options: [Production, Development]
+        default: Production
+      check-production-acceptance:
+        description: 'Require edition-specific acceptance evidence matching each exact artifact'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  BIRDESK_RENDEZVOUS_SERVER: ${{ vars.BIRDESK_RENDEZVOUS_SERVER }}
+  BIRDESK_RELAY_SERVER: ${{ vars.BIRDESK_RELAY_SERVER }}
+  BIRDESK_API_URL: ${{ vars.BIRDESK_API_URL }}
+  BIRDESK_PUBLIC_KEY: ${{ vars.BIRDESK_PUBLIC_KEY }}
+  RUST_VERSION: '1.100.1'
+  FLUTTER_VERSION: '3.24.5'
+  VCPKG_COMMIT: '9e593bb18ea69cc5095e012465dcd675a822ed0d'
+jobs:
+  bridge:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Validate deployment and materialized source
+        run: python3 clients/policy/prepare.py
+      - name: Bridge prerequisites
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Test native edition boundary and safe management navigation
+        run: |
+          rustc --edition=2021 --test clients/native/src/birdesk_policy.rs -o /tmp/birdesk-technician-policy
+          /tmp/birdesk-technician-policy
+          rustc --edition=2021 --test --cfg 'feature="birdesk-lite"' clients/native/src/birdesk_policy.rs -o /tmp/birdesk-lite-policy
+          /tmp/birdesk-lite-policy
+          dart clients/policy/management_policy_test.dart
+          python3 -m unittest discover -s clients/policy -p 'test_*.py'
+      - name: Compile real client policy and signed-event contract modules
+        run: |
+          cargo test --locked --manifest-path clients/policy/native-contract-check/Cargo.toml
+          cargo test --locked --manifest-path clients/policy/native-contract-check/Cargo.toml --features birdesk-lite
+      - name: Generate the pinned Flutter bridge
+        working-directory: clients/native
+        run: |
+          cargo install cargo-expand --version 1.0.95 --locked
+          cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --locked
+          (cd flutter && flutter pub get)
+          flutter_rust_bridge_codegen --rust-input src/flutter_ffi.rs --dart-output flutter/lib/generated_bridge.dart --c-output src/bridge_generated.h
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: birdesk-generated-bridge
+          path: |
+            clients/native/src/bridge_generated.rs
+            clients/native/src/bridge_generated.io.rs
+            clients/native/flutter/lib/generated_bridge.dart
+            clients/native/flutter/lib/generated_bridge.freezed.dart
+          if-no-files-found: error
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [Lite, Technician]
+    needs: bridge
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: birdesk-generated-bridge
+          path: clients/native
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+      - uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          architecture: x64
+      - uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
+        with:
+          version: '15.0.6'
+      - name: Install pinned vcpkg native dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Vcpkg = Join-Path $env:RUNNER_TEMP 'birdesk-vcpkg'
+          git clone https://github.com/microsoft/vcpkg.git $Vcpkg
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg clone failed' }
+          git -C $Vcpkg checkout $env:VCPKG_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg pin unavailable' }
+          & (Join-Path $Vcpkg 'bootstrap-vcpkg.bat') -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed' }
+          "VCPKG_ROOT=$Vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Push-Location clients/native
+          & (Join-Path $Vcpkg 'vcpkg.exe') install --triplet x64-windows-static "--x-install-root=$Vcpkg/installed"
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg dependency build failed' }
+          Pop-Location
+      - name: Compile, brand, sign and pack birdesk
+        shell: pwsh
+        env:
+          BIRDESK_SIGNING_PFX_BASE64: ${{ secrets.BIRDESK_SIGNING_PFX_BASE64 }}
+          BIRDESK_SIGNING_PFX_PASSWORD: ${{ secrets.BIRDESK_SIGNING_PFX_PASSWORD }}
+        run: ./scripts/build-client.ps1 -Mode '${{ inputs.mode }}' -Edition '${{ matrix.edition }}'
+      - name: Check production acceptance for this exact artifact
+        if: inputs.check-production-acceptance
+        shell: pwsh
+        run: |
+          $Exe = Get-ChildItem dist/native/*/*release-candidate.exe | Select-Object -First 1
+          if ($null -eq $Exe) { throw 'A signed release candidate is required' }
+          if ((Get-AuthenticodeSignature $Exe.FullName).Status -ne 'Valid') { throw 'Invalid Authenticode signature' }
+          $Edition = '${{ matrix.edition }}'.ToLowerInvariant()
+          python clients/policy/verify_release.py $Exe.FullName "evidence/windows-$Edition-acceptance.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Production acceptance failed' }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: birdesk-windows-${{ matrix.edition }}-${{ inputs.mode }}-candidate
+          path: dist/native/
+          if-no-files-found: error

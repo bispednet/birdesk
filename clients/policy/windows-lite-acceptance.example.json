@@ -1,0 +1,81 @@
+{
+  "edition": "lite",
+  "artifact_sha256": "",
+  "authenticode_status": "NotTested",
+  "tester": "",
+  "tested_at": "",
+  "checks": {
+    "portable_attended": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "install_service": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "id_after_restart": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "uac_and_secure_desktop": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "ctrl_alt_del": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "file_transfer_roundtrip": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "multi_monitor": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "relay_external_network": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "tenant_denial": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "mfa_required": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "revoked_session_denied": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "uninstall": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "upgrade_preserves_identity": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "outbound_cli_uri_native_denied": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "password_rotates_gui_with_live_service": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "windows_autostart_on_off": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "manual_service_open_same_identity": {
+      "result": "pending",
+      "evidence": ""
+    },
+    "temporary_only_no_unattended_fallback": {
+      "result": "pending",
+      "evidence": ""
+    }
+  }
+}

@@ -1,0 +1,16 @@
+BISPED - INTEGRAZIONE DIGITALE
+
+Logo sito: usare SVG con proporzioni 439/97. Dimensione minima ordinaria200px.
+Conservare H/4 libero intorno. Per applicazioni più piccole usare il simbolo.
+PNG: scegliere almeno 2x la larghezza visualizzata e mantenere la trasparenza.
+Usare i simboli/avatar da 01_Loghi/PNG_Sfondo_Bianco per profili e icone app.
+Favicon .ico incluso nella stessa cartella. Controllare ritaglio circolare.
+
+Importare 03_Palette/BISPED_tokens.css oppure tradurre i token nel proprio
+sistema. Il CSS importa 04_Font/inter-fonts.css con percorsi relativi; se si
+spostano i file, aggiornare i percorsi. Nessuna dipendenza da CDN è richiesta.
+Caricare solo i pesi effettivamente usati e usare font-display:swap.
+Non usare il rosso storico per testo bianco piccolo: scegliere rosso UI.
+
+Firma email: vedere Firma_email/LEGGIMI_Firma_email.md.
+Verificare immagini bloccate, dark mode e client mobile prima di distribuire.

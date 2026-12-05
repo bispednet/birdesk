@@ -1,0 +1,92 @@
+{
+  "product": "birdesk + smartassist",
+  "version": "2.0.0-rc.1",
+  "date": "2026-12-03",
+  "environment": "Linux x86_64",
+  "backend_language": "Rust",
+  "backend_toolchain": "rustc 1.100.1",
+  "backend_binary_sha256": "dec9fb05d5bd7f5b2fcf31f915a59e8047fcd15ccc15128fa035a976bc03cd7a",
+  "production_released": false,
+  "checks": [
+    {
+      "area": "Monolith release build",
+      "command": "cargo build --locked --release -p birdesk-server",
+      "result": "passed",
+      "profile": "optimized release; embedded web assets; native relay/rendezvous engine in same executable"
+    },
+    {
+      "area": "Monolith HTTP integration",
+      "result": "passed",
+      "checks": 66,
+      "evidence": "monolith-http.json"
+    },
+    {
+      "area": "SmartAssist domain",
+      "result": "passed",
+      "tests": 8,
+      "command": "cargo test --locked -p smartassist-core"
+    },
+    {
+      "area": "Control unit tests",
+      "result": "passed",
+      "tests": 2,
+      "command": "cargo test --locked -p birdesk-control"
+    },
+    {
+      "area": "Native server library",
+      "result": "passed",
+      "tests": 13,
+      "command": "cargo test --locked -p birdesk-relay-engine --lib"
+    },
+    {
+      "area": "Technician UI",
+      "result": "passed",
+      "tests": 24,
+      "command": "node --test smartassist/workspace/tests/*.test.cjs"
+    },
+    {
+      "area": "Public portal",
+      "result": "passed",
+      "tests": 3,
+      "command": "npm --prefix smartassist/portal test"
+    },
+    {
+      "area": "Public portal production build",
+      "result": "passed",
+      "command": "npm --prefix smartassist/portal run build",
+      "vite": "8.4.1"
+    },
+    {
+      "area": "Client preflight/release gate",
+      "result": "passed",
+      "tests": 3,
+      "command": "python3 -m unittest discover -s clients/policy -p test_*.py"
+    },
+    {
+      "area": "Real SmartAssist migration",
+      "result": "passed",
+      "databases": 2,
+      "customers": 21406,
+      "repairs": 5747,
+      "structured_pin_values_encrypted": 813,
+      "evidence": "../SMARTASSIST_DATA_PROOF.json"
+    },
+    {
+      "area": "Danea Easyfatt XML",
+      "result": "passed",
+      "scope": "Rust-generated synthetic output validated against official XSD; no Easyfatt interactive import"
+    }
+  ],
+  "client_evidence": "../../clients/policy/PLATFORM_MATRIX.md",
+  "not_run": [
+    "Complete Windows/Linux/Android client builds and native Flutter bridge",
+    "Real remote desktop, UAC, keyboard/file roundtrip, reboot and tray/service lifecycle",
+    "Native embedded WebView SSO/download runtime on target operating systems",
+    "Windows Authenticode and Android production signing",
+    "Docker/Caddy deployment",
+    "Public domain deployment and WAN tests",
+    "Production load, disaster recovery exercise and independent security audit",
+    "Interactive Danea import in the Bisped Easyfatt archive"
+  ],
+  "counting_note": "Per-suite counts overlap in scope; do not sum as independent product capabilities."
+}

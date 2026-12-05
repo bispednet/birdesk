@@ -1,0 +1,53 @@
+BISPED - BRAND KIT COMPLETO v1.0
+22 novembre 2026
+
+PER INIZIARE
+1. Aprire 02_Manuale/BISPED_Manuale_Brand_v1.pdf (26 pagine).
+2. Tenere a portata 02_Manuale/BISPED_Scheda_Rapida_Designer.pdf.
+3. Per la lavorazione installare Inter dai TTF statici in 04_Font/Desktop_TTF.
+4. Usare i master nella cartella 01_Loghi; non ricavare il logo da screenshot.
+
+FILE PRINCIPALI
+Logo di riferimento:
+01_Loghi/SVG/bisped_logo_storico_colori.svg
+PNG trasparente:
+01_Loghi/PNG_Trasparenti/bisped_logo_storico_colori_2048px.png
+Logo vettoriale stampa:
+01_Loghi/PDF_CMYK_Nominale/bisped_logo_storico_colori_cmyk.pdf
+Nero a una tinta:
+01_Loghi/PDF_CMYK_Nominale/bisped_logo_nero_cmyk.pdf
+Fondo scuro:
+01_Loghi/SVG/bisped_logo_colori_negativo.svg
+
+COSA CONTIENE
+01_Loghi: master path-only, varianti, PDF, EPS RGB, PNG alpha e avatar.
+02_Manuale: manuale, HTML editabile, scheda rapida, panoramica.
+03_Palette: campioni ASE/GPL, token JSON/CSS, valori e contrasti.
+04_Font: Inter TTF/WOFF2/variabile, licenza e istruzioni.
+05_Modelli: carta intestata, biglietto fronte/retro, scheda prodotto/offerta.
+06_Social: SVG editabili e PNG 1080x1080,1080x1350,1080x1920.
+07_Digital: firma email HTML e testo, asset e istruzioni.
+08_Originali_e_fonti: originali storici e riferimenti.
+
+DISTINZIONI IMPORTANTI
+Il logo è una ricostruzione fedele dalle fonti raster, con bordi ripuliti.
+Non viene presentato come originale vettoriale storico recuperato.
+SVG, PNG ed EPS sono RGB. PNG trasparenti hanno alpha e profilo sRGB.
+I PDF CMYK sono vettoriali con valori nominali: richiedere prova alla tipografia.
+Non sono dichiarati PDF/X e non stabiliscono una corrispondenza Pantone.
+La scala di grigi usa due livelli K; il nero pieno è la variante per timbri.
+Il negativo bianco può sembrare vuoto su un visualizzatore bianco: è previsto.
+
+EDITABILITÀ
+Loghi: tracciati SVG apribili in Illustrator, Inkscape e software compatibili.
+Modelli: SVG con testi Inter editabili. I PDF sono layout statici, non moduli.
+Manuale: HTML modificabile, font e immagini con percorsi relativi nel kit.
+Per la consultazione e stampa del manuale usare il PDF verificato.
+Non sono inclusi file nativi .ai, .indd o .fig: non rinominare gli SVG come tali.
+
+PRIMA DELL'USO
+Sostituire i campi [tra parentesi] nei modelli. Confermare anagrafica fiscale,
+prezzi, condizioni e recapiti. I modelli non costituiscono offerte attive.
+La firma email richiede inserimento logo nel client o hosting HTTPS/CID.
+Non pubblicare il file HTML con un percorso locale dell'immagine.
+Seguire le istruzioni specifiche di ogni cartella.

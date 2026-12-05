@@ -1,0 +1,767 @@
+[
+  {
+    "file": "SVG/bisped_logo_bianco.svg",
+    "vector_only": true,
+    "paths": 2
+  },
+  {
+    "file": "SVG/bisped_logo_colori_negativo.svg",
+    "vector_only": true,
+    "paths": 2
+  },
+  {
+    "file": "SVG/bisped_logo_funzionale_colori.svg",
+    "vector_only": true,
+    "paths": 2
+  },
+  {
+    "file": "SVG/bisped_logo_nero.svg",
+    "vector_only": true,
+    "paths": 2
+  },
+  {
+    "file": "SVG/bisped_logo_scala_grigi.svg",
+    "vector_only": true,
+    "paths": 2
+  },
+  {
+    "file": "SVG/bisped_logo_storico_colori.svg",
+    "vector_only": true,
+    "paths": 2
+  },
+  {
+    "file": "SVG/bisped_simbolo_bianco.svg",
+    "vector_only": true,
+    "paths": 1
+  },
+  {
+    "file": "SVG/bisped_simbolo_nero.svg",
+    "vector_only": true,
+    "paths": 1
+  },
+  {
+    "file": "SVG/bisped_simbolo_rosso.svg",
+    "vector_only": true,
+    "paths": 1
+  },
+  {
+    "file": "PDF_RGB/bisped_logo_bianco_rgb.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": false,
+    "rgb_fill_operators": 2,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_RGB/bisped_logo_colori_negativo_rgb.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": false,
+    "rgb_fill_operators": 2,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_RGB/bisped_logo_funzionale_colori_rgb.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": false,
+    "rgb_fill_operators": 2,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_RGB/bisped_logo_nero_rgb.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": false,
+    "rgb_fill_operators": 2,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_RGB/bisped_logo_scala_grigi_rgb.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": false,
+    "rgb_fill_operators": 2,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_RGB/bisped_logo_storico_colori_rgb.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": false,
+    "rgb_fill_operators": 2,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_RGB/bisped_simbolo_bianco_rgb.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": false,
+    "rgb_fill_operators": 1,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      141.7323,
+      141.7323
+    ]
+  },
+  {
+    "file": "PDF_RGB/bisped_simbolo_nero_rgb.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": false,
+    "rgb_fill_operators": 1,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      141.7323,
+      141.7323
+    ]
+  },
+  {
+    "file": "PDF_RGB/bisped_simbolo_rosso_rgb.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": false,
+    "rgb_fill_operators": 1,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      141.7323,
+      141.7323
+    ]
+  },
+  {
+    "file": "PDF_CMYK_Nominale/bisped_logo_bianco_cmyk.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": true,
+    "rgb_fill_operators": 0,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_CMYK_Nominale/bisped_logo_colori_negativo_cmyk.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": true,
+    "rgb_fill_operators": 0,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_CMYK_Nominale/bisped_logo_funzionale_colori_cmyk.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": true,
+    "rgb_fill_operators": 0,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_CMYK_Nominale/bisped_logo_nero_cmyk.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": true,
+    "rgb_fill_operators": 0,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_CMYK_Nominale/bisped_logo_scala_grigi_cmyk.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": true,
+    "rgb_fill_operators": 0,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_CMYK_Nominale/bisped_logo_storico_colori_cmyk.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": true,
+    "rgb_fill_operators": 0,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      510.2362,
+      112.7401
+    ]
+  },
+  {
+    "file": "PDF_CMYK_Nominale/bisped_simbolo_bianco_cmyk.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": true,
+    "rgb_fill_operators": 0,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      141.7323,
+      141.7323
+    ]
+  },
+  {
+    "file": "PDF_CMYK_Nominale/bisped_simbolo_nero_cmyk.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": true,
+    "rgb_fill_operators": 0,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      141.7323,
+      141.7323
+    ]
+  },
+  {
+    "file": "PDF_CMYK_Nominale/bisped_simbolo_rosso_cmyk.pdf",
+    "pages": 1,
+    "raster_images": [],
+    "device_cmyk": true,
+    "rgb_fill_operators": 0,
+    "font_resources": [],
+    "size_points": [
+      0.0,
+      0.0,
+      141.7323,
+      141.7323
+    ]
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_bianco_1024px.png",
+    "size": [
+      1024,
+      226
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_bianco_2048px.png",
+    "size": [
+      2048,
+      453
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_bianco_4096px.png",
+    "size": [
+      4096,
+      905
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_bianco_512px.png",
+    "size": [
+      512,
+      113
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_colori_negativo_1024px.png",
+    "size": [
+      1024,
+      226
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_colori_negativo_2048px.png",
+    "size": [
+      2048,
+      453
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_colori_negativo_4096px.png",
+    "size": [
+      4096,
+      905
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_colori_negativo_512px.png",
+    "size": [
+      512,
+      113
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_funzionale_colori_1024px.png",
+    "size": [
+      1024,
+      226
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_funzionale_colori_2048px.png",
+    "size": [
+      2048,
+      453
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_funzionale_colori_4096px.png",
+    "size": [
+      4096,
+      905
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_funzionale_colori_512px.png",
+    "size": [
+      512,
+      113
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_nero_1024px.png",
+    "size": [
+      1024,
+      226
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_nero_2048px.png",
+    "size": [
+      2048,
+      453
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_nero_4096px.png",
+    "size": [
+      4096,
+      905
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_nero_512px.png",
+    "size": [
+      512,
+      113
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_scala_grigi_1024px.png",
+    "size": [
+      1024,
+      226
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_scala_grigi_2048px.png",
+    "size": [
+      2048,
+      453
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_scala_grigi_4096px.png",
+    "size": [
+      4096,
+      905
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_scala_grigi_512px.png",
+    "size": [
+      512,
+      113
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_storico_colori_1024px.png",
+    "size": [
+      1024,
+      226
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_storico_colori_2048px.png",
+    "size": [
+      2048,
+      453
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_storico_colori_4096px.png",
+    "size": [
+      4096,
+      905
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_logo_storico_colori_512px.png",
+    "size": [
+      512,
+      113
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_bianco_1024px.png",
+    "size": [
+      1024,
+      1024
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_bianco_128px.png",
+    "size": [
+      128,
+      128
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_bianco_256px.png",
+    "size": [
+      256,
+      256
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_bianco_512px.png",
+    "size": [
+      512,
+      512
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_bianco_64px.png",
+    "size": [
+      64,
+      64
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_nero_1024px.png",
+    "size": [
+      1024,
+      1024
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_nero_128px.png",
+    "size": [
+      128,
+      128
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_nero_256px.png",
+    "size": [
+      256,
+      256
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_nero_512px.png",
+    "size": [
+      512,
+      512
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_nero_64px.png",
+    "size": [
+      64,
+      64
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_rosso_1024px.png",
+    "size": [
+      1024,
+      1024
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_rosso_128px.png",
+    "size": [
+      128,
+      128
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_rosso_256px.png",
+    "size": [
+      256,
+      256
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_rosso_512px.png",
+    "size": [
+      512,
+      512
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  },
+  {
+    "file": "PNG_Trasparenti/bisped_simbolo_rosso_64px.png",
+    "size": [
+      64,
+      64
+    ],
+    "alpha_extrema": [
+      0,
+      255
+    ],
+    "icc_srgb": true
+  }
+]

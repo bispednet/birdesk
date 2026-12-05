@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="91mm" height="61mm" viewBox="0 0 91 61"><title>Bisped - modello modificabile</title><desc>Sostituire tutti i campi tra parentesi quadre. Logo in tracciati, testo Inter modificabile.</desc><g id="contenuto"><rect x="0" y="0" width="91" height="61" fill="#FFFFFF"/>
+<text x="9" y="16" font-family="Inter" font-size="4.58611111111111" font-weight="700" fill="#202124" text-anchor="start">[Nome Cognome]</text>
+<text x="9" y="23" font-family="Inter" font-size="2.998611111111111" font-weight="400" fill="#62656A" text-anchor="start">[Ruolo]</text>
+<path d="M9 28 L19 28" fill="none" stroke="#FE000D" stroke-width="0.8"/>
+<text x="9" y="36" font-family="Inter" font-size="2.5752777777777776" font-weight="400" fill="#202124" text-anchor="start">[Email personale / recapito diretto]</text>
+<text x="9" y="42" font-family="Inter" font-size="2.5752777777777776" font-weight="400" fill="#202124" text-anchor="start">+39 0565 31136  |  negozio@bisped.net</text>
+<text x="9" y="48" font-family="Inter" font-size="2.5399999999999996" font-weight="400" fill="#62656A" text-anchor="start">Piazza della Costituzione, 68</text>
+<text x="9" y="53" font-family="Inter" font-size="2.5399999999999996" font-weight="400" fill="#62656A" text-anchor="start">57025 Piombino (LI)  |  bisped.net</text></g><g id="guide-non-stampare" inkscape:groupmode="layer" inkscape:label="GUIDE - non stampare" style="display:none"><rect x="3" y="3" width="85" height="55" fill="none" stroke="#00A7B5" stroke-width="0.15" stroke-dasharray="1"/><text x="3" y="2" font-family="Inter" font-size="2" fill="#00A7B5">Taglio 85 x 55 mm</text><rect x="7" y="7" width="77" height="47" fill="none" stroke="#00A7B5" stroke-width="0.15" stroke-dasharray="1"/><text x="7" y="6" font-family="Inter" font-size="2" fill="#00A7B5">Area sicura: 4 mm dal taglio</text></g></svg>

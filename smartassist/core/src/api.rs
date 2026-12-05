@@ -1,0 +1,403 @@
+use crate::*;
+use axum::{
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post, put},
+    Extension, Json, Router,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+/// Mount under /smartassist/api after host session+CSRF middleware.
+/// Even if accidentally mounted without middleware, every handler requires Principal.
+pub fn private_router(app: Arc<SmartAssist>) -> Router {
+    Router::new()
+        .route("/stats", get(stats))
+        .route("/repairs", get(repairs).post(create_repair))
+        .route(
+            "/repairs/{id}",
+            get(repair).put(update_repair).delete(delete_repair),
+        )
+        .route("/repairs/{id}/status", post(repair_status))
+        .route("/customers", get(customers).post(create_customer))
+        .route("/customers/check", get(check_customer))
+        .route("/customers/{id}", get(customer).put(update_customer))
+        .route("/customers/{id}/repairs", get(history))
+        .route("/suggestions", get(suggestions))
+        .route("/meta", get(meta).post(save_meta))
+        .layer(DefaultBodyLimit::max(512 * 1024))
+        .with_state(app)
+}
+/// Mount only these routes without authentication. Host MUST enforce a shared per-IP
+/// rate limit and no-store/referrer-policy headers; never expose private_router publicly.
+pub fn public_router(app: Arc<SmartAssist>) -> Router {
+    Router::new()
+        .route("/track", get(track_query))
+        .route("/track/{code}", get(track_path))
+        .with_state(app)
+}
+/// Mount under /birdesk/v2 with the same host session+CSRF middleware.
+pub fn remote_router(app: Arc<SmartAssist>) -> Router {
+    Router::new()
+        .route("/devices", get(devices))
+        .route("/devices/{id}", get(device).patch(update_device))
+        .route("/devices/{id}/customer", put(associate_device))
+        .route("/sessions", get(sessions).post(create_session))
+        .route("/sessions/{id}", get(session))
+        .route("/sessions/{id}/customer", put(associate_session))
+        .route("/sessions/{id}/stop", post(stop_session))
+        .route("/sessions/{id}/close", post(stop_session))
+        .route("/sessions/{id}/billing", put(billing))
+        .route("/sessions/{id}/billing/confirm", post(confirm_billing))
+        .route("/reports", get(reports))
+        .route("/reports/export.csv", get(report_csv))
+        .route("/billing/exports/danea", post(export_danea))
+        .route("/billing/exports/{id}/xml", get(download_danea))
+        .route("/customers/{id}/external/danea", put(danea_customer_code))
+        .layer(DefaultBodyLimit::max(512 * 1024))
+        .with_state(app)
+}
+type App = State<Arc<SmartAssist>>;
+type User = Extension<Principal>;
+#[derive(Default, Deserialize)]
+struct Search {
+    #[serde(default)]
+    q: String,
+    limit: Option<i64>,
+    #[serde(default)]
+    offset: i64,
+}
+#[derive(Default, Deserialize)]
+struct Duplicate {
+    #[serde(default)]
+    mobile: String,
+    #[serde(default)]
+    name: String,
+}
+#[derive(Deserialize)]
+struct StatusInput {
+    state_id: i64,
+}
+#[derive(Default, Deserialize)]
+struct Track {
+    #[serde(default)]
+    code: String,
+    phone: Option<String>,
+}
+#[derive(Deserialize)]
+struct Association {
+    customer_id: Option<String>,
+}
+#[derive(Deserialize)]
+struct DevicePatch {
+    alias: Option<String>,
+    notes: Option<String>,
+}
+#[derive(Deserialize)]
+struct BillingInput {
+    billable_minutes: i64,
+    hourly_rate_cents: i64,
+    #[serde(default)]
+    note: String,
+}
+#[derive(Deserialize)]
+struct CodeInput {
+    code: String,
+}
+
+async fn stats(State(a): App, Extension(_): User) -> Result<Json<Stats>> {
+    Ok(Json(a.stats().await?))
+}
+async fn repairs(
+    State(a): App,
+    Extension(_): User,
+    Query(q): Query<RepairFilter>,
+) -> Result<Response> {
+    let (items, total) = a.list_repairs_page(&q).await?;
+    Ok(([("x-total-count", total.to_string())], Json(items)).into_response())
+}
+async fn repair(State(a): App, Extension(_): User, Path(id): Path<String>) -> Result<Json<Repair>> {
+    Ok(Json(a.get_repair(&id).await?))
+}
+async fn create_repair(
+    State(a): App,
+    Extension(p): User,
+    Json(input): Json<Repair>,
+) -> Result<impl IntoResponse> {
+    Ok((StatusCode::CREATED, Json(a.create_repair(&p, input).await?)))
+}
+async fn update_repair(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<Value>,
+) -> Result<Json<Repair>> {
+    Ok(Json(a.update_repair(&p, &id, input).await?))
+}
+async fn delete_repair(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+) -> Result<Json<Value>> {
+    a.delete_repair(&p, &id).await?;
+    Ok(Json(json!({"deleted":true})))
+}
+async fn repair_status(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<StatusInput>,
+) -> Result<Json<Value>> {
+    a.set_repair_status(&p, &id, input.state_id).await?;
+    Ok(Json(json!({"success":true,"state_id":input.state_id})))
+}
+async fn customers(
+    State(a): App,
+    Extension(_): User,
+    Query(q): Query<Search>,
+) -> Result<Json<Vec<Customer>>> {
+    Ok(Json(a.list_customers(&q.q, q.limit, q.offset).await?))
+}
+async fn customer(
+    State(a): App,
+    Extension(_): User,
+    Path(id): Path<String>,
+) -> Result<Json<Customer>> {
+    Ok(Json(a.get_customer(&id).await?))
+}
+async fn create_customer(
+    State(a): App,
+    Extension(p): User,
+    Json(input): Json<Customer>,
+) -> Result<impl IntoResponse> {
+    Ok((
+        StatusCode::CREATED,
+        Json(a.create_customer(&p, input).await?),
+    ))
+}
+async fn update_customer(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<Value>,
+) -> Result<Json<Customer>> {
+    Ok(Json(a.update_customer(&p, &id, input).await?))
+}
+async fn check_customer(
+    State(a): App,
+    Extension(_): User,
+    Query(q): Query<Duplicate>,
+) -> Result<Json<Value>> {
+    Ok(Json(match a.find_duplicate(&q.mobile, &q.name).await? {
+        Some(c) => json!({"exists":true,"history":a.customer_history(&c.id).await?,"customer":c}),
+        None => json!({"exists":false}),
+    }))
+}
+async fn history(
+    State(a): App,
+    Extension(_): User,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<Value>>> {
+    Ok(Json(a.customer_history(&id).await?))
+}
+fn suggestion_data() -> Value {
+    serde_json::from_str(include_str!("../schema/suggestions.json"))
+        .expect("bundled suggestions must be valid JSON")
+}
+async fn suggestions(Extension(_): User) -> Json<Value> {
+    Json(suggestion_data())
+}
+async fn meta(State(a): App, Extension(_): User) -> Result<Json<Value>> {
+    Ok(Json(
+        json!({"shop":a.shop_config().await?,"states":models::states(),"suggestions":suggestion_data()}),
+    ))
+}
+async fn save_meta(
+    State(a): App,
+    Extension(p): User,
+    Json(input): Json<ShopConfig>,
+) -> Result<Json<Value>> {
+    a.save_shop_config(&p, input).await?;
+    Ok(Json(json!({"updated":true})))
+}
+async fn track_query(State(a): App, Query(q): Query<Track>) -> Result<Response> {
+    tracking_response(a.public_tracking(&q.code, q.phone.as_deref()).await)
+}
+async fn track_path(
+    State(a): App,
+    Path(code): Path<String>,
+    Query(q): Query<Track>,
+) -> Result<Response> {
+    tracking_response(a.public_tracking(&code, q.phone.as_deref()).await)
+}
+fn tracking_response(value: Result<Value>) -> Result<Response> {
+    match value {
+        Ok(v) => Ok((
+            [
+                (header::CACHE_CONTROL, "no-store"),
+                (header::REFERRER_POLICY, "no-referrer"),
+            ],
+            Json(v),
+        )
+            .into_response()),
+        Err(Error::NotFound) => Ok((
+            StatusCode::NOT_FOUND,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({"error":"Codice o recapito non valido"})),
+        )
+            .into_response()),
+        Err(e) => Err(e),
+    }
+}
+async fn devices(
+    State(a): App,
+    Extension(_): User,
+    Query(q): Query<Search>,
+) -> Result<Json<Vec<Device>>> {
+    Ok(Json(a.list_devices(&q.q).await?))
+}
+async fn device(State(a): App, Extension(_): User, Path(id): Path<String>) -> Result<Json<Device>> {
+    Ok(Json(a.get_device(&id).await?))
+}
+async fn update_device(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<DevicePatch>,
+) -> Result<Json<Device>> {
+    Ok(Json(
+        a.update_device(&p, &id, input.alias, input.notes).await?,
+    ))
+}
+async fn associate_device(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<Association>,
+) -> Result<Json<Device>> {
+    Ok(Json(a.associate_device(&p, &id, input.customer_id).await?))
+}
+async fn sessions(
+    State(a): App,
+    Extension(p): User,
+    Query(q): Query<SessionFilter>,
+) -> Result<Json<Vec<RemoteSession>>> {
+    Ok(Json(a.list_sessions(&p, q).await?))
+}
+async fn session(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+) -> Result<Json<RemoteSession>> {
+    Ok(Json(a.get_session(&p, &id).await?))
+}
+async fn create_session(
+    State(a): App,
+    Extension(p): User,
+    Json(input): Json<NewSession>,
+) -> Result<impl IntoResponse> {
+    Ok((
+        StatusCode::CREATED,
+        Json(a.create_session(&p, input).await?),
+    ))
+}
+async fn associate_session(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<Association>,
+) -> Result<Json<RemoteSession>> {
+    Ok(Json(a.associate_session(&p, &id, input.customer_id).await?))
+}
+async fn stop_session(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+) -> Result<Json<RemoteSession>> {
+    Ok(Json(a.stop_session(&p, &id).await?))
+}
+async fn billing(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<BillingInput>,
+) -> Result<Json<RemoteSession>> {
+    Ok(Json(
+        a.update_billing(
+            &p,
+            &id,
+            input.billable_minutes,
+            input.hourly_rate_cents,
+            &input.note,
+        )
+        .await?,
+    ))
+}
+async fn confirm_billing(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+) -> Result<Json<RemoteSession>> {
+    Ok(Json(a.confirm_billing(&p, &id).await?))
+}
+async fn reports(
+    State(a): App,
+    Extension(p): User,
+    Query(q): Query<SessionFilter>,
+) -> Result<Json<Report>> {
+    Ok(Json(a.report(&p, q).await?))
+}
+async fn report_csv(
+    State(a): App,
+    Extension(p): User,
+    Query(q): Query<SessionFilter>,
+) -> Result<Response> {
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=birdesk-consuntivi.csv",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        a.report_csv(&p, q).await?,
+    )
+        .into_response())
+}
+async fn export_danea(
+    State(a): App,
+    Extension(p): User,
+    Json(input): Json<DaneaExportRequest>,
+) -> Result<Json<DaneaExport>> {
+    Ok(Json(a.export_danea(&p, input).await?))
+}
+async fn download_danea(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+) -> Result<Response> {
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/xml; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=birdesk-easyfatt.xml",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        a.get_danea_export(&p, &id).await?,
+    )
+        .into_response())
+}
+async fn danea_customer_code(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<CodeInput>,
+) -> Result<Json<Value>> {
+    a.set_danea_customer_code(&p, &id, &input.code).await?;
+    Ok(Json(json!({"updated":true})))
+}

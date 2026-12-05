@@ -1,0 +1,20 @@
+{
+  "product": "birdesk",
+  "descriptor": "bisped remote desktop",
+  "brand_source": "BISPED_Brand_Kit_v1",
+  "symbol": "Original supplied bisped symbol; path unchanged; uniform scale only",
+  "colors": {
+    "logo": "#FE000D",
+    "action": "#C9000A",
+    "ink": "#202124",
+    "surface": "#F5F5F3"
+  },
+  "font": "Inter; supplied OFL 1.1; wordmark outlined",
+  "assets": {
+    "birdesk-wordmark.svg": "c138709632ba93def3544f6e25ed54a7031cc38e4e2c11be6bc0b38809656914",
+    "birdesk-wordmark-dark.svg": "0fd637c1bee8a04dd060a6ec6e449a43cdf7c5d0f5f2c8ea676f0c0ae0485103",
+    "bisped-original.svg": "9e715b0056d5bb72dd191c88cca8760e9c480b187e1b98465736196b2f09d557",
+    "bisped-symbol.svg": "21a9978f4fa449af8244fdda01bad55c82a6bff8ac1533019da36d730d4c90d8",
+    "birdesk-icon.svg": "9a872f0fd3369d2fec813b9ac76c3af7ab6965e677360cd82ae150a8631f18f8"
+  }
+}

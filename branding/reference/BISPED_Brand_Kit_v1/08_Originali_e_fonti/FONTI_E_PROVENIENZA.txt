@@ -1,0 +1,31 @@
+BISPED - FONTI E PROVENIENZA
+Consultazione: 22 novembre 2026
+
+Logo orizzontale originale: bisped_logo.png fornito dall’azienda, 450x98 RGBA.
+Il file orizzontale pubblicato dal sito è identico byte per byte alla fonte ricevuta.
+Simbolo di dettaglio: https://bisped.net/media/bisped/bisped_logo_square.png
+Ricostruzione vettoriale: contorni del simbolo dalla fonte512; lettering dalla fonte450.
+I colori dominanti effettivi sono #FE000D e #919191. Gli intagli sono trasparenti.
+Il disegno è ricostruito, non è un originale vettoriale storico ritrovato.
+
+Azienda e contatti: https://bisped.net/azienda e https://bisped.net/contatti
+Offerta pubblicata: https://bisped.net/servizi
+Dati legali pubblicati: https://bisped.net/legal
+L’anagrafica fiscale va validata internamente: il sito riporta un valore con
+dieci cifre dopo IT. Nei modelli è lasciato un campo esplicito da compilare.
+
+Inter: https://rsms.me/inter/
+Download: https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+Licenza: https://raw.githubusercontent.com/rsms/inter/master/LICENSE.txt
+Licenza completa redistribuita in 04_Font, senza modificare i font.
+
+W3C WCAG 2.2 contrasto:
+https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
+Adobe output intents:
+https://helpx.adobe.com/acrobat/using/output-intents-pdfs-acrobat-pro.html
+
+MISURE E SCELTE DI PROGETTO
+Palette funzionale, gerarchie, minimi e spaziature sono proposte operative
+di questo kit. CMYK nominali, nessuna equivalenza Pantone o certificazione
+PDF/X. Le soglie di contrasto derivano da W3C; i rapporti sono ricalcolati
+sui valori esatti dei colori. Le fonti non approvano questo sistema di brand.

@@ -1,0 +1,44 @@
+BISPED - PALETTE OPERATIVA v1.0
+22 novembre 2026
+
+CONTENUTO
+- BISPED_palette.ase: Adobe Swatch Exchange. Tre gruppi separati: RGB sRGB (8 campioni); CMYK NOMINALE - NO ICC (8 campioni); tono tecnico K53 della scala di grigi (1 campione). I colori sono campioni di processo normali, non tinte piatte Pantone.
+- BISPED_palette.gpl: palette GIMP di 8 campioni RGB; il K53 tecnico è escluso dalla palette identitaria.
+- BISPED_design_tokens.json: valori, ruoli, font, spaziature e regole dimensionali in formato leggibile.
+- BISPED_tokens.css: token CSS e richiamo relativo ai font in ../04_Font/inter-fonts.css. Non spostare il CSS senza aggiornare il percorso.
+- BISPED_Scheda_Palette.pdf: scheda visiva a una pagina. I campioni sono RGB; le specifiche CMYK nominali sono riportate separatamente come testo. La scheda non è una prova colore né un PDF/X certificato.
+- contrast_pairs.json / Tabella_contrasti.txt: calcoli e risultati del contrasto sRGB.
+
+VALORI
+Rosso storico: HEX #FE000D; RGB 254/0/13; CMYK NOMINALE 0/100/95/0. Ruolo: Logo e accenti di identità.
+Grigio storico: HEX #919191; RGB 145/145/145; CMYK NOMINALE 0/0/0/43. Ruolo: Lettering del logo.
+Ink: HEX #202124; RGB 32/33/36; CMYK NOMINALE 0/0/0/87. Ruolo: Titoli, testi e fondi scuri.
+Bianco: HEX #FFFFFF; RGB 255/255/255; CMYK NOMINALE 0/0/0/0. Ruolo: Spazio, fondi e versione negativa.
+Rosso UI: HEX #C9000A; RGB 201/0/10; CMYK NOMINALE 0/100/95/21. Ruolo: Pulsanti e link; non il logo.
+Grigio testo: HEX #62656A; RGB 98/101/106; CMYK NOMINALE 0/0/0/60. Ruolo: Testi secondari leggibili.
+Fondo chiaro: HEX #F5F5F3; RGB 245/245/243; CMYK NOMINALE 0/0/0/4. Ruolo: Superfici di supporto.
+Nero puro: HEX #000000; RGB 0/0/0; CMYK NOMINALE 0/0/0/100. Ruolo: Monocromia e testi solo K.
+
+Tono tecnico facoltativo: K53, solo per la variante in scala di grigi del simbolo. Non è un nuovo colore identitario. L’anteprima neutra a schermo è #787878, priva di equivalenza colorimetrica garantita con K53.
+
+REGOLE
+1. Rosso storico e grigio storico appartengono al marchio. Il rosso UI non sostituisce il rosso del logo.
+2. Per testo normale su bianco usare Ink o Grigio testo. Il grigio storico non raggiunge 4,5:1 su bianco.
+3. Per pulsanti con testo bianco normale usare Rosso UI. Il rosso storico raggiunge 4,02:1 sul bianco: insufficiente per testo normale AA.
+4. Soglie AA: 4,5:1 normale; 3:1 grande. Il logotipo è esente, i testi che lo accompagnano no. Il solo contrasto non certifica l’accessibilità di una pagina.
+5. Famiglia Inter. Corpo web almeno 16 CSS px, interlinea 1,5. I token non sostituiscono la verifica a zoom e sulle dimensioni reali.
+6. Logo completo positivo: larghezza minima 200 CSS px / 45 mm in stampa. Logo completo negativo: 220 CSS px / 50 mm in stampa. Rapporto del master 439:97. Area libera H/4 su ogni lato, H = altezza totale del logo senza area di rispetto. L’ingombro finale comprende anche questi margini. Per formati più piccoli consultare la variante simbolo e le minime misure del manuale.
+7. Non ricolorare liberamente il logo, alterare proporzioni, aggiungere ombre o simulare il lettering con un carattere tipografico.
+
+STAMPA
+I CMYK sono ricette nominali iniziali, non conversioni ICC del master sRGB. I neutri solo K sono approssimazioni neutre: non garantiscono la lieve dominante del colore RGB, incluso il fondo #F5F5F3. Concordare carta, processo, profilo ICC, formato PDF e prova con lo stampatore. Non derivare un Pantone da HEX/CMYK e non definire un file PDF/X senza preflight conforme. Conservare i testi piccoli neri su una sola lastra K; definire eventuali fondi nero composto con il fornitore.
+
+La palette ASE non incorpora un profilo ICC. Quando si importano campioni CMYK, i valori restano quelli nominali; la visualizzazione e la conversione dipendono dalla gestione colore del documento di destinazione. Il PDF della scheda mostra campioni RGB e non converte graficamente i CMYK riportati.
+
+VERIFICA TECNICA
+Il file ASE è stato riletto da un parser binario: firma ASEF, versione 1.0, lunghezze blocchi e nomi UTF-16BE, tre gruppi bilanciati, 17 campioni e fine file coerente. Le sintassi JSON sono state rilette. Il PDF è composto da testi e vettori e non contiene immagini raster.
+
+RIFERIMENTO CONTRASTO
+https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
+
+Per licenza font e installazione: ../04_Font/LEGGIMI_FONT.md

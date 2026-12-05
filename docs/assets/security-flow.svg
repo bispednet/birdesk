@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-label="birdesk defense-in-depth security layers">
+  <defs>
+    <style>
+      .h1{font-family:Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;font-size:16px;font-weight:800;fill:#202124}
+      .t{font-family:Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;font-size:12.5px;font-weight:800;fill:#202124}
+      .s{font-family:Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;font-size:11.2px;fill:#4B5563}
+      .m{font-family:'JetBrains Mono', 'Cascadia Code', Consolas, monospace;font-size:10.8px;font-weight:700;fill:#1E293B}
+    </style>
+  </defs>
+  <rect width="960" height="470" rx="14" fill="#FFFFFF" stroke="#E2E4E9" stroke-width="1.5"/>
+  <rect x="24" y="20" width="912" height="48" rx="8" fill="#F5F5F3" stroke="#DCDFE4"/>
+  <text x="42" y="42" class="h1">Controlli e Precauzioni di Sicurezza (Defense-in-Depth)</text>
+  <text x="42" y="59" class="s">Quattro livelli indipendenti dal binario nativo fino alla crittografia del database e alla distribuzione firmata</text>
+
+  <!-- Row 1 -->
+  <rect x="24" y="84" width="446" height="172" rx="10" fill="#FFFFFF" stroke="#C9000A" stroke-width="1.6"/>
+  <rect x="24" y="84" width="446" height="34" rx="10" fill="#C9000A"/>
+  <rect x="24" y="106" width="446" height="12" fill="#C9000A"/>
+  <text x="40" y="106" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">1. Confine Client &amp; WebView (clients/native + policy)</text>
+  <text x="40" y="138" class="m">• cfg!(feature = "birdesk-lite")</text>
+  <text x="52" y="154" class="s">Blocca nel core Rust connessioni in uscita, --connect CLI, URI e switch-sides</text>
+  <text x="40" y="175" class="m">• Password temporanea ruotata &amp; zero credenziali in URL</text>
+  <text x="52" y="191" class="s">URI birdesk://connection/new/&lt;ID&gt; rifiuta password/query/frammenti</text>
+  <text x="40" y="212" class="m">• Isolamento WebView2 / WebKitGTK</text>
+  <text x="52" y="228" class="s">Navigazione bloccata sull'origin HTTPS configurato; SSO solo via header</text>
+  <text x="52" y="243" class="s">GET /birdesk/v1/auth/native-session (zero token in JavaScript)</text>
+
+  <!-- Row 1 Right -->
+  <rect x="490" y="84" width="446" height="172" rx="10" fill="#FFFFFF" stroke="#1E3A8A" stroke-width="1.6"/>
+  <rect x="490" y="84" width="446" height="34" rx="10" fill="#1E3A8A"/>
+  <rect x="490" y="106" width="446" height="12" fill="#1E3A8A"/>
+  <text x="506" y="106" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">2. Trasporto, Rendezvous &amp; Relay (infra/relay-engine)</text>
+  <text x="506" y="138" class="m">• Identità Ed25519 compilata nel client (BIRDESK_PUBLIC_KEY)</text>
+  <text x="518" y="154" class="s">Preflight &amp; build.rs rifiutano server pubblici esterni o placeholder</text>
+  <text x="506" y="175" class="m">• Peer Pinning anti-spoofing</text>
+  <text x="518" y="191" class="s">Il server rendezvous rifiuta sostituzioni chiave pubblica sullo stesso ID</text>
+  <text x="506" y="212" class="m">• Ammissione Relay con Grant effimeri (TTL 60s)</text>
+  <text x="518" y="228" class="s">Ogni tunnel relay richiede autorizzazione X-Birdesk-Bridge-Key + verifica;</text>
+  <text x="518" y="243" class="s">il proxy HTTP su porta nativa risponde HTTP 403 senza aggirare la 2FA</text>
+
+  <!-- Row 2 Left -->
+  <rect x="24" y="274" width="446" height="172" rx="10" fill="#FFFFFF" stroke="#0E7C66" stroke-width="1.6"/>
+  <rect x="24" y="274" width="446" height="34" rx="10" fill="#0E7C66"/>
+  <rect x="24" y="296" width="446" height="12" fill="#0E7C66"/>
+  <text x="40" y="296" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">3. Autenticazione, MFA &amp; Telemetria (control &amp; store)</text>
+  <text x="40" y="328" class="m">• Hash Argon2id + RFC 6238 TOTP (8 codici recovery monouso)</text>
+  <text x="52" y="344" class="s">Segreti TOTP cifrati a riposo; riattivazione/disattivazione revoca i cookie</text>
+  <text x="40" y="365" class="m">• Sessioni cookie HttpOnly + X-CSRF-Token + Origin check</text>
+  <text x="52" y="381" class="s">Rate-limit su login, challenge MFA e ticket pubblici (scadenza 90 giorni)</text>
+  <text x="40" y="402" class="m">• Telemetria firmata dal ricevente (birdesk-event-v1)</text>
+  <text x="52" y="418" class="s">Solo eventi Ed25519 (start/heartbeat/end) alimentano i minuti misurati;</text>
+  <text x="52" y="433" class="s">firme invalide scartate prima di consumare quota di sessione</text>
+
+  <!-- Row 2 Right -->
+  <rect x="490" y="274" width="446" height="172" rx="10" fill="#FFFFFF" stroke="#202124" stroke-width="1.6"/>
+  <rect x="490" y="274" width="446" height="34" rx="10" fill="#202124"/>
+  <rect x="490" y="296" width="446" height="12" fill="#202124"/>
+  <text x="506" y="296" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">4. Custodia Dati, Backup .bsa &amp; Release (core &amp; scripts)</text>
+  <text x="506" y="328" class="m">• PIN apparati cifrati con AES-256-GCM + AAD ID scheda</text>
+  <text x="518" y="344" class="s">Prefisso birdesk:aes256gcm:v1:, assenti dalle tabelle UI, salvati in sicurezza</text>
+  <text x="506" y="365" class="m">• Export portatile .bsa cifrato &amp; Re-keying automatico</text>
+  <text x="518" y="381" class="s">Passphrase obbligatoria per migrare Standalone ↔ LAN senza SQLite su SMB</text>
+  <text x="506" y="402" class="m">• Doppia firma Release (Authenticode + Ed25519 manifest)</text>
+  <text x="518" y="418" class="s">scripts/release.py verifica SHA-256, firma Windows ed evidenze prima</text>
+  <text x="518" y="433" class="s">di pubblicare; .gitignore isola dati-riservati/, *.sqlite3, *.key e .env</text>
+</svg>

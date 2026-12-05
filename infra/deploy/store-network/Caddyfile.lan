@@ -1,0 +1,4 @@
+https://{$BIRDESK_LAN_HOST:smartassist.local}:8443 {
+	tls internal
+	reverse_proxy store:8095
+}

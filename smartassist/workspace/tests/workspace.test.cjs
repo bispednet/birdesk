@@ -1,0 +1,245 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const C=require('../core.js');
+const root=path.join(__dirname,'..');
+const source=file=>readFileSync(path.join(root,file),'utf8');
+function dom(){
+ const nodes=new Map();
+ function node(key){if(!nodes.has(key))nodes.set(key,{value:'',type:'text',required:false,disabled:false,hidden:false,textContent:'',innerHTML:'',style:{},listeners:{},classList:{add(){},remove(){},toggle(){}},addEventListener(e,fn){this.listeners[e]=fn;},replaceChildren(){this.innerHTML='';},appendChild(){},focus(){},reset(){},setAttribute(){},querySelector(){return node(key+'-query');},querySelectorAll(){return[];}});return nodes.get(key);}
+ return {nodes,node,document:{getElementById:node,querySelector:node,querySelectorAll:()=>[],addEventListener(){},createElement:()=>node('created'),activeElement:node('active')}};
+}
+function appEnv(handler){
+ const d=dom(),calls=[];
+ const context={...d,document:d.document,BirdeskCore:C,BirdeskWorkspace:{openModal:id=>calls.push({modal:id}),closeModal:id=>calls.push({close:id}),switchView(){}},BirdeskAuth:{fetch:async(url,options={})=>{calls.push({url,...options});const data=handler?handler(url,options):url.endsWith('/stats')?{}:url.includes('?q=')?[]:{id:'QA-R1',number:1,year:2026,customer_name:'Cliente QA',mobile:'0000000000',device_category:'Computer',total_amount:100,advance_amount:10,quote_amount:100};return{ok:true,json:async()=>data};}},console:{warn(){},error(){}},alert:message=>calls.push({alert:message}),confirm:()=>true,setTimeout,clearTimeout,Option:function(text,value){return{text,value};}};
+ context.window=context;context.window.open=(url,target,features)=>calls.push({windowUrl:url,target,features});
+ vm.createContext(context);vm.runInContext(source('app.js'),context);return{context,calls,...d};
+}
+function fill(env,fields){for(const [id,value] of Object.entries(fields))env.node(id).value=value;}
+const formEvent=()=>({preventDefault(){this.prevented=true;}});
+
+test('native launch accepts only an opaque ID and never credentials or alternate schemes',()=>{
+ assert.equal(C.connectionUri(' 123 456 789 '),'birdesk://connection/new/123456789');
+ for(const value of ['javascript:alert(1)','x/1234','https://host','1234?password=secret','1234#token','1234@host',''])assert.throws(()=>C.connectionUri(value));
+});
+test('session time is always the server-measured duration, including multiple sessions',()=>{
+ assert.equal(C.measuredSeconds({state:'requested',started_at:'2020-01-01',actual_seconds:0}),0);
+ assert.equal(C.measuredSeconds({state:'active',actual_seconds:1530}),1530);
+ assert.equal(C.duration(1530),'00:25:30');assert.equal(C.duration(90061),'25:01:01');assert.equal(C.duration(-5),'00:00:00');
+ assert.equal(C.sessionLabel({state:'requested'}),'In apertura');
+});
+test('untrusted display data and state colors cannot inject markup or CSS',()=>{
+ assert.equal(C.escape('"<svg/onload=1>&'), '&quot;&lt;svg/onload=1&gt;&amp;');
+ assert.equal(C.safeColor('#123456'),'#123456');assert.equal(C.safeColor('red;display:none'),'#62656A');
+});
+test('report filters encode exact customer identity and ignore unexpected keys',()=>{
+ assert.equal(C.reportQuery({from:'2026-12-01',to:'2026-12-03',customer_id:'QA/A&B',secret:'no'}),'from=2026-12-01&to=2026-12-03&customer_id=QA%2FA%26B');
+});
+test('Code 39 has valid start/stop and preserves unsupported case-sensitive tokens as text',()=>{
+ const svg=C.code39SVG('TRK-2026-001');assert.match(svg,/<svg /);assert.equal((svg.match(/<rect x=/g)||[]).length,('TRK-2026-001'.length+2)*5);
+ const token='BTR-aBc_dEf-09';assert.ok(C.code39SVG(token).includes(token));assert.ok(!C.code39SVG(token).includes('<svg'));
+ assert.ok(!C.code39SVG('<script>').includes('<script>'));
+});
+test('all original SmartAssist fields and workflow entry points remain available',()=>{
+ const html=source('index.html'),js=source('app.js');
+ for(const id of ['wzName','wzMobile','wzEmail','wzCity','wzPhone','wzVatNo','wzCustomerType','wzDeviceCategory','wzBrand','wzModel','wzPin','wzAccessories','wzDefect','wzBackup','wzQuote','wzAdvance','edId','edState','edTracking','edName','edCustomerType','edMobile','edEmail','edDeviceCategory','edBrand','edModel','edPin','edBackup','edDefect','edResolution','edTotal','edAdvance','edDueDisplay','doubleReceiptContent','custHistoryContent','waPhone','waMsg','shName','shTag','shAddr','shVat','shPhone','shSms'])assert.ok(html.includes('id="'+id+'"'),id);
+ for(const name of ['loadMetadata','setCustomerType','setDeviceCategory','renderCategorySpecificChips','initSuggestionChips','onNameInput','selectCustomerFromDropdown','checkCustomer','toggleWizardHistory','usePastDevice','submitWizard','loadStats','loadRepairs','renderRepairsTable','openDoubleReceipt','generateBarcodeSVG','openEditModal','recalcDue','submitEdit','deleteCurrentRepair','openCustomerHistoryModal','loadCustomers','switchView','resetFilters','openWhatsAppModal','sendWhatsApp','openShopModal','saveShop'])assert.match(js,new RegExp('function '+name+'\\('),name);
+});
+test('production HTML and data templates do not contain executable inline handlers or QA auth',()=>{
+ for(const file of ['index.html','track.html','i18n.js','app.js','workspace.js','admin.js','inbox.js','customers.js']){
+  const s=source(file);assert.doesNotMatch(s,/\son(?:click|input|change|submit|error|load)=/i,file);
+  assert.doesNotMatch(s,/<script(?![^>]*\bsrc=)[^>]*>/i,file);
+  assert.doesNotMatch(s,/qa-mock|qa-only-token|window\.fetch\s*=/,file);
+ }
+ assert.doesNotMatch(source('auth.js'),/(localStorage|sessionStorage)\s*\./);
+});
+test('static event bindings point at preserved controls without eval',()=>{
+ const html=source('index.html'),bindings=source('bindings.js');
+ for(const m of html.matchAll(/data-bind-(click|input|submit|change)="(\d+)"/g))assert.ok(bindings.includes(`[data-bind-${m[1]}="${m[2]}"]`));
+ assert.doesNotMatch(bindings,/eval\(|new Function/);
+});
+test('wizard submits explicit customer ID plus city, VAT, serial, accessories and money',async()=>{
+ const env=appEnv();fill(env,{wzName:'Azienda QA',wzMobile:'0000000000',wzModel:'Computer QA',wzDefect:'Guasto di prova',wzCustomerId:'QA-C01',wzCity:'Città QA',wzVatNo:'00000000000',wzSerial:'SER-QA',wzEmail:'qa@example.test',wzPhone:'0000000001',wzBrand:'Marca QA',wzAccessories:'Alimentatore',wzPin:'PIN-QA',wzBackup:'Dati di prova',wzQuote:'100.50',wzAdvance:'20.25'});
+ env.context.setCustomerType('Azienda');await env.context.submitWizard(formEvent());
+ const call=env.calls.find(c=>c.method==='POST'),p=JSON.parse(call.body);assert.equal(call.url,'/smartassist/api/repairs');
+ assert.equal(p.customer_id,'QA-C01');assert.equal(p.customer_type,'Azienda');assert.equal(p.city,'Città QA');assert.equal(p.vat_no,'00000000000');assert.equal(p.serial,'SER-QA');assert.equal(p.accessories,'Alimentatore');assert.equal(p.quote_amount,100.5);assert.equal(p.advance_amount,20.25);assert.equal(p.total_amount,100.5);
+});
+test('wizard rejects incomplete records without writing',async()=>{
+ const env=appEnv();await env.context.submitWizard(formEvent());assert.equal(env.calls.filter(c=>c.method==='POST').length,0);assert.ok(env.calls.some(c=>c.alert));
+});
+test('editing a repair preserves existing fields and exposes serial, accessories, phone and return notes',async()=>{
+ const env=appEnv();vm.runInContext("currentRepair = {id:'QA-R1',customer_id:'QA-C01',tracking_code:'TRK-QA',created_at:'2026-12-01',unknown_future_field:'keep'};",env.context);
+ fill(env,{edId:'QA-R1',edState:'600',edName:'Cliente QA',edCustomerType:'Privato',edMobile:'0000000000',edEmail:'qa@example.test',edPhone:'0000000001',edSerial:'SER-UPDATED',edAccessories:'Borsa',edReturnNotes:'Restituito al banco',edQuote:'150.00',edDeviceCategory:'Computer',edBrand:'Marca QA',edModel:'Modello QA',edPin:'PIN-QA',edBackup:'Backup',edDefect:'Guasto',edResolution:'Riparato',edTotal:'145.25',edAdvance:'20.25'});
+ await env.context.submitEdit(formEvent());const call=env.calls.find(c=>c.method==='PUT'),p=JSON.parse(call.body);assert.equal(p.customer_id,'QA-C01');assert.equal(p.tracking_code,'TRK-QA');assert.equal(p.unknown_future_field,'keep');assert.equal(p.return_notes,'Restituito al banco');assert.equal(p.serial,'SER-UPDATED');assert.equal(p.quote_amount,150);assert.equal(p.state_id,600);assert.equal(p.total_amount,145.25);
+});
+test('customer selection uses exact identity and all available contact fields',()=>{
+ const env=appEnv(()=>({exists:false}));env.context.selectCustomerFromDropdown({id:'QA-C2',name:'Azienda QA',mobile:'0000000000',phone:'0000000001',email:'qa@example.test',city:'Città QA',vat_no:'00000000000',customer_type:'Azienda'});
+ assert.equal(env.node('wzCustomerId').value,'QA-C2');assert.equal(env.node('wzCustomerType').value,'Azienda');assert.equal(env.node('wzPhone').value,'0000000001');assert.equal(env.node('wzVatNo').value,'00000000000');
+});
+test('PIN is absent from the table markup while edit action stays available',()=>{
+ const env=appEnv();env.context.renderRepairsTable([{id:'QA-R',number:1,year:2026,pin:'SECRET-QA-NEVER-SHOW',customer_id:'QA-C',customer_name:'<img src=x onerror=alert(1)>',mobile:'0000000000',model:'Computer',device_category:'Computer',defect:'<script>bad</script>',total_amount:10,advance_amount:0,state_color:'red;visibility:hidden',state_name:'APERTA'}]);
+ const markup=env.node('repairsTableBody').innerHTML;assert.ok(!markup.includes('SECRET-QA-NEVER-SHOW'));assert.ok(!markup.includes('<img src=x'));assert.ok(!markup.includes('<script>'));assert.ok(markup.includes('data-action="edit"'));assert.ok(!markup.includes('visibility:hidden'));
+});
+test('deleting requires a user confirmation; cancellation is a no-op',async()=>{
+ const env=appEnv();env.context.confirm=()=>false;env.node('edId').value='QA-R';await env.context.deleteCurrentRepair();assert.equal(env.calls.length,0);
+ env.context.confirm=()=>true;await env.context.deleteCurrentRepair();assert.ok(env.calls.some(c=>c.method==='DELETE'&&c.url==='/smartassist/api/repairs/QA-R'));
+});
+test('WhatsApp opens an encoded draft with no opener; it never sends automatically',()=>{
+ const env=appEnv();fill(env,{waPhone:'+390000000000',waMsg:'Nota QA & dettaglio <test>'});env.context.sendWhatsApp();const call=env.calls.find(c=>c.windowUrl);assert.equal(call.windowUrl,'https://wa.me/390000000000?text=Nota%20QA%20%26%20dettaglio%20%3Ctest%3E');assert.equal(call.features,'noopener,noreferrer');
+});
+test('public legacy tracking requires full mobile parameter and exposes generic failure',()=>{
+ const js=source('track.js'),html=source('track.html');assert.ok(html.includes('id="trackPhone"'));assert.ok(js.includes("'?phone='"));assert.ok(js.includes('Codice o recapito non valido'));assert.doesNotMatch(js,/resPin|\.pin\b/);
+});
+function authEnv(responder){
+ const d=dom(),calls=[];const context={document:d.document,Headers,Response,console,URL,URLSearchParams,setTimeout,clearTimeout,BirdeskCore:C,BirdeskWorkspace:{start:async()=>{},suspend(){},notify(){}},fetch:async(url,options)=>{calls.push({url,options});return responder(url,options);}};context.window=context;vm.createContext(context);vm.runInContext(source('auth.js'),context);return{...d,calls,context,auth:context.BirdeskAuth};
+}
+const authResponse=()=>new Response(JSON.stringify({user:{id:'QA-U1',name:'Tecnico QA',is_admin:false},csrf_token:'TEST-CSRF'}),{status:200,headers:{'Content-Type':'application/json'}});
+test('authenticated mutations attach in-memory CSRF and same-origin cookies',async()=>{
+ const env=authEnv((url)=>url==='/birdesk/v1/auth/me'?authResponse():new Response('{}',{status:200}));await env.auth.boot();await env.auth.request('/smartassist/api/repairs','POST',{model:'QA'});
+ const sent=env.calls.at(-1);assert.equal(sent.options.headers.get('X-CSRF-Token'),'TEST-CSRF');assert.equal(sent.options.credentials,'same-origin');assert.equal(sent.options.cache,'no-store');assert.equal(sent.options.headers.get('Content-Type'),'application/json');assert.equal(JSON.parse(sent.options.body).model,'QA');
+ assert.doesNotMatch(source('auth.js'),/(localStorage|sessionStorage)\s*\./);
+});
+test('cross-origin API requests are refused before any network call',async()=>{
+ const env=authEnv(()=>authResponse());await assert.rejects(env.auth.fetch('https://outside.example.test/steal'));await assert.rejects(env.auth.fetch('//outside.example.test/steal'));await assert.rejects(env.auth.fetch('/\\outside.example.test/steal'));await assert.rejects(env.auth.fetch('/\noutside.example.test/steal'));assert.equal(env.calls.length,0);
+});
+test('401 expires the workspace and removes authenticated state',async()=>{
+ const env=authEnv(url=>url.includes('/auth/me')?authResponse():new Response('{"error":"unauthorized"}',{status:401}));await env.auth.boot();assert.ok(env.auth.authenticated);await assert.rejects(env.auth.request('/birdesk/v2/devices'));assert.equal(env.auth.authenticated,false);assert.equal(env.auth.user,null);assert.equal(env.node('workspace').hidden,true);
+});
+test('403 remains visible without erasing a valid account session',async()=>{
+ const env=authEnv(url=>url.includes('/auth/me')?authResponse():new Response('{"error":"forbidden"}',{status:403}));await env.auth.boot();await assert.rejects(env.auth.request('/birdesk/v1/users'),/non è autorizzato/);assert.equal(env.auth.authenticated,true);
+});
+test('responses from a previous login cannot render after logout',async()=>{
+ let resolve;const env=authEnv(url=>url.includes('/auth/me')?authResponse():new Promise(r=>resolve=r));await env.auth.boot();const pending=env.auth.request('/birdesk/v2/devices');env.auth.showLogin();resolve(new Response('[]',{status:200}));await assert.rejects(pending,/sessione precedente/);
+});
+test('MFA challenge carries only challenge and code on second login',async()=>{
+ let stage=0;const env=authEnv((url,options)=>{if(url.includes('/auth/me'))return new Response('{}',{status:401});stage++;return stage===1?new Response(JSON.stringify({mfa_required:true,challenge:'QA-CHALLENGE'}),{status:200}):authResponse();});await env.auth.boot();fill(env,{username:'QA',password:'fake-password-for-test'});await env.node('loginForm').listeners.submit(formEvent());assert.equal(env.node('password').value,'');assert.equal(env.node('mfaFields').hidden,false);env.node('loginCode').value='123456';await env.node('loginForm').listeners.submit(formEvent());const body=JSON.parse(env.calls.at(-1).options.body);assert.deepEqual(body,{challenge:'QA-CHALLENGE',code:'123456'});assert.equal(env.auth.authenticated,true);
+});
+
+test('billing actions wait for a closed, device-verified, nonzero session',()=>{
+ const s={state:'closed',verification:'native',actual_seconds:120,billing_status:'draft'};
+ assert.equal(C.canEditBilling(s),true);
+ for(const change of [{state:'active'},{state:'requested'},{verification:'pending'},{actual_seconds:0},{billing_status:'confirmed'},{export_id:'QA-export'}])assert.equal(C.canEditBilling({...s,...change}),false);
+ assert.equal(C.verificationLabel({verification:'native'}),'Verificato dal dispositivo');assert.equal(C.verificationLabel({verification:'pending'}),'In attesa');
+});
+test('wizard field labels do not get inherited from other groups',()=>{
+ const html=source('index.html');
+ for(const [field,label] of [['wzBrand','Marca selezionata'],['wzQuote','Preventivo indicativo'],['wzDefect','Difetto / Anomalia'],['wzBackup','DATI DA SALVARE']]){
+  const match=html.match(new RegExp('<label[^>]*for="'+field+'"[^>]*>([^<]*)</label>'));
+  assert.ok(match,field);assert.ok(match[1].includes(label),field);
+ }
+ assert.doesNotMatch(html,/for="([^"]+)" for="\1"/);
+ for(const field of ['wzPin','edPin'])assert.ok(html.includes('data-target="'+field+'"'));
+});
+
+test('interventions page is default, teleassistenza tab is last, and 25/50/100 page sizes with name/phone filters exist',()=>{
+ const html=source('index.html'),ws=source('workspace.js');
+ const navMatches=[...html.matchAll(/data-view="([^"]+)"[^>]*class="([^"]*)"/g)];
+ assert.deepEqual(navMatches.map(m=>m[1]),['repairs','customers','tickets','reports','remote']);
+ assert.ok(navMatches[0][2].includes('active'));
+ assert.ok(!navMatches[4][2].includes('active'));
+ assert.match(ws,/let view\s*=\s*'repairs'/);
+ assert.match(ws,/\['repairs','customers','tickets','reports','remote','security'\]\.includes\(desired\)\s*\?\s*desired\s*:\s*'repairs'/);
+ for(const id of ['nameFilter','phoneFilter','categoryFilter','dateFromFilter','dateToFilter','pageSizeSelect','repairsPrevTop','repairsNextTop','repairsPrevBottom','repairsNextBottom']){
+  assert.ok(html.includes('id="'+id+'"'),id);
+ }
+ assert.match(html,/<option value="25" selected>25 per pagina<\/option>/);
+ assert.match(html,/<option value="50">50 per pagina<\/option>/);
+ assert.match(html,/<option value="100">100 per pagina<\/option>/);
+});
+
+test('repairs query sends name, phone, limit=25 default, selectable 50/100, and pagination offset',async()=>{
+ const d=dom(),calls=[];
+ const mockHeader=(n)=>({get:k=>k.toLowerCase()==='x-total-count'?String(n):null});
+ const context={...d,document:d.document,URLSearchParams,BirdeskCore:C,BirdeskWorkspace:{openModal(){},closeModal(){},switchView(){}},BirdeskAuth:{fetch:async(url)=>{calls.push(url);return{ok:true,headers:mockHeader(120),json:async()=>[{id:'R1',number:1,year:2026,customer_id:'C1',customer_name:'Mario Rossi',mobile:'3331234567',phone:'0565111222',device_category:'Computer',model:'PC',defect:'Test',total_amount:0,advance_amount:0,state_color:'#3b82f6',state_name:'APERTA'}]};}},console:{warn(){},error(){}},alert(){},confirm:()=>true,setTimeout,clearTimeout,Option:function(t,v){return{text:t,value:v};}};
+ context.window=context;vm.createContext(context);vm.runInContext(source('app.js'),context);
+ d.node('pageSizeSelect').value='25';
+ d.node('nameFilter').value='Mario Rossi';
+ d.node('phoneFilter').value='3331234567';
+ await context.loadRepairs();
+ assert.ok(calls.at(-1).includes('name=Mario+Rossi'));
+ assert.ok(calls.at(-1).includes('phone=3331234567'));
+ assert.ok(calls.at(-1).includes('limit=25'));
+ assert.ok(calls.at(-1).includes('offset=0'));
+ context.changeRepairsPage(1);
+ await new Promise(r=>setImmediate(r));
+ assert.ok(calls.at(-1).includes('limit=25'));
+ assert.ok(calls.at(-1).includes('offset=25'));
+ d.node('pageSizeSelect').value='50';
+ await context.loadRepairs();
+ assert.ok(calls.at(-1).includes('limit=50'));
+ assert.ok(calls.at(-1).includes('offset=0'));
+ d.node('pageSizeSelect').value='100';
+ await context.loadRepairs();
+ assert.ok(calls.at(-1).includes('limit=100'));
+ assert.ok(d.node('repairsTableBody').innerHTML.includes('0565111222'));
+});
+
+test('bisped theme toggle and dual logos exist across workspace, auth and track without storage in auth.js',()=>{
+ const html=source('index.html'),trackHtml=source('track.html'),auth=source('auth.js'),theme=source('theme.js');
+ assert.ok(html.includes('/smartassist/theme.js'));
+ assert.ok(trackHtml.includes('/smartassist/theme.js'));
+ assert.ok(html.includes('data-theme-toggle'));
+ assert.ok(trackHtml.includes('data-theme-toggle'));
+ assert.ok(auth.includes('data-theme-toggle'));
+ assert.ok(auth.includes('logo-for-dark')&&auth.includes('logo-for-light'));
+ assert.match(theme,/bisped-theme/);
+ assert.doesNotMatch(auth.replace(/\/\*[\s\S]*?\*\//g,''),/localStorage|sessionStorage/);
+});
+
+test('first-run store setup creates local admin and exposes autonomous capabilities',async()=>{
+ let stage=0;
+ const env=authEnv((url,options)=>{
+  stage++;
+  if(url==='/birdesk/v1/auth/me'&&stage===1){
+   return new Response(JSON.stringify({error:'setup_required',setup_required:true,capabilities:{vps_auth_required:false,store_mode:'standalone'}}),{status:401,headers:{'Content-Type':'application/json'}});
+  }
+  if(url==='/birdesk/v1/auth/setup'){
+   const payload=JSON.parse(options.body);
+   assert.equal(payload.username,'titolare');
+   assert.equal(payload.password,'PasswordNego1!');
+   return new Response(JSON.stringify({authenticated:true,user:{id:'U1',name:'titolare',is_admin:true},csrf_token:'CSRF-SETUP',capabilities:{vps_auth_required:false,store_mode:'standalone'}}),{status:200,headers:{'Content-Type':'application/json'}});
+  }
+  return new Response('{}',{status:500});
+ });
+ await env.auth.boot();
+ assert.equal(env.auth.authenticated,false);
+ assert.equal(env.auth.capabilities.vps_auth_required,false);
+ assert.ok(env.node('authScreen').innerHTML.includes('setupForm'));
+ fill(env,{setupUser:'titolare',setupPassword:'PasswordNego1!',setupPasswordConfirm:'PasswordNego1!'});
+ await env.node('setupForm').listeners.submit(formEvent());
+ assert.equal(env.auth.authenticated,true);
+ assert.equal(env.auth.user.name,'titolare');
+});
+
+test('store archive and server options controls exist in workspace without unsafe inline code',()=>{
+ const ws=source('workspace.js');
+ assert.ok(ws.includes('/store/info'));
+ assert.ok(ws.includes('/store/export'));
+ assert.ok(ws.includes('/store/import-archive'));
+ assert.ok(ws.includes('/store/mode'));
+ assert.ok(ws.includes('/store/options'));
+ assert.doesNotMatch(ws,/\son(?:click|input|change|submit)=|eval\(|new Function/);
+});
+
+test('bilingual IT/EN toggles, i18n module, and workspace preferences behave deterministically',()=>{
+ const html=source('index.html'),trackHtml=source('track.html'),auth=source('auth.js');
+ assert.ok(html.includes('/smartassist/i18n.js'));
+ assert.ok(trackHtml.includes('/smartassist/i18n.js'));
+ assert.ok(html.includes('data-lang-toggle'));
+ assert.ok(trackHtml.includes('data-lang-toggle'));
+ assert.ok(auth.includes('data-lang-toggle'));
+ assert.ok(html.includes('id="optionsButton"'));
+ const i18n=require('../i18n.js');
+ assert.equal(i18n.normalizeLang('en-US'),'en');
+ assert.equal(i18n.normalizeLang('it-IT'),'it');
+ i18n.set('en',false);
+ assert.equal(i18n.get(),'en');
+ assert.equal(i18n.t('nav_repairs'),'Interventions');
+ assert.equal(i18n.stateName(100),'Open / Checked In');
+ i18n.set('it',false);
+ assert.equal(i18n.get(),'it');
+ assert.equal(i18n.t('nav_repairs'),'Interventi');
+ assert.equal(i18n.stateName(100),'Aperta / In Carico');
+});

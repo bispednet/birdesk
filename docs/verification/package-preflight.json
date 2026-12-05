@@ -1,0 +1,7 @@
+{
+  "required_files_present": true,
+  "workflow_and_compose_yaml": "parsed",
+  "database_allowlist": "one sanitized native SQLx schema fixture only",
+  "runtime_data_excluded": true,
+  "final_inventory": "SOURCE_MANIFEST.json generated in the ZIP and verified member by member"
+}

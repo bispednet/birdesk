@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+# Standalone multi-platform LAN server container for SmartAssist Store (zero relay/VPS coupling).
+FROM rust:1.100.1-bookworm AS build
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev make g++ && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY smartassist/core/ smartassist/core/
+COPY smartassist/store/ smartassist/store/
+COPY smartassist/workspace/ smartassist/workspace/
+COPY infra/ infra/
+RUN cargo build --release -p smartassist-store
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && \
+    rm -rf /var/lib/apt/lists/* && \
+    groupadd -g 10001 birdesk && \
+    useradd -u 10001 -g birdesk -M -s /usr/sbin/nologin birdesk && \
+    mkdir -p /data && chown birdesk:birdesk /data
+COPY --from=build /src/target/release/smartassist-store /usr/local/bin/smartassist-store
+USER 10001:10001
+WORKDIR /data
+EXPOSE 8095
+ENV BIRDESK_STORE_DATA_DIR=/data
+ENTRYPOINT ["/usr/local/bin/smartassist-store"]
+CMD ["run", "/data"]

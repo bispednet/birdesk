@@ -1,0 +1,75 @@
+BISPED - LOGHI / SPECIFICHE DI PRODUZIONE
+Versione 1.0 | 22 novembre 2026
+
+1. NATURA DEL MASTER
+Il master e una ricostruzione vettoriale del logo storico, non il recupero di un file vettoriale originale. Il file orizzontale fornito misura 450 x 98 px. Lo stesso file trovato sul sito ufficiale e identico byte per byte. Per affinare il pittogramma e stato usato anche il file pubblico del sito a 512 x 512 px. Il lettering e stato tracciato dalla sagoma raster, non riscritto con un font presunto. I dettagli inferiori al pixel e le microcurvature non sono recuperabili con certezza. La versione di questo pacchetto diventa il riferimento geometrico per le applicazioni future.
+
+Fonti:
+- Allegato utente: bisped_logo.png (450 x 98 px, RGBA).
+- https://bisped.net/media/bisped/bisped_logo.png
+- https://bisped.net/media/bisped/bisped_logo_square.png
+Acquisizione: 22 novembre 2026.
+
+2. GEOMETRIA E TRASPARENZA
+Tutti i loghi orizzontali condividono viewBox 0 0 439 97.
+Rapporto larghezza / altezza: 4,525773:1.
+Altezza del simbolo H = 97 unita; simbolo quadrato 97 x 97.
+Modulo di rispetto X = H/4 = 24,25 unita su ciascun lato; H/2 e consigliato quando c'e spazio.
+L'area di rispetto deve essere aggiunta nell'impaginato: gli asset sono ritagliati sul master e NON incorporano margini di sicurezza invisibili.
+Nel file originale orizzontale il cerchio e gli intagli sono trasparenti. Il nero che puo apparire nel visualizzatore non e un inchiostro del marchio. Tutti i master SVG e i PNG_Trasparenti mantengono queste aperture.
+Solo i file PNG_Sfondo_Bianco e gli avatar contengono un fondino bianco intenzionale. Non usarli al posto del trasparente su supporti colorati.
+
+3. VARIANTI
+- storico_colori: rosso #FE000D e lettering grigio #919191. Versione canonica, su fondo bianco/chiaro pulito.
+- funzionale_colori: stesso rosso e lettering antracite #202124. Variante funzionale per la leggibilita su chiaro.
+- colori_negativo: rosso e lettering bianco; su antracite/nero uniforme, verificando la leggibilita del simbolo.
+- nero: un solo colore nero, con intagli trasparenti. Timbri, incisione e stampa a un colore, previa prova.
+- bianco: un solo colore bianco, con intagli trasparenti. Per fondi scuri uniformi; non usare su bianco.
+- scala_grigi: simbolo #777777 e lettering #919191. Variante tonale, non equivalente al nero a un colore.
+- simbolo_rosso/nero/bianco: segno quadrato isolato per avatar e usi dove Bisped e gia identificabile.
+Nessuna variante cambia proporzioni, inclinazione o spaziatura del lettering.
+
+4. DIMENSIONI MINIME CONSIGLIATE
+Logo completo positivo: 200 px digitali / 45 mm stampa.
+Logo completo negativo: 220 px / 50 mm.
+Simbolo positivo: 48 px / 10 mm.
+Simbolo negativo: 64 px / 12 mm.
+Favicon 16/32 px: eccezione tecnica inclusa; i dettagli possono chiudersi. Non assumere questi tagli come minimo per altri supporti.
+Le soglie dipendono da processo, materiale, distanza e resa. Per ricamo, serigrafia, incisione, timbro o supporti assorbenti, fare una prova fisica e aumentare la misura se i dettagli non restano aperti. Non ispessire o ridisegnare il segno senza un nuovo master approvato.
+
+5. FORMATI E USO
+SVG: master vettoriale, solo tracciati; nessuna immagine incorporata e nessuna dipendenza da font. Preferito per web e software grafici.
+PDF_RGB: vettoriale RGB, per presentazione digitale e flussi RGB gestiti. Logo orizzontale 180 x 39,772 mm, simbolo 50 x 50 mm; ridimensionabili senza perdita.
+PDF_CMYK_Nominale: vettoriale DeviceCMYK con ricette nominali dichiarate sotto. Non e un PDF/X certificato e non incorpora un profilo di uscita. Il tipografo deve applicare il proprio flusso colore e confermare una prova sul supporto finale.
+EPS_RGB: vettoriale RGB per compatibilita legacy. Non e un file CMYK. Preferire PDF/SVG nei flussi moderni.
+PNG_Trasparenti: immagini sRGB con canale alfa, adatte a Office, firme e social. L'indicazione 300 ppi nei metadati non aggiunge dettaglio; la misura in pixel determina la risoluzione. Per stampa di qualita usare i vettoriali.
+PNG_Sfondo_Bianco: immagini opache e avatar; adatti a servizi che gestiscono male la trasparenza.
+Archivio_Fonti: soli raster di partenza, da non confondere con i master.
+Specifiche: geometria in JSON e verbale automatico dei controlli sugli asset.
+
+6. COLORI STAMPA NOMINALI
+Rosso: C0 M100 Y95 K0.
+Grigio storico: C0 M0 Y0 K43.
+Antracite funzionale: C0 M0 Y0 K87.
+Nero monocromatico: C0 M0 Y0 K100.
+Bianco: C0 M0 Y0 K0 (riserva/assenza di inchiostro su carta bianca).
+Grigio del simbolo nella sola variante scala_grigi: C0 M0 Y0 K53.
+Queste ricette non sono conversioni ICC certificate dei valori sRGB e non garantiscono corrispondenza identica su qualsiasi macchina o carta. Nessuna equivalenza Pantone e stata assegnata. Per tinte piatte richiedere una scelta su mazzetta fisica e prova colore, mantenendo il riferimento digitale separato. Su materiale non bianco il bianco richiede una riserva corretta o un inchiostro bianco dedicato: concordare le separazioni con il fornitore.
+
+7. CONSEGNA AL TIPOGRAFO
+Consegnare il PDF della variante appropriata, la misura finale e il supporto. Se il logo entra in un impaginato, abbondanza, margini, crocini e profilo riguardano quell'impaginato: non sono incorporati nel logo standalone.
+Non impostare sovrastampa sul bianco. Evitare conversioni automatiche che trasformino il nero K100 in nero di quadricromia. Il fornitore verifica dettagli minimi, trapping, riserve e TAC del lavoro completo. Le forme del logo restano vettoriali.
+
+8. CONTROLLI EFFETTUATI
+SVG: nessun elemento image/text, nessun bitmap/base64 o font esterno.
+PDF: nessun oggetto immagine raster; forme composte da tracciati. Varianti CMYK prive di operatori RGB di riempimento; mono nero solo K100.
+PNG trasparenti: canale alpha con valori 0..255; profilo sRGB incorporato.
+Il rapporto completo e in Specifiche/verifica_tecnica_loghi.json.
+
+9. USI DA EVITARE
+Non deformare, ruotare, ricomporre il lettering o sostituirlo con un font.
+Non aggiungere bordi, ombre, bagliori o gradienti.
+Non cambiare i colori con quelli dei reparti o dei partner.
+Non usare il grigio storico come colore del testo piccolo su bianco senza controllo di contrasto.
+Non applicare direttamente il logo a fotografie affollate: inserire un'area uniforme con il rispetto richiesto.
+Non reinterpretare il significato del pittogramma: questo kit ne preserva la forma, senza attribuire significati storici non documentati.

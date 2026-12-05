@@ -1,0 +1,55 @@
+/* BISPED v1.0. sRGB per schermo; i CMYK nominali sono nel JSON e nel manuale. */
+@import url("../04_Font/inter-fonts.css");
+
+:root {
+  --bisped-red-brand: #FE000D;
+  --bisped-gray-brand: #919191;
+  --bisped-ink: #202124;
+  --bisped-white: #FFFFFF;
+  --bisped-red-ui: #C9000A;
+  --bisped-gray-text: #62656A;
+  --bisped-background: #F5F5F3;
+  --bisped-black: #000000;
+
+  --bisped-color-logo-red: var(--bisped-red-brand);
+  --bisped-color-logo-wordmark: var(--bisped-gray-brand);
+  --bisped-color-text: var(--bisped-ink);
+  --bisped-color-text-secondary: var(--bisped-gray-text);
+  --bisped-color-background: var(--bisped-white);
+  --bisped-color-surface: var(--bisped-background);
+  --bisped-color-action: var(--bisped-red-ui);
+  --bisped-color-action-text: var(--bisped-white);
+  --bisped-font-family: "Inter", Arial, sans-serif;
+  --bisped-font-email: Arial, Helvetica, sans-serif;
+  --bisped-font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --bisped-font-body-min: 16px;
+  --bisped-font-body-size: 1rem;
+  --bisped-line-height-body: 1.5;
+  --bisped-weight-body: 400;
+  --bisped-weight-label: 500;
+  --bisped-weight-subheading: 600;
+  --bisped-weight-heading: 700;
+  --bisped-space-1: 4px;
+  --bisped-space-2: 8px;
+  --bisped-space-3: 12px;
+  --bisped-space-4: 16px;
+  --bisped-space-5: 24px;
+  --bisped-space-6: 32px;
+  --bisped-space-7: 48px;
+  --bisped-space-8: 64px;
+  --bisped-logo-full-min-width: 200px;
+  --bisped-logo-inverse-min-width: 220px;
+  --bisped-logo-clearspace-factor: 0.25;
+}
+
+/* Utilità opzionale. Non modifica automaticamente lo stile globale del sito. */
+.bisped-copy {
+  font-family: var(--bisped-font-family);
+  font-size: max(var(--bisped-font-body-min), var(--bisped-font-body-size));
+  line-height: var(--bisped-line-height-body);
+  color: var(--bisped-color-text);
+}
+.bisped-data { font-variant-numeric: tabular-nums; }
+/* Logo: area libera = H/4 su ogni lato, con H = altezza del logo senza margini.
+   Non applicare il rosso UI alle forme del marchio. Non alterare le proporzioni.
+   Nei layout sotto 200px usare il simbolo previsto dal manuale, non comprimere il logo. */

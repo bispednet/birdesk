@@ -1,0 +1,156 @@
+{
+  "validation_date": "2026-12-03",
+  "method": "Consistent SQLite copy; every original column, NULL, unknown column and decrypted PIN included in logical SHA-256; source opened read-only; integrity_check + foreign_key_check; no customer contents exported",
+  "inputs": [
+    {
+      "source_sha256": "4a7da711d84ff2d0b4dea13838cbeceea429fb0320cb246e70e4a8365772b1d2",
+      "tables": {
+        "customers": {
+          "rows": 21406,
+          "sha256": "669a596d04d8e383b44cf558339e661f4172ae843b766525f505148189d63e77",
+          "columns": [
+            "id",
+            "name",
+            "customer_type",
+            "mobile",
+            "phone",
+            "email",
+            "city",
+            "address",
+            "fiscal_code",
+            "vat_no",
+            "notes",
+            "merged_ids",
+            "created_at"
+          ]
+        },
+        "repairs": {
+          "rows": 5747,
+          "sha256": "3a1074b2d4c769a3294e36529e95ef49173798bf19a9467adc7c747b9ec8f03f",
+          "columns": [
+            "id",
+            "year",
+            "number",
+            "created_at",
+            "updated_at",
+            "state_id",
+            "customer_id",
+            "customer_name",
+            "customer_type",
+            "mobile",
+            "phone",
+            "email",
+            "device_category",
+            "brand",
+            "model",
+            "serial",
+            "accessories",
+            "pin",
+            "defect",
+            "backup_data",
+            "resolution",
+            "return_notes",
+            "quote_amount",
+            "advance_amount",
+            "total_amount",
+            "tracking_code"
+          ]
+        },
+        "shop_config": {
+          "rows": 1,
+          "sha256": "8c8de6e4a9736e82400d5af1a30e5285ed5fe9c6c8327f8063f9bcff91ece839",
+          "columns": [
+            "id",
+            "name",
+            "tagline",
+            "address",
+            "vat",
+            "phone",
+            "email",
+            "sms_text"
+          ]
+        }
+      },
+      "verified": true,
+      "original_unchanged": true,
+      "encrypted_pin_rows": 813,
+      "source_name": "smartassist.db",
+      "post_import_source_sha256": "4a7da711d84ff2d0b4dea13838cbeceea429fb0320cb246e70e4a8365772b1d2"
+    },
+    {
+      "source_sha256": "63cfecdc788ba0a0f1423072b72bd4b26820cf5dc8587356201afe66c5b14c21",
+      "tables": {
+        "customers": {
+          "rows": 21406,
+          "sha256": "669a596d04d8e383b44cf558339e661f4172ae843b766525f505148189d63e77",
+          "columns": [
+            "id",
+            "name",
+            "customer_type",
+            "mobile",
+            "phone",
+            "email",
+            "city",
+            "address",
+            "fiscal_code",
+            "vat_no",
+            "notes",
+            "merged_ids",
+            "created_at"
+          ]
+        },
+        "repairs": {
+          "rows": 5747,
+          "sha256": "3a1074b2d4c769a3294e36529e95ef49173798bf19a9467adc7c747b9ec8f03f",
+          "columns": [
+            "id",
+            "year",
+            "number",
+            "created_at",
+            "updated_at",
+            "state_id",
+            "customer_id",
+            "customer_name",
+            "customer_type",
+            "mobile",
+            "phone",
+            "email",
+            "device_category",
+            "brand",
+            "model",
+            "serial",
+            "accessories",
+            "pin",
+            "defect",
+            "backup_data",
+            "resolution",
+            "return_notes",
+            "quote_amount",
+            "advance_amount",
+            "total_amount",
+            "tracking_code"
+          ]
+        },
+        "shop_config": {
+          "rows": 1,
+          "sha256": "8c8de6e4a9736e82400d5af1a30e5285ed5fe9c6c8327f8063f9bcff91ece839",
+          "columns": [
+            "id",
+            "name",
+            "tagline",
+            "address",
+            "vat",
+            "phone",
+            "email",
+            "sms_text"
+          ]
+        }
+      },
+      "verified": true,
+      "original_unchanged": true,
+      "encrypted_pin_rows": 813,
+      "source_name": "smartassist_snapshot.db",
+      "post_import_source_sha256": "63cfecdc788ba0a0f1423072b72bd4b26820cf5dc8587356201afe66c5b14c21"
+    }
+  ]
+}

@@ -1,0 +1,561 @@
+//! Integration and security tests for `smartassist-store`.
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use base64::{engine::general_purpose, Engine as _};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use smartassist_store::config::{validate_bind, StoreConfig, StoreMode};
+use smartassist_store::{build_router, build_state};
+use sqlx::{sqlite::SqliteConnectOptions, sqlite::SqlitePoolOptions};
+use tempfile::tempdir;
+use tower::ServiceExt;
+
+async fn body_bytes(resp: axum::response::Response) -> Vec<u8> {
+    resp.into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes()
+        .to_vec()
+}
+
+async fn body_json(resp: axum::response::Response) -> Value {
+    let bytes = body_bytes(resp).await;
+    serde_json::from_slice(&bytes).expect("valid JSON response")
+}
+
+fn extract_cookie(resp: &axum::response::Response) -> String {
+    resp.headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(';').next())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[test]
+fn standalone_rejects_wildcard_bind_and_network_allows_lan() {
+    assert!(validate_bind("127.0.0.1:8095", StoreMode::Standalone).is_ok());
+    assert!(validate_bind("0.0.0.0:8095", StoreMode::Standalone).is_err());
+    assert!(validate_bind("192.168.1.10:8095", StoreMode::Standalone).is_err());
+    assert!(validate_bind("0.0.0.0:8095", StoreMode::Network).is_ok());
+    assert!(validate_bind("192.168.1.10:8095", StoreMode::Network).is_ok());
+}
+
+#[tokio::test]
+async fn first_run_setup_then_conflict_csrf_and_mode_switch() {
+    let dir = tempdir().unwrap();
+    let cfg = StoreConfig::for_dir(
+        dir.path().to_path_buf(),
+        StoreMode::Standalone,
+        "127.0.0.1:8095".into(),
+        "http://127.0.0.1:8095".into(),
+        [11u8; 32],
+    );
+    smartassist_store::config::write_store_env(
+        dir.path(),
+        StoreMode::Standalone,
+        "127.0.0.1:8095",
+        "http://127.0.0.1:8095",
+        &hex::encode([11u8; 32]),
+        false,
+        true,
+    )
+    .unwrap();
+    let state = build_state(cfg).await.unwrap();
+    let app = build_router(state);
+
+    // 1. Uninitialized store prompts setup_required.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/birdesk/v1/auth/me")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    let me = body_json(resp).await;
+    assert_eq!(me["setup_required"], true);
+    assert_eq!(me["capabilities"]["vps_auth_required"], false);
+    assert_eq!(me["capabilities"]["store_mode"], "standalone");
+
+    // 2. Weak setup password rejected.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/setup")
+                .header("content-type", "application/json")
+                .header("origin", "http://127.0.0.1:8095")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"username":"admin","password":"123"})).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // 3. Initial setup succeeds cleanly and sets cookie + CSRF.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/setup")
+                .header("content-type", "application/json")
+                .header("origin", "http://127.0.0.1:8095")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"username":"titolare","password":"PasswordSicura2026"})).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let cookie = extract_cookie(&resp);
+    let setup_body = body_json(resp).await;
+    let csrf = setup_body["csrf_token"].as_str().unwrap().to_owned();
+    assert_eq!(setup_body["user"]["name"], "titolare");
+    assert_eq!(setup_body["user"]["is_admin"], true);
+
+    // 4. Repeat setup blocked permanently.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/setup")
+                .header("content-type", "application/json")
+                .header("origin", "http://127.0.0.1:8095")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"username":"altro","password":"PasswordSicura2026"})).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+
+    // 5. Mutation without CSRF rejected; foreign origin rejected; valid CSRF mode switch succeeds.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/store/mode")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie)
+                .body(Body::from(serde_json::to_vec(&json!({"mode":"network"})).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/store/mode")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie)
+                .header("x-csrf-token", &csrf)
+                .header("origin", "https://evil.example")
+                .header("host", "192.168.1.50:8095")
+                .body(Body::from(serde_json::to_vec(&json!({"mode":"network"})).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/store/mode")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie)
+                .header("x-csrf-token", &csrf)
+                .header("origin", "http://192.168.1.50:8095")
+                .header("host", "192.168.1.50:8095")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "mode": "network",
+                        "public_url": "http://192.168.1.50:8095"
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let mode_body = body_json(resp).await;
+    assert_eq!(mode_body["mode"], "network");
+    assert_eq!(mode_body["http_bind"], "0.0.0.0:8095");
+    assert_eq!(mode_body["public_url"], "http://192.168.1.50:8095");
+
+    let persisted = StoreConfig::load(dir.path()).unwrap();
+    assert_eq!(persisted.mode, StoreMode::Network);
+    assert_eq!(persisted.http_bind, "0.0.0.0:8095");
+
+    // Admin updates runtime store options (require_mfa + VPS relay endpoint)
+    let opt_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/store/options")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie)
+                .header("x-csrf-token", &csrf)
+                .header("origin", "http://192.168.1.50:8095")
+                .header("host", "192.168.1.50:8095")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "require_mfa": true,
+                        "vps_relay_server": "relay.bisped.example:21116",
+                        "vps_public_key": "Base64KeyExample=="
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(opt_resp.status(), StatusCode::OK);
+    let opt_body = body_json(opt_resp).await;
+    assert_eq!(opt_body["ok"], true);
+    assert_eq!(opt_body["require_mfa"], true);
+    assert_eq!(opt_body["vps_relay_server"], "relay.bisped.example:21116");
+    assert_eq!(opt_body["vps_public_key"], "Base64KeyExample==");
+
+    // Verify /birdesk/v1/store/info reflects updated options
+    let info_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/birdesk/v1/store/info")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(info_resp.status(), StatusCode::OK);
+    let info_body = body_json(info_resp).await;
+    assert_eq!(info_body["require_mfa"], true);
+    assert_eq!(info_body["vps_relay_server"], "relay.bisped.example:21116");
+    assert_eq!(info_body["vps_public_key"], "Base64KeyExample==");
+
+    // Verify options persist in store.env
+    let reloaded = StoreConfig::load(dir.path()).unwrap();
+    assert!(reloaded.require_mfa);
+    assert_eq!(reloaded.vps_relay_server, "relay.bisped.example:21116");
+    assert_eq!(reloaded.vps_public_key, "Base64KeyExample==");
+}
+
+#[tokio::test]
+async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
+    // Source Store (Standalone, key [21; 32])
+    let dir_src = tempdir().unwrap();
+    let cfg_src = StoreConfig::for_dir(
+        dir_src.path().to_path_buf(),
+        StoreMode::Standalone,
+        "127.0.0.1:8095".into(),
+        "http://127.0.0.1:8095".into(),
+        [21u8; 32],
+    );
+    let state_src = build_state(cfg_src).await.unwrap();
+    let app_src = build_router(state_src);
+
+    // Setup admin in Source
+    let resp = app_src
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/setup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"username":"admin_src","password":"PasswordSrc1"})).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let cookie_src = extract_cookie(&resp);
+    let csrf_src = body_json(resp).await["csrf_token"].as_str().unwrap().to_owned();
+
+    // Create a second technician user in Source
+    let resp = app_src
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/users")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_src)
+                .header("x-csrf-token", &csrf_src)
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "name": "tecnico_banco",
+                        "password": "TecnicoPassword1",
+                        "is_admin": false
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Create a repair with a secret PIN via /smartassist/api/repairs
+    let resp = app_src
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/smartassist/api/repairs")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_src)
+                .header("x-csrf-token", &csrf_src)
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "customer_name": "Mario Rossi Test",
+                        "mobile": "3330001122",
+                        "customer_type": "Privato",
+                        "model": "ThinkPad X1",
+                        "defect": "Sostituzione SSD",
+                        "pin": "PIN-9988-SEG"
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // Export encrypted .bsa bundle
+    let resp = app_src
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/store/export")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_src)
+                .header("x-csrf-token", &csrf_src)
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"passphrase":"ArchivioNegozio2026!"})).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bsa_bytes = body_bytes(resp).await;
+    assert!(bsa_bytes.starts_with(b"BIRDESK_BSA_V1\0\0"));
+
+    // Destination Store (Network LAN, completely DIFFERENT secret key [88; 32])
+    let dir_dst = tempdir().unwrap();
+    let cfg_dst = StoreConfig::for_dir(
+        dir_dst.path().to_path_buf(),
+        StoreMode::Network,
+        "0.0.0.0:8095".into(),
+        "http://192.168.1.99:8095".into(),
+        [88u8; 32],
+    );
+    let state_dst = build_state(cfg_dst).await.unwrap();
+    let app_dst = build_router(state_dst);
+
+    let resp = app_dst
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/setup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"username":"admin_dst","password":"PasswordDst1"})).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let cookie_dst = extract_cookie(&resp);
+    let csrf_dst = body_json(resp).await["csrf_token"].as_str().unwrap().to_owned();
+
+    // Wrong passphrase must reject cleanly
+    let bad_resp = app_dst
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/store/import-archive")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_dst)
+                .header("x-csrf-token", &csrf_dst)
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "passphrase": "passphrase-sbagliata",
+                        "archive_base64": general_purpose::STANDARD.encode(&bsa_bytes),
+                        "replace_users": true
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
+
+    // Tampered archive byte must reject cleanly
+    let mut tampered = bsa_bytes.clone();
+    let last_idx = tampered.len() - 1;
+    tampered[last_idx] ^= 0x5A;
+    let tamper_resp = app_dst
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/store/import-archive")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_dst)
+                .header("x-csrf-token", &csrf_dst)
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "passphrase": "ArchivioNegozio2026!",
+                        "archive_base64": general_purpose::STANDARD.encode(&tampered),
+                        "replace_users": true
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(tamper_resp.status(), StatusCode::BAD_REQUEST);
+
+    // Valid import succeeds, re-keys PIN cleanly, and imports operators
+    let import_resp = app_dst
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/store/import-archive")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_dst)
+                .header("x-csrf-token", &csrf_dst)
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "passphrase": "ArchivioNegozio2026!",
+                        "archive_base64": general_purpose::STANDARD.encode(&bsa_bytes),
+                        "replace_users": true
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(import_resp.status(), StatusCode::OK);
+    let report = body_json(import_resp).await;
+    assert_eq!(report["ok"], true);
+    assert_eq!(report["rekeyed_pins"], 1);
+    assert_eq!(report["customers_count"], 1);
+    assert_eq!(report["repairs_count"], 1);
+    assert_eq!(report["users_replaced"], true);
+
+    // Login on Destination using the migrated non-admin technician from Source!
+    let login_resp = app_dst
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/login")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "username": "tecnico_banco",
+                        "password": "TecnicoPassword1"
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(login_resp.status(), StatusCode::OK);
+    let tech_cookie = extract_cookie(&login_resp);
+
+    // Fetch repairs list on Destination via /smartassist/api/repairs
+    let repairs_resp = app_dst
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/smartassist/api/repairs")
+                .header("cookie", &tech_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(repairs_resp.status(), StatusCode::OK);
+    let repairs = body_json(repairs_resp).await;
+    let items = repairs.as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["customer_name"], "Mario Rossi Test");
+    assert_eq!(items[0]["pin_present"], true);
+    assert!(items[0]["pin"].as_str().unwrap_or_default().is_empty());
+
+    // Fetch single repair detail and verify PIN decrypted cleanly under Store Destination key [88; 32]
+    let repair_id = items[0]["id"].as_str().unwrap();
+    let detail_resp = app_dst
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/smartassist/api/repairs/{repair_id}"))
+                .header("cookie", &tech_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = detail_resp.status();
+    let headers = detail_resp.headers().clone();
+    let raw_bytes = body_bytes(detail_resp).await;
+    let body_text = String::from_utf8_lossy(&raw_bytes);
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "detail error status={status} headers={headers:?} body={body_text}"
+    );
+    let detail: Value = serde_json::from_slice(&raw_bytes).unwrap();
+    assert_eq!(detail["pin"], "PIN-9988-SEG");
+
+    // Verify raw SQLite storage on Destination does NOT store plaintext PIN
+    let raw_opts = SqliteConnectOptions::new()
+        .filename(dir_dst.path().join("smartassist.sqlite3"))
+        .read_only(true);
+    let raw_pool = SqlitePoolOptions::new().connect_with(raw_opts).await.unwrap();
+    let raw_pin: String = sqlx::query_scalar("SELECT pin FROM repairs LIMIT 1")
+        .fetch_one(&raw_pool)
+        .await
+        .unwrap();
+    assert_ne!(raw_pin, "PIN-9988-SEG");
+    assert!(!raw_pin.contains("9988"));
+}

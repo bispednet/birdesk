@@ -1,0 +1,256 @@
+{
+  "name": "BISPED - Palette e token v1.0",
+  "date": "2026-11-22",
+  "rgb_color_space": "sRGB IEC 61966-2-1",
+  "status": "Specifiche operative del kit; CMYK nominali da provare sul supporto finale.",
+  "colors": {
+    "red_brand": {
+      "id": "red_brand",
+      "name": "Rosso storico",
+      "hex": "#FE000D",
+      "role": "Logo e accenti di identità",
+      "scope": "logo",
+      "rgb": [
+        254,
+        0,
+        13
+      ],
+      "cmyk_nominal": [
+        0,
+        100,
+        95,
+        0
+      ],
+      "cmyk_note": "Ricetta nominale; non conversione ICC né equivalenza garantita."
+    },
+    "gray_brand": {
+      "id": "gray_brand",
+      "name": "Grigio storico",
+      "hex": "#919191",
+      "role": "Lettering del logo",
+      "scope": "logo",
+      "rgb": [
+        145,
+        145,
+        145
+      ],
+      "cmyk_nominal": [
+        0,
+        0,
+        0,
+        43
+      ],
+      "cmyk_note": "Ricetta nominale; non conversione ICC né equivalenza garantita. Approssimazione neutra solo K, senza promessa della dominante RGB."
+    },
+    "ink": {
+      "id": "ink",
+      "name": "Ink",
+      "hex": "#202124",
+      "role": "Titoli, testi e fondi scuri",
+      "scope": "communication",
+      "rgb": [
+        32,
+        33,
+        36
+      ],
+      "cmyk_nominal": [
+        0,
+        0,
+        0,
+        87
+      ],
+      "cmyk_note": "Ricetta nominale; non conversione ICC né equivalenza garantita. Approssimazione neutra solo K, senza promessa della dominante RGB."
+    },
+    "white": {
+      "id": "white",
+      "name": "Bianco",
+      "hex": "#FFFFFF",
+      "role": "Spazio, fondi e versione negativa",
+      "scope": "shared",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "cmyk_nominal": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "cmyk_note": "Ricetta nominale; non conversione ICC né equivalenza garantita."
+    },
+    "red_ui": {
+      "id": "red_ui",
+      "name": "Rosso UI",
+      "hex": "#C9000A",
+      "role": "Pulsanti e link; non il logo",
+      "scope": "ui",
+      "rgb": [
+        201,
+        0,
+        10
+      ],
+      "cmyk_nominal": [
+        0,
+        100,
+        95,
+        21
+      ],
+      "cmyk_note": "Ricetta nominale; non conversione ICC né equivalenza garantita."
+    },
+    "gray_text": {
+      "id": "gray_text",
+      "name": "Grigio testo",
+      "hex": "#62656A",
+      "role": "Testi secondari leggibili",
+      "scope": "ui",
+      "rgb": [
+        98,
+        101,
+        106
+      ],
+      "cmyk_nominal": [
+        0,
+        0,
+        0,
+        60
+      ],
+      "cmyk_note": "Ricetta nominale; non conversione ICC né equivalenza garantita. Approssimazione neutra solo K, senza promessa della dominante RGB."
+    },
+    "background": {
+      "id": "background",
+      "name": "Fondo chiaro",
+      "hex": "#F5F5F3",
+      "role": "Superfici di supporto",
+      "scope": "communication",
+      "rgb": [
+        245,
+        245,
+        243
+      ],
+      "cmyk_nominal": [
+        0,
+        0,
+        0,
+        4
+      ],
+      "cmyk_note": "Ricetta nominale; non conversione ICC né equivalenza garantita. Approssimazione neutra solo K, senza promessa della dominante RGB."
+    },
+    "black": {
+      "id": "black",
+      "name": "Nero puro",
+      "hex": "#000000",
+      "role": "Monocromia e testi solo K",
+      "scope": "production",
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "cmyk_nominal": [
+        0,
+        0,
+        0,
+        100
+      ],
+      "cmyk_note": "Ricetta nominale; non conversione ICC né equivalenza garantita."
+    }
+  },
+  "technical_grayscale": {
+    "id": "symbol_grayscale",
+    "name": "Simbolo scala di grigi",
+    "cmyk_nominal": [
+      0,
+      0,
+      0,
+      53
+    ],
+    "screen_preview_hex": "#787878",
+    "scope": "technical_only",
+    "note": "Tono tecnico della variante in scala di grigi; non è un nuovo colore identitario."
+  },
+  "roles": {
+    "logo_red": "red_brand",
+    "logo_wordmark": "gray_brand",
+    "body_text": "ink",
+    "secondary_text": "gray_text",
+    "page_background": "white",
+    "surface_background": "background",
+    "primary_button_background": "red_ui",
+    "primary_button_text": "white",
+    "monochrome_ink": "black"
+  },
+  "rules": [
+    "Non sostituire il rosso storico del logo con il rosso UI.",
+    "Non usare il grigio storico per corpo testo su bianco.",
+    "Testo bianco normale su rosso UI, non su rosso storico.",
+    "Non derivare equivalenze Pantone dai valori HEX o CMYK.",
+    "Le approssimazioni solo K non garantiscono le dominanti dei neutri RGB."
+  ],
+  "typography": {
+    "family": "Inter",
+    "fallback": [
+      "Arial",
+      "sans-serif"
+    ],
+    "font_css": "../04_Font/inter-fonts.css",
+    "weights": {
+      "body": 400,
+      "label": 500,
+      "subheading": 600,
+      "heading": 700
+    },
+    "body": {
+      "minimum_css_px": 16,
+      "line_height": 1.5
+    },
+    "email_fallback": [
+      "Arial",
+      "Helvetica",
+      "sans-serif"
+    ],
+    "technical_monospace": [
+      "ui-monospace",
+      "SFMono-Regular",
+      "Consolas",
+      "monospace"
+    ]
+  },
+  "spacing_px": {
+    "1": 4,
+    "2": 8,
+    "3": 12,
+    "4": 16,
+    "5": 24,
+    "6": 32,
+    "7": 48,
+    "8": 64
+  },
+  "logo": {
+    "full_mark_minimum_width_css_px": 200,
+    "clearspace": {
+      "formula": "H / 4",
+      "H_definition": "altezza totale del logo completo, esclusa l’area di rispetto",
+      "sides": "tutti e quattro",
+      "minimum_at_200px": "calcolare dalla geometria del master; non includere il margine nel valore H"
+    },
+    "full_mark_minimum_width_print_mm": 45,
+    "full_mark_inverse_minimum_width_css_px": 220,
+    "full_mark_inverse_minimum_width_print_mm": 50,
+    "master_viewbox": [
+      0,
+      0,
+      439,
+      97
+    ],
+    "master_width_height_ratio": 4.525773195876289
+  },
+  "print": {
+    "color_mode": "CMYK nominale; campioni a schermo RGB",
+    "icc_profile": "non definito: concordare con la tipografia",
+    "pantone": "non assegnato",
+    "nominal_only": true,
+    "proof_required_for_color_matching": true
+  }
+}
