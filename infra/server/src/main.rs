@@ -13,9 +13,33 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use birdesk_control::{Config, Control};
 use include_dir::{include_dir, Dir};
 use smartassist_core::SmartAssist;
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 static WEB: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../smartassist/portal/dist");
-static SMART: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../smartassist/workspace");
+static SMART: Dir<'_> = include_dir!("$OUT_DIR/smartassist-assets");
+static NATIVE_STOPPING: AtomicBool = AtomicBool::new(false);
+
+fn instance_lock(directory: &std::path::Path) -> Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let lock = options.open(directory.join("birdesk.instance.lock"))?;
+    lock.try_lock().map_err(|_| {
+        anyhow::anyhow!(
+        "Another birdesk process uses this data directory; stop it before offline administration")
+    })?;
+    Ok(lock)
+}
 
 fn load_env() -> Result<()> {
     if let Ok(path) = std::env::var("BIRDESK_ENV_FILE") {
@@ -27,8 +51,10 @@ fn load_env() -> Result<()> {
         {
             let (key, value) = line.split_once('=').context("invalid env line")?;
             anyhow::ensure!(
-                key.bytes()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_'),
+                !key.is_empty()
+                    && key
+                        .bytes()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_'),
                 "invalid env name"
             );
             if std::env::var_os(key).is_none() {
@@ -124,7 +150,7 @@ fn relay_init(args: &[String]) -> Result<()> {
     options.create_new(true).write(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
     let mut file = options.open(&envfile)?;
@@ -139,11 +165,11 @@ fn relay_init(args: &[String]) -> Result<()> {
     Ok(())
 }
 fn run_relay_only() -> Result<()> {
-    let data_dir = PathBuf::from(
-        std::env::var("BIRDESK_DATA_DIR").unwrap_or_else(|_| "./vps-data".into()),
-    );
+    let data_dir =
+        PathBuf::from(std::env::var("BIRDESK_DATA_DIR").unwrap_or_else(|_| "./vps-data".into()));
     std::fs::create_dir_all(&data_dir)?;
     let data_dir = data_dir.canonicalize()?;
+    let _instance_lock = instance_lock(&data_dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -173,7 +199,10 @@ fn run_relay_only() -> Result<()> {
             .as_ref(),
     );
     if !relay_host.trim().is_empty() && relay_host.trim() != "YOUR_VPS_HOST_OR_IP" {
-        std::env::set_var("RELAY-SERVERS", format!("{}:{relay_port}", relay_host.trim()));
+        std::env::set_var(
+            "RELAY-SERVERS",
+            format!("{}:{relay_port}", relay_host.trim()),
+        );
     }
     let (pk, sk) = birdesk_relay_engine::common::gen_sk(0);
     anyhow::ensure!(!pk.is_empty() && sk.is_some(), "native key unavailable");
@@ -183,11 +212,11 @@ fn run_relay_only() -> Result<()> {
         std::fs::set_permissions("id_ed25519", std::fs::Permissions::from_mode(0o600))?;
     }
     let pub_b64 = pk;
-    spawn_native("rendezvous", move || {
+    let rendezvous = spawn_native("rendezvous", move || {
         birdesk_relay_engine::RendezvousServer::start(port as i32, 0, "_", 0)?;
         Ok(())
     });
-    spawn_native("relay", move || {
+    let relay = spawn_native("relay", move || {
         birdesk_relay_engine::relay_server::start(&relay_port.to_string(), "_")?;
         Ok(())
     });
@@ -202,6 +231,7 @@ fn run_relay_only() -> Result<()> {
         .enable_all()
         .build()?;
     rt.block_on(shutdown_signal());
+    stop_native([rendezvous, relay]);
     Ok(())
 }
 fn main() -> Result<()> {
@@ -225,6 +255,7 @@ fn main() -> Result<()> {
     let mut config = Config::from_env()?;
     std::fs::create_dir_all(&config.data_dir)?;
     config.data_dir = config.data_dir.canonicalize()?;
+    let _instance_lock = instance_lock(&config.data_dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -281,12 +312,9 @@ fn main() -> Result<()> {
         .parse()?;
     anyhow::ensure!((1026..=65530).contains(&port), "invalid port");
     let relay_port = port + 1;
-    let native_port: u16 = config
-        .native_url
-        .rsplit(':')
-        .next()
-        .context("native port")?
-        .parse()?;
+    let native_port = url::Url::parse(&config.native_url)?
+        .port_or_known_default()
+        .context("native port")?;
     let bind = std::env::var("BIRDESK_HTTP_BIND").unwrap_or_else(|_| "127.0.0.1:8090".into());
     let http_port: u16 = bind.rsplit(':').next().context("HTTP bind port")?.parse()?;
     anyhow::ensure!(
@@ -352,49 +380,86 @@ fn main() -> Result<()> {
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .layer(middleware::from_fn(birdesk_control::security_headers));
     let secret = STANDARD.encode(sodiumoxide::randombytes::randombytes(64));
-    spawn_native("identity", move || {
+    let identity = spawn_native("identity", move || {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()?;
         rt.block_on(async {
+            let shutdown = rocket::config::Shutdown {
+                ctrlc: false,
+                #[cfg(unix)]
+                signals: Default::default(),
+                ..Default::default()
+            };
             let figment = rocket::Config::figment()
                 .merge(("address", "127.0.0.1"))
                 .merge(("port", native_port))
                 .merge(("log_level", rocket::config::LogLevel::Critical))
                 .merge(("secret_key", secret))
+                .merge(("shutdown", shutdown))
                 .merge((
                     "limits",
                     rocket::data::Limits::new()
                         .limit("json", rocket::data::ToByteUnit::mebibytes(2u64)),
                 ));
-            birdesk_identity_api::build_rocket(figment)
+            let rocket = birdesk_identity_api::build_rocket(figment)
                 .await
                 .ignite()
-                .await?
-                .launch()
                 .await?;
+            let shutdown = rocket.shutdown();
+            tokio::spawn(async move {
+                let _ = birdesk_relay_engine::common::listen_signal().await;
+                shutdown.notify();
+            });
+            rocket.launch().await?;
             Ok(())
         })
     });
-    spawn_native("rendezvous", move || {
+    let rendezvous = spawn_native("rendezvous", move || {
         birdesk_relay_engine::RendezvousServer::start(port as i32, 0, "_", 0)?;
         Ok(())
     });
-    spawn_native("relay", move || {
+    let relay = spawn_native("relay", move || {
         birdesk_relay_engine::relay_server::start(&relay_port.to_string(), "_")?;
         Ok(())
     });
-    rt.block_on(async move {
+    let result = rt.block_on(async move {
   let c=control.clone();let a=smart.clone();tokio::spawn(async move{let mut ticker=tokio::time::interval(Duration::from_secs(15));loop{ticker.tick().await;let _=birdesk_control::events::sync_devices(c.clone()).await;let _=a.expire_stale_sessions().await;}});
+  let c=control.clone();tokio::spawn(async move{let mut ticker=tokio::time::interval(Duration::from_secs(60));loop{ticker.tick().await;if c.maintenance().await.is_err(){eprintln!("birdesk expired-state maintenance failed");}}});
   println!("birdesk {} started: one process, HTTP {}, rendezvous {}, relay {}. Native identity API is loopback-only.",env!("CARGO_PKG_VERSION"),bind,port,relay_port);
   axum::serve(listener,app.into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(shutdown_signal()).await?;
   smart.close().await;Ok(())
- })
+ });
+    stop_native([identity, rendezvous, relay]);
+    result
 }
-fn spawn_native(name: &str, run: impl FnOnce() -> Result<()> + Send + 'static) {
+fn spawn_native(
+    name: &str,
+    run: impl FnOnce() -> Result<()> + Send + 'static,
+) -> std::thread::JoinHandle<()> {
+    birdesk_relay_engine::common::use_managed_shutdown();
     let name = name.to_owned();
-    std::thread::Builder::new().name(format!("birdesk-{name}")).spawn(move||{let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));match result{Ok(Ok(()))=>{},_=>{eprintln!("birdesk native component {name} stopped unexpectedly; terminating complete monolith");std::process::exit(1);}}}).expect("native thread");
+    std::thread::Builder::new()
+        .name(format!("birdesk-{name}"))
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+            if !NATIVE_STOPPING.load(Ordering::Acquire) {
+                eprintln!("birdesk native component {name} stopped unexpectedly; terminating complete monolith");
+                std::process::exit(1);
+            }
+            if !matches!(result, Ok(Ok(()))) {
+                eprintln!("birdesk native component {name} reported an error during shutdown");
+            }
+        })
+        .expect("native thread")
+}
+fn stop_native<const N: usize>(threads: [std::thread::JoinHandle<()>; N]) {
+    NATIVE_STOPPING.store(true, Ordering::Release);
+    birdesk_relay_engine::common::request_managed_shutdown();
+    for thread in threads {
+        let _ = thread.join();
+    }
 }
 async fn tracking_limit(State(c): State<Arc<Control>>, r: Request, next: Next) -> Response {
     let ip = r
@@ -439,7 +504,12 @@ async fn assets(r: Request) -> Response {
     } else {
         (&WEB, path.trim_start_matches('/'))
     };
-    if relative.contains("..") || relative.contains('\\') || relative.starts_with("tests/") {
+    if relative.contains("..")
+        || relative.contains('\\')
+        || relative
+            .split('/')
+            .any(|part| part.starts_with('.') || ["tests", "node_modules"].contains(&part))
+    {
         return StatusCode::NOT_FOUND.into_response();
     }
     let file = dir.get_file(relative).or_else(|| {
@@ -474,8 +544,35 @@ async fn assets(r: Request) -> Response {
     } else if name.ends_with(".ico") {
         "image/x-icon"
     } else {
-        "application/octet-stream"
+        // The workspace is embedded from a source directory. Never publish its
+        // package metadata, test fixtures or any accidentally included data file.
+        return StatusCode::NOT_FOUND.into_response();
     };
+    let tag = format!(
+        "\"{}\"",
+        STANDARD.encode(sodiumoxide::crypto::hash::sha256::hash(file.contents()).as_ref())
+    );
+    let cache = if name.starts_with("assets/") && (name.ends_with(".js") || name.ends_with(".css"))
+    {
+        "public, max-age=31536000, immutable"
+    } else {
+        "public, no-cache"
+    };
+    if r.headers()
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .map(str::trim)
+                .any(|candidate| candidate == tag || candidate == "*")
+        })
+    {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [(header::ETAG, tag.as_str()), (header::CACHE_CONTROL, cache)],
+        )
+            .into_response();
+    }
     let bytes = if r.method() == "HEAD" {
         Vec::new()
     } else {
@@ -483,7 +580,15 @@ async fn assets(r: Request) -> Response {
     };
     (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, mime)],
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, cache),
+            (header::ETAG, tag.as_str()),
+            (
+                header::CONTENT_LENGTH,
+                file.contents().len().to_string().as_str(),
+            ),
+        ],
         Body::from(bytes),
     )
         .into_response()
@@ -500,4 +605,80 @@ async fn shutdown_signal() {
         }
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn assets_have_validators_and_do_not_serve_project_metadata() {
+        let response = assets(
+            Request::builder()
+                .uri("/smartassist/core.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "public, no-cache"
+        );
+        let etag = response.headers()[header::ETAG].clone();
+        let length = response.headers()[header::CONTENT_LENGTH].clone();
+        let response = assets(
+            Request::builder()
+                .uri("/smartassist/core.js")
+                .header(header::IF_NONE_MATCH, etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+        let response = assets(
+            Request::builder()
+                .method("HEAD")
+                .uri("/smartassist/core.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(response.headers()[header::CONTENT_LENGTH], length);
+        assert!(axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap()
+            .is_empty());
+        for path in [
+            "/smartassist/package.json",
+            "/smartassist/README.md",
+            "/smartassist/tests/workspace.test.cjs",
+            "/smartassist/.env",
+        ] {
+            assert_eq!(
+                assets(Request::builder().uri(path).body(Body::empty()).unwrap())
+                    .await
+                    .status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn offline_administration_cannot_share_a_live_data_directory() {
+        sodiumoxide::init().unwrap();
+        let directory = std::env::temp_dir().join(format!(
+            "birdesk-lock-{}",
+            STANDARD
+                .encode(sodiumoxide::randombytes::randombytes(12))
+                .replace('/', "_")
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let lock = instance_lock(&directory).unwrap();
+        assert!(instance_lock(&directory).is_err());
+        drop(lock);
+        drop(instance_lock(&directory).unwrap());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }

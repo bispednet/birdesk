@@ -187,8 +187,13 @@ pub fn is_ipv4(target: &TargetAddr<'_>) -> bool {
 
 #[inline]
 pub async fn query_nip_io(addr: &SocketAddr) -> ResultType<SocketAddr> {
-    tokio::net::lookup_host(format!("{}.nip.io:{}", addr.ip(), addr.port()))
-        .await?
+    select_nat64_addr(
+        tokio::net::lookup_host(format!("{}.nip.io:{}", addr.ip(), addr.port())).await?,
+    )
+}
+
+fn select_nat64_addr(mut resolved: impl Iterator<Item = SocketAddr>) -> ResultType<SocketAddr> {
+    resolved
         .find(|x| x.is_ipv6())
         .context("Failed to get ipv6 from nip.io")
 }
@@ -301,12 +306,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_nat64() {
-        test_nat64_async();
-    }
-
-    #[tokio::main(flavor = "current_thread")]
-    async fn test_nat64_async() {
+    fn test_nat64_address_conversion() {
         assert_eq!(ipv4_to_ipv6("1.1.1.1".to_owned(), true), "1.1.1.1");
         assert_eq!(ipv4_to_ipv6("1.1.1.1".to_owned(), false), "1.1.1.1.nip.io");
         assert_eq!(
@@ -317,6 +317,20 @@ mod tests {
             ipv4_to_ipv6("rustdesk.com".to_owned(), false),
             "rustdesk.com"
         );
+    }
+
+    #[test]
+    fn test_nat64_requires_an_ipv6_resolver_result() {
+        let ipv4: SocketAddr = "1.1.1.1:80".parse().unwrap();
+        let ipv6: SocketAddr = "[64:ff9b::101:101]:80".parse().unwrap();
+        assert!(select_nat64_addr(std::iter::empty()).is_err());
+        assert!(select_nat64_addr([ipv4].iter().copied()).is_err());
+        assert_eq!(select_nat64_addr([ipv4, ipv6].iter().copied()).unwrap(), ipv6);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires public DNS and network-specific NAT64 configuration; run explicitly on the target network"]
+    async fn test_nat64_external_dns() {
         if ("rustdesk.com:80")
             .to_socket_addrs()
             .unwrap()
@@ -335,12 +349,12 @@ mod tests {
 
     #[test]
     fn test_test_if_valid_server() {
-        assert!(!test_if_valid_server("a", false).is_empty());
+        assert!(!test_if_valid_server("127.0.0.1:invalid", false).is_empty());
         // on Linux, "1" is resolved to "0.0.0.1"
         assert!(test_if_valid_server("1.1.1.1", false).is_empty());
         assert!(test_if_valid_server("1.1.1.1:1", false).is_empty());
-        assert!(test_if_valid_server("microsoft.com", false).is_empty());
-        assert!(test_if_valid_server("microsoft.com:1", false).is_empty());
+        assert!(test_if_valid_server("localhost", false).is_empty());
+        assert!(test_if_valid_server("localhost:1", false).is_empty());
 
         // with proxy
         // `:0` indicates `let host = check_port(host, 0);` is called.

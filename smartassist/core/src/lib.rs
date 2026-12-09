@@ -118,7 +118,7 @@ pub(crate) fn now() -> String {
 pub(crate) fn local_now() -> String {
     chrono::Utc::now()
         .with_timezone(&chrono_tz::Europe::Rome)
-        .format("%Y-%m-%d %H:%M:%S")
+        .format("%Y-%m-%d %H:%M:%S%.9f")
         .to_string()
 }
 pub(crate) fn clean_optional(v: Option<String>) -> Option<String> {

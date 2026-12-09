@@ -21,3 +21,24 @@ Static, security-hardened management UI embedded directly into both `smartassist
 npm --prefix smartassist/workspace run check
 npm --prefix smartassist/workspace test
 ```
+
+## Audit hardening (December 2026)
+
+- Session validation includes response-body completion; logout immediately clears private views and shows an explicit retry if server revocation cannot be confirmed.
+- One in-flight submission per form prevents duplicate intake tickets and simultaneous mutations.
+- Inbox uses server pagination/search; Account supports password changes and recovery-code regeneration.
+- Mandatory-MFA sessions remain on enrollment until the server permits access to shop records.
+- Public repair tracking uses a JSON POST; receipt codes and phone numbers are not sent in request URLs.
+- Repair edits carry the server's `updated_at` revision and preserve the draft on a conflict.
+
+Verification scope and platform limits are described in [COLLAUDO.md](../../docs/COLLAUDO.md).
+
+### Browser regression checks
+
+```sh
+npm ci --ignore-scripts
+node node_modules/playwright/cli.js install chromium
+npm run test:browser
+```
+
+These checks use synthetic local HTTP fixtures. Build the portal first (`npm --prefix ../portal run build`). For a preinstalled Chromium set `BIRDESK_CHROMIUM_EXECUTABLE`; optional `BIRDESK_CHROMIUM_ARGS` is a JSON array, and `BIRDESK_BROWSER_REPORT` saves the resulting JSON report. Native remote-session and backend integration checks are separate gates.

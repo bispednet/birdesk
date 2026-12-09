@@ -30,7 +30,8 @@ pub const LANGUAGES: [&str; 6] = ["en-US", "fr-FR", "de-DE", "es-ES", "pt-PT", "
 /// The biggest avatar kept, once decoded. The console shrinks pictures before sending them.
 pub const MAX_AVATAR_BYTES: usize = 256 * 1024;
 /// The shortest password accepted when a user changes it.
-pub const MIN_PASSWORD_LEN: usize = 8;
+pub const MIN_PASSWORD_LEN: usize = 14;
+pub const MAX_PASSWORD_BYTES: usize = 72;
 
 /// Why a profile or password change was refused.
 #[derive(Debug, PartialEq, Eq)]
@@ -203,34 +204,60 @@ impl ApiState {
                 "The password must have at least {MIN_PASSWORD_LEN} characters."
             )));
         }
-        let mut conn = self
-            .db
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| ProfileError::Internal)?;
+        if new.len() > MAX_PASSWORD_BYTES {
+            return Err(ProfileError::Invalid(format!(
+                "The password must not exceed {MAX_PASSWORD_BYTES} UTF-8 bytes."
+            )));
+        }
         let stored: Option<String> =
             sqlx::query_scalar(r#"SELECT password FROM "user" WHERE guid = ?"#)
                 .bind(user_id)
-                .fetch_optional(&mut *conn)
+                .fetch_optional(&self.db.pool)
                 .await
                 .map_err(|_| ProfileError::Internal)?;
         let stored = stored.ok_or(ProfileError::Internal)?;
-        if !stored.is_empty() {
-            // `verify` errors on a malformed hash: treat it as a mismatch, never as a success
-            let ok = current
-                .map(|c| bcrypt::verify(c, &stored).unwrap_or(false))
-                .unwrap_or(false);
-            if !ok {
+        let old_hash = stored.clone();
+        let current = current.map(str::to_owned);
+        let new = new.to_owned();
+        // Password hashing is intentionally expensive; keep it off async I/O workers.
+        let new_hash = tokio::task::spawn_blocking(move || {
+            if !old_hash.is_empty()
+                && !current
+                    .as_deref()
+                    .is_some_and(|p| bcrypt::verify(p, &old_hash).unwrap_or(false))
+            {
                 return Err(ProfileError::WrongPassword);
             }
-        }
-        sqlx::query(r#"UPDATE "user" SET password = ? WHERE guid = ?"#)
-            .bind(UserPasswordInfo::hash_password(new))
-            .bind(user_id)
-            .execute(&mut *conn)
+            bcrypt::hash(new, bcrypt::DEFAULT_COST).map_err(|_| ProfileError::Internal)
+        })
+        .await
+        .map_err(|_| ProfileError::Internal)??;
+        let mut tx = self
+            .db
+            .pool
+            .begin()
             .await
             .map_err(|_| ProfileError::Internal)?;
+        let changed =
+            sqlx::query(r#"UPDATE "user" SET password = ? WHERE guid = ? AND password = ?"#)
+                .bind(new_hash)
+                .bind(user_id)
+                .bind(stored)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| ProfileError::Internal)?
+                .rows_affected();
+        if changed != 1 {
+            return Err(ProfileError::WrongPassword);
+        }
+        // A password change and token revocation are one atomic operation. Cached
+        // sessions also become invalid: find_session always consults api_session.
+        sqlx::query("DELETE FROM api_session WHERE user=?")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ProfileError::Internal)?;
+        tx.commit().await.map_err(|_| ProfileError::Internal)?;
         Ok(())
     }
 
@@ -351,14 +378,30 @@ mod tests {
     #[tokio::test]
     async fn password_change() {
         let (state, id) = state("password").await;
+        let old_hash: String = sqlx::query_scalar("SELECT password FROM user WHERE guid=?")
+            .bind(&id)
+            .fetch_one(&state.db.pool)
+            .await
+            .unwrap();
+        let (_, old_token) = state
+            .user_login(
+                &"alice".to_owned(),
+                UserPasswordInfo::from_password("pw-alice-1"),
+                false,
+            )
+            .await
+            .unwrap();
+        assert!(state.find_session(&old_token).await.is_some());
         assert_eq!(
             state
-                .user_change_password(&id, Some("nope"), "newpassword1")
+                .user_change_password(&id, Some("nope"), "newpassword-long-1")
                 .await,
             Err(ProfileError::WrongPassword)
         );
         assert_eq!(
-            state.user_change_password(&id, None, "newpassword1").await,
+            state
+                .user_change_password(&id, None, "newpassword-long-1")
+                .await,
             Err(ProfileError::WrongPassword)
         );
         assert!(matches!(
@@ -367,16 +410,35 @@ mod tests {
                 .await,
             Err(ProfileError::Invalid(_))
         ));
+        assert!(matches!(
+            state
+                .user_change_password(&id, Some("pw-alice-1"), &"é".repeat(37))
+                .await,
+            Err(ProfileError::Invalid(_))
+        ));
         assert_eq!(
             state
-                .user_change_password(&id, Some("pw-alice-1"), "newpassword1")
+                .user_change_password(&id, Some("pw-alice-1"), "newpassword-long-1")
                 .await,
             Ok(())
         );
+        assert!(
+            state.find_session(&old_token).await.is_none(),
+            "old tokens must be revoked even if cached"
+        );
+        let racing_token = utils::Token::new_random();
+        assert!(
+            !state
+                .db
+                .save_session_for_password(&racing_token, &id, &old_hash)
+                .await,
+            "an in-flight login with the old hash cannot issue a session after rotation"
+        );
+        assert!(state.find_session(&racing_token).await.is_none());
         assert!(state
             .user_login(
                 &"alice".to_string(),
-                UserPasswordInfo::from_password("newpassword1"),
+                UserPasswordInfo::from_password("newpassword-long-1"),
                 false
             )
             .await

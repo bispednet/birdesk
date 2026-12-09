@@ -30,3 +30,19 @@ export function releaseIsDownloadable(release) {
     !!safeUrl(release.download_url)
   );
 }
+
+// Kept only in memory. An ambiguous write can be retried manually with the same
+// key; edited input gets a new identity and never replays an unrelated request.
+export function createSubmissionKeys(makeKey = () => crypto.randomUUID()) {
+  let fingerprint = null;
+  let key = null;
+  return {
+    forPayload(payload) {
+      const next = JSON.stringify(payload, (_name, value) => value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map(name => [name, value[name]])) : value);
+      if (next !== fingerprint) { fingerprint = next; key = makeKey(); }
+      return key;
+    },
+    clear() { fingerprint = null; key = null; },
+  };
+}

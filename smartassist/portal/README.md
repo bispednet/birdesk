@@ -16,3 +16,9 @@ npm --prefix smartassist/portal ci --ignore-scripts
 npm --prefix smartassist/portal run build
 npm --prefix smartassist/portal test
 ```
+
+## Reliability and privacy
+
+The support form generates an idempotency UUID per payload and retains it in memory for manual retries while the same form remains open. Mutations are never retried automatically. Tracking lookup and replies send private tokens in JSON bodies, and changing the tracking code immediately hides the previous ticket. Fetch requests reject redirects and malformed successful JSON. Token and customer data are not persisted to browser storage.
+
+Verification scope and platform limits are described in [COLLAUDO.md](../../docs/COLLAUDO.md).

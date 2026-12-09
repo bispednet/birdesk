@@ -1,0 +1,112 @@
+{
+  "date": "2026-12-05",
+  "source": {
+    "repository": "https://github.com/rustdesk-org/webrtc",
+    "commit": "49c89bd8d30e6e62e4c1a96cee38fdc11f79ef63",
+    "subdirectory": "dtls",
+    "package": "webrtc-dtls",
+    "version": "0.12.0"
+  },
+  "environment": {
+    "host": "Linux x86_64",
+    "rust": "1.100.1",
+    "validation": "isolated workspace copied outside the product workspace; root/native lockfiles not modified by these tests"
+  },
+  "commands": [
+    {
+      "command": "cargo +1.100.1 test --all-features --lib",
+      "passed": 65,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "command": "cargo +1.100.1 test --locked --all-features --all-targets",
+      "passed": 65,
+      "failed": 0,
+      "ignored": 0,
+      "compiled_examples": 6
+    },
+    {
+      "command": "cargo +1.100.1 test --locked --all-features --doc",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    }
+  ],
+  "dependency_versions": {
+    "crypto-bigint": "0.7.11",
+    "curve25519-dalek": "5.1.0",
+    "elliptic-curve": "0.14.3",
+    "p256": "0.14.0",
+    "p384": "0.14.0",
+    "sec1": "0.8.1",
+    "webrtc-util": "0.11.0",
+    "x25519-dalek": "3.0.0"
+  },
+  "validation_lock_sha256": "7c43e69a421a798be4c9c696d24181f26a70bd1e4272ceff5ca138ef379a00ac",
+  "new_regressions": [
+    "test_key_agreement_supported_curves_after_dependency_upgrade",
+    "test_key_agreement_rejects_malformed_and_mismatched_peers",
+    "test_x25519_rejects_non_contributory_peer_keys"
+  ],
+  "scope_limitations": [
+    "Linux library unit/cryptographic/in-memory handshake tests; native Windows/macOS/mobile GUI, transport and real peer acceptance are separate release gates.",
+    "The six examples compile; they were not used to make external network connections.",
+    "An independent full upstream protocol/security audit is outside this focused dependency backport."
+  ],
+  "dependency_audit": {
+    "command": "cargo +1.100.1 audit --file Cargo.lock --json",
+    "vulnerabilities": 0,
+    "warnings": [
+      {
+        "category": "unmaintained",
+        "id": "RUSTSEC-2024-0375",
+        "package": "atty",
+        "version": "0.2.14",
+        "title": "`atty` is unmaintained"
+      },
+      {
+        "category": "unmaintained",
+        "id": "RUSTSEC-2025-0141",
+        "package": "bincode",
+        "version": "1.3.3",
+        "title": "Bincode is unmaintained"
+      },
+      {
+        "category": "unmaintained",
+        "id": "RUSTSEC-2026-0543",
+        "package": "chrono",
+        "version": "0.4.45",
+        "title": "chrono is unmaintained"
+      },
+      {
+        "category": "unmaintained",
+        "id": "RUSTSEC-2026-0441",
+        "package": "pin-utils",
+        "version": "0.1.1",
+        "title": "`pin-utils` is unmaintained"
+      },
+      {
+        "category": "unmaintained",
+        "id": "RUSTSEC-2025-0134",
+        "package": "rustls-pemfile",
+        "version": "2.2.0",
+        "title": "rustls-pemfile is unmaintained"
+      },
+      {
+        "category": "unsound",
+        "id": "RUSTSEC-2021-0145",
+        "package": "atty",
+        "version": "0.2.14",
+        "title": "Potential unaligned read"
+      }
+    ],
+    "note": "Includes dev/example dependencies; warnings remain explicit. Main application locks require their own audit."
+  },
+  "log_sha256": {
+    "dtls-test.log": "396046eef768c67bd6f9ff8bf609ae5295193418cd6449fc9ed71d6f82d74a64",
+    "dtls-test-all-targets.log": "fd4f8b905af9c22faa14a4dd9703013e5bf5a6b27673849bd954880970054366",
+    "dtls-test-doc.log": "6a455321dedb7bad718fe5ef9d8e7a32b42676010c8b7ed5e20cf52d52a5ca34",
+    "dtls-dependency-audit.json": "390a1ea23f21d106af098b0d43b466bd6da595a97e6d73d8b3a4fa7d29b7555b"
+  }
+}

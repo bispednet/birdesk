@@ -1,0 +1,52 @@
+[
+  {
+    "path": "vendor/webrtc-dtls/examples/certificates/README.md",
+    "sha256": "c4ff92f1a475e1fc510bbd89c0c110317229e4e5f5fd0ff5b311ea7ff1cf2270",
+    "upstream_public_fixture": true
+  },
+  {
+    "path": "vendor/webrtc-dtls/examples/certificates/client.csr",
+    "sha256": "cd1d83996c6a3fce5e7493fde22f87a55b5abdaf481c33ac1450a6d269cec375",
+    "upstream_public_fixture": true
+  },
+  {
+    "path": "vendor/webrtc-dtls/examples/certificates/client.pem",
+    "sha256": "721d9b22ad8a0538eadd435ce7cdd8d99b8b6d44615612aad059552ef7aea678",
+    "upstream_public_fixture": true
+  },
+  {
+    "path": "vendor/webrtc-dtls/examples/certificates/client.pem.private_key.pem",
+    "sha256": "94d4e2d34b99b278c70d2547a6be0e4d2d48e0b70261741f394da326f2dd9aaf",
+    "upstream_public_fixture": true
+  },
+  {
+    "path": "vendor/webrtc-dtls/examples/certificates/client.pub.pem",
+    "sha256": "a2f54721dbb5009b9f11d5c5394164a3ab20434b613b8d271d50bf72649a74e5",
+    "upstream_public_fixture": true
+  },
+  {
+    "path": "vendor/webrtc-dtls/examples/certificates/server.csr",
+    "sha256": "3f9645cd7f8ffe2d076d0a29969230e4587b4630633e9a61e42ee4dc3ca9fc84",
+    "upstream_public_fixture": true
+  },
+  {
+    "path": "vendor/webrtc-dtls/examples/certificates/server.pem",
+    "sha256": "c2488a390bbbcc08cb9fae8f3d19dd660517927b44c4363eb235c3418e1c9b42",
+    "upstream_public_fixture": true
+  },
+  {
+    "path": "vendor/webrtc-dtls/examples/certificates/server.pem.private_key.pem",
+    "sha256": "366bb5b065329fd39b2f7d9a92bc715ad4209f0fe0b834275a0d08f1c896dc82",
+    "upstream_public_fixture": true
+  },
+  {
+    "path": "vendor/webrtc-dtls/examples/certificates/server.pub.pem",
+    "sha256": "b5ce2b0a773eb68983cf9fdb45f9d2a826aab287af8d964a5c1c6e239a2d34e4",
+    "upstream_public_fixture": true
+  },
+  {
+    "path": "vendor/webrtc-dtls/src/crypto/crypto_test.rs",
+    "sha256": "0c3c7dabee217d3a25578102161a60030038bf8ffc8e461c0c157896ea8dd41e",
+    "upstream_public_fixture": true
+  }
+]

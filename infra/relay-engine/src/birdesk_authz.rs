@@ -2,8 +2,14 @@
 use hbb_common::{log, ResultType};
 use reqwest::{redirect::Policy, Client};
 use serde_json::json;
-use sqlx::{sqlite::SqliteConnectOptions, SqlitePool};
-use std::{path::PathBuf, time::Duration};
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    SqlitePool,
+};
+use std::{path::PathBuf, sync::OnceLock, time::Duration};
+
+static ADMISSION_CLIENT: OnceLock<Client> = OnceLock::new();
+static GRANT_POOL: tokio::sync::OnceCell<SqlitePool> = tokio::sync::OnceCell::const_new();
 
 fn valid_device_id(device_id: &str) -> bool {
     !device_id.is_empty()
@@ -35,70 +41,138 @@ pub async fn authorize(token: &str, device_id: &str) -> bool {
 }
 
 async fn authorize_at(token: &str, device_id: &str, url: &str, bridge_key: &str) -> bool {
-    let client = match Client::builder().timeout(Duration::from_secs(3))
-        .redirect(Policy::none()).build() {
-        Ok(v) => v,
-        Err(_) => return false,
+    let client = if let Some(client) = ADMISSION_CLIENT.get() {
+        client
+    } else {
+        let client = match Client::builder()
+            .timeout(Duration::from_secs(3))
+            .no_proxy()
+            .redirect(Policy::none())
+            .build()
+        {
+            Ok(v) => v,
+            Err(_) => return false,
+        };
+        let _ = ADMISSION_CLIENT.set(client);
+        ADMISSION_CLIENT
+            .get()
+            .expect("admission client initialized")
     };
-    let response = match client.post(url).bearer_auth(token)
+    let response = match client
+        .post(url)
+        .bearer_auth(token)
         .header("X-Birdesk-Bridge-Key", bridge_key)
-        .json(&json!({"device_id": device_id})).send().await {
+        .json(&json!({"device_id": device_id}))
+        .send()
+        .await
+    {
         Ok(v) if v.status() == reqwest::StatusCode::OK => v,
         _ => return false,
     };
     match response.json::<serde_json::Value>().await {
-        Ok(v) => v.get("allowed").and_then(|v| v.as_bool()) == Some(true)
-            && v.get("device_id").and_then(|v| v.as_str()) == Some(device_id),
+        Ok(v) => {
+            v.get("allowed").and_then(|v| v.as_bool()) == Some(true)
+                && v.get("device_id").and_then(|v| v.as_str()) == Some(device_id)
+        }
         Err(_) => false,
     }
 }
 
-async fn grant_pool() -> ResultType<SqlitePool> {
-    let path = PathBuf::from(std::env::var("BIRDESK_GRANT_DB")
-        .unwrap_or_else(|_| "birdesk-grants.sqlite3".to_owned()));
-    let pool = SqlitePool::connect_with(SqliteConnectOptions::new().filename(path)
-        .create_if_missing(true).busy_timeout(Duration::from_secs(2))).await?;
-    init_grants(&pool).await?;
-    Ok(pool)
+async fn grant_pool() -> ResultType<&'static SqlitePool> {
+    GRANT_POOL
+        .get_or_try_init(|| async {
+            let path = PathBuf::from(
+                std::env::var("BIRDESK_GRANT_DB")
+                    .unwrap_or_else(|_| "birdesk-grants.sqlite3".to_owned()),
+            );
+            let pool = SqlitePoolOptions::new()
+                .max_connections(4)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(path)
+                        .create_if_missing(true)
+                        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+                        .busy_timeout(Duration::from_secs(2)),
+                )
+                .await?;
+            init_grants(&pool).await?;
+            Ok(pool)
+        })
+        .await
 }
 
 async fn init_grants(pool: &SqlitePool) -> Result<(), sqlx::Error> {
-    sqlx::query("CREATE TABLE IF NOT EXISTS birdesk_relay_grant (uuid TEXT PRIMARY KEY, \
-        device_id TEXT NOT NULL, expires INTEGER NOT NULL, claims INTEGER NOT NULL DEFAULT 0)")
-        .execute(pool).await?;
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS birdesk_relay_grant (uuid TEXT PRIMARY KEY, \
+        device_id TEXT NOT NULL, expires INTEGER NOT NULL, claims INTEGER NOT NULL DEFAULT 0)",
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
-async fn issue_with_pool(pool: &SqlitePool, relay_uuid: &str, device_id: &str) -> Result<(), sqlx::Error> {
+async fn issue_with_pool(
+    pool: &SqlitePool,
+    relay_uuid: &str,
+    device_id: &str,
+) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM birdesk_relay_grant WHERE expires < unixepoch() - 60")
-        .execute(pool).await?;
-    sqlx::query("INSERT INTO birdesk_relay_grant (uuid,device_id,expires) VALUES (?,?,unixepoch()+60)")
-        .bind(relay_uuid).bind(device_id).execute(pool).await?;
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO birdesk_relay_grant (uuid,device_id,expires) VALUES (?,?,unixepoch()+60)",
+    )
+    .bind(relay_uuid)
+    .bind(device_id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 pub async fn issue_relay_grant(relay_uuid: &str, device_id: &str) -> bool {
-    if uuid::Uuid::parse_str(relay_uuid).is_err() || device_id.is_empty() { return false; }
-    let pool = match grant_pool().await { Ok(v) => v, Err(_) => return false };
-    issue_with_pool(&pool, relay_uuid, device_id).await.is_ok()
+    if uuid::Uuid::parse_str(relay_uuid).is_err() || !valid_device_id(device_id) {
+        return false;
+    }
+    let pool = match grant_pool().await {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    issue_with_pool(pool, relay_uuid, device_id).await.is_ok()
 }
 
-async fn claim_with_pool(pool: &SqlitePool, relay_uuid: &str, device_id: &str) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query("UPDATE birdesk_relay_grant SET claims=claims+1 \
-        WHERE uuid=? AND device_id=? AND claims<2 AND expires>=unixepoch()")
-        .bind(relay_uuid).bind(device_id).execute(pool).await?;
+async fn claim_with_pool(
+    pool: &SqlitePool,
+    relay_uuid: &str,
+    device_id: &str,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        "UPDATE birdesk_relay_grant SET claims=claims+1 \
+        WHERE uuid=? AND device_id=? AND claims<2 AND expires>=unixepoch()",
+    )
+    .bind(relay_uuid)
+    .bind(device_id)
+    .execute(pool)
+    .await?;
     Ok(result.rows_affected() == 1)
 }
 
 pub async fn claim_relay_grant(relay_uuid: &str, device_id: &str) -> bool {
-    if uuid::Uuid::parse_str(relay_uuid).is_err() || device_id.is_empty() { return false; }
-    let pool = match grant_pool().await { Ok(v) => v, Err(_) => return false };
+    if uuid::Uuid::parse_str(relay_uuid).is_err() || !valid_device_id(device_id) {
+        return false;
+    }
+    let pool = match grant_pool().await {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
     // The target may reach hbbr just before its RelayResponse reaches hbbs.
     for _ in 0..15 {
-        match claim_with_pool(&pool, relay_uuid, device_id).await {
+        match claim_with_pool(pool, relay_uuid, device_id).await {
             Ok(true) => return true,
             Ok(false) => hbb_common::tokio::time::sleep(Duration::from_millis(100)).await,
-            Err(_) => { log::error!("birdesk relay admission database unavailable"); return false; }
+            Err(_) => {
+                log::error!("birdesk relay admission database unavailable");
+                return false;
+            }
         }
     }
     false
@@ -108,7 +182,10 @@ pub async fn claim_relay_grant(relay_uuid: &str, device_id: &str) -> bool {
 mod tests {
     use super::*;
     use hbb_common::tokio;
-    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
 
     async fn policy_response(status: u16, body: &'static str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -137,7 +214,10 @@ mod tests {
             (200, "not-json", false),
         ] {
             let url = policy_response(status, body).await;
-            assert_eq!(authorize_at("test-native-token", "device-a", &url, "test-bridge-key").await, expected);
+            assert_eq!(
+                authorize_at("test-native-token", "device-a", &url, "test-bridge-key").await,
+                expected
+            );
         }
         assert!(!authorize("", "device-a").await);
         assert!(!authorize("test-native-token", "").await);
@@ -171,7 +251,10 @@ mod tests {
         let id = uuid::Uuid::new_v4().to_string();
         assert!(!claim_with_pool(&pool, &id, "device-a").await.unwrap());
         issue_with_pool(&pool, &id, "device-a").await.unwrap();
-        sqlx::query("UPDATE birdesk_relay_grant SET expires=0").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE birdesk_relay_grant SET expires=0")
+            .execute(&pool)
+            .await
+            .unwrap();
         assert!(!claim_with_pool(&pool, &id, "device-a").await.unwrap());
     }
 

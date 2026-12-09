@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Birdesk native ID and relay server
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=@ROOT@/runtime/data/relay/vps.env
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=birdesk-relay
+Group=birdesk-relay
+EnvironmentFile=@ROOT@/runtime/data/relay/vps.env
+WorkingDirectory=@ROOT@/runtime/data/relay
+ExecStart=@ROOT@/runtime/bin/birdesk-server relay
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=@ROOT@/runtime/data/relay
+LimitNOFILE=65536
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

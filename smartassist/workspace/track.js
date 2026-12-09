@@ -2,6 +2,7 @@ const tr = (key, fb, vars) =>
   (typeof window !== 'undefined' && window.BirdeskI18n?.t?.(key, vars)) || fb;
 
 let lastTrackedData = null;
+let lookupVersion = 0, activeLookup = null;
 
 function renderTrackResult() {
   const data = lastTrackedData;
@@ -14,11 +15,11 @@ function renderTrackResult() {
     typeof window !== 'undefined' && window.BirdeskI18n?.stateName
       ? window.BirdeskI18n.stateName(data.state_id, data.state_name)
       : data.state_name;
-  document.getElementById('resDue').textContent = '€ ' + (data.due_amount || 0).toFixed(2);
+  document.getElementById('resDue').textContent = '€ ' + (Number(data.due_amount) || 0).toFixed(2);
   document.getElementById('resAdvance').textContent = tr(
     'trk_adv_lbl',
-    'Acconto già versato: € ' + (data.advance_amount || 0).toFixed(2),
-    { amt: (data.advance_amount || 0).toFixed(2) }
+    'Acconto già versato: € ' + (Number(data.advance_amount) || 0).toFixed(2),
+    { amt: (Number(data.advance_amount) || 0).toFixed(2) }
   );
 
   const steps = [1, 2, 3, 4, 5].map((n) => document.getElementById('step' + n));
@@ -26,6 +27,9 @@ function renderTrackResult() {
 
   const banner = document.getElementById('statusBanner');
   const desc = document.getElementById('resStatusDesc');
+  banner.style.background = '';
+  banner.style.borderColor = '';
+  desc.textContent = '';
 
   if (data.state_id === 100) {
     steps[0].classList.add('active');
@@ -64,30 +68,51 @@ function renderTrackResult() {
   }
 }
 
-async function lookupTracking() {
+async function lookupTracking(event) {
+  event?.preventDefault?.();
   const input = document.getElementById('trackInput').value.trim();
   const errBox = document.getElementById('trackError');
   const resBox = document.getElementById('trackResult');
   if (!input) return;
+  const phone = document.getElementById('trackPhone').value.trim();
+  const fingerprint = JSON.stringify([input, phone]);
+  if (activeLookup?.fingerprint === fingerprint) return;
+  activeLookup?.controller.abort();
+  const version = ++lookupVersion;
+  const controller = new AbortController();
+  activeLookup = { controller, fingerprint };
+  lastTrackedData = null;
+  const button = document.getElementById('trackLookup');
+  button.disabled = true;
+  document.getElementById('trackingForm').setAttribute('aria-busy', 'true');
 
   errBox.style.display = 'none';
   resBox.style.display = 'none';
 
   try {
-    const res = await fetch('/smartassist/api/track/' + encodeURIComponent(input) + '?phone=' + encodeURIComponent(document.getElementById('trackPhone').value.trim()), { credentials: 'same-origin', cache: 'no-store' });
+    const res = await fetch('/smartassist/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ code: input, phone }), credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal });
     if (!res.ok) {
       await res.json().catch(() => null);
-      errBox.textContent = tr('trk_invalid', 'Codice o recapito non valido. Controlla la ricevuta e il cellulare registrato.');
+      if (version !== lookupVersion) return;
+      errBox.textContent = res.status === 429 ? tr('trk_rate_limited', 'Troppi tentativi. Attendi qualche minuto prima di riprovare.') : tr('trk_invalid', 'Codice o recapito non valido. Controlla la ricevuta e il cellulare registrato.');
       errBox.style.display = 'block';
       return;
     }
 
-    lastTrackedData = await res.json();
+    const data = await res.json();
+    if (version !== lookupVersion) return;
+    lastTrackedData = data;
     renderTrackResult();
     resBox.style.display = 'block';
-  } catch {
+  } catch (error) {
+    if (version !== lookupVersion || error.name === 'AbortError') return;
     errBox.textContent = tr('err_server', 'Errore di connessione al server.');
     errBox.style.display = 'block';
+  } finally {
+    if (version === lookupVersion) {
+      activeLookup = null; button.disabled = false;
+      document.getElementById('trackingForm').removeAttribute('aria-busy');
+    }
   }
 }
 
@@ -96,7 +121,12 @@ window.addEventListener('DOMContentLoaded', () => {
   const code = params.get('code');
   if (code) {
     document.getElementById('trackInput').value = code;
-    lookupTracking();
+    // Imported receipt links remain compatible; remove the private code from
+    // history before making any request or following external links.
+    params.delete('code');
+    const search = params.toString();
+    window.history.replaceState(null, '', window.location.pathname + (search ? '?' + search : ''));
+    if (code.startsWith('BTR-')) lookupTracking();
   }
 });
 
@@ -105,8 +135,15 @@ window.addEventListener('birdesk:langchange', () => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('trackLookup').addEventListener('click', lookupTracking);
-  document.getElementById('trackInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') lookupTracking();
+  document.getElementById('trackingForm').addEventListener('submit', lookupTracking);
+  document.getElementById('clearTracking').addEventListener('click', () => {
+    lookupVersion++; activeLookup?.controller.abort(); activeLookup = null; lastTrackedData = null;
+    document.getElementById('trackingForm').reset();
+    document.getElementById('trackingForm').removeAttribute('aria-busy');
+    document.getElementById('trackLookup').disabled = false;
+    document.getElementById('trackResult').style.display = 'none';
+    document.getElementById('trackError').style.display = 'none';
+    for (const id of ['resNumber', 'resDate', 'resModel', 'resStateName', 'resStatusDesc', 'resDue', 'resAdvance']) document.getElementById(id).textContent = '';
+    document.getElementById('trackInput').focus();
   });
 });

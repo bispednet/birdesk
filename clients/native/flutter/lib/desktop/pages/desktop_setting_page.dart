@@ -2539,14 +2539,14 @@ class _AccountState extends State<_Account> {
           value: 'network',
           groupValue: _storeMode,
           label: BirdeskI18n.tr(
-            'Server di Rete LAN (Windows / Linux / NAS multi-postazione)',
-            'LAN Network Server (Multi-desk Windows / Linux / NAS)',
+            'Server LAN (Windows / Linux, più postazioni)',
+            'LAN server (Windows / Linux, multiple workstations)',
           ),
           onChanged: (v) {
             setState(() {
               _storeMode = v;
               if (_storeUrlCtrl.text == _kDefaultStandaloneUrl) {
-                _storeUrlCtrl.text = 'http://192.168.1.50:8095/smartassist/';
+                _storeUrlCtrl.text = 'https://smartassist.local:8443/smartassist/';
               }
               _storeFeedback = '';
             });
@@ -2562,7 +2562,7 @@ class _AccountState extends State<_Account> {
                 'Indirizzo gestionale SmartAssist',
                 'SmartAssist Store URL',
               ),
-              hintText: 'http://192.168.1.50:8095/smartassist/',
+              hintText: 'https://smartassist.local:8443/smartassist/',
               border: const OutlineInputBorder(),
               isDense: true,
             ),

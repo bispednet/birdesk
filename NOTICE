@@ -4,6 +4,11 @@ Copyright (c) 2026 bisped
 This software is licensed under the GNU Affero General Public License v3.0
 (AGPL-3.0). See the LICENSE file for the complete license text.
 
+Independent new components explicitly marked SPDX-License-Identifier: MIT,
+including the standalone PHP download module, use the MIT license provided in
+licenses/MIT.txt or in that component. This does not relicense derived AGPL code.
+See docs/LICENZE.md for the distribution scope.
+
 Third-party and derived AGPL-3.0 / permissive components retained in
 `clients/native/` and `infra/relay-engine/` preserve their original copyright
 and license headers intact in source and binary distributions.

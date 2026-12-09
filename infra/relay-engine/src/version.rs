@@ -1,3 +1,3 @@
-pub const VERSION: &str = "2.0.0-rc.1";
+pub const VERSION: &str = "2.0.0-rc.2";
 #[allow(dead_code)]
-pub const BUILD_DATE: &str = "2026-12-05 16:49";
+pub const BUILD_DATE: &str = "2026-12-07 04:16";

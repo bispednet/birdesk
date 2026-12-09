@@ -28,5 +28,19 @@ jobs:
           npm --prefix smartassist/portal run build
       - name: Test integrated management UI and client preflight
         run: |
-          node --test smartassist/workspace/tests/*.test.cjs
+          python3 -m pip install -r scripts/requirements.txt
+          npm --prefix smartassist/workspace ci --ignore-scripts
+          npm --prefix smartassist/workspace run check
+          npm --prefix smartassist/workspace test
           python3 -m unittest discover -s clients/policy -p 'test_*.py'
+          python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+      - name: Exercise browser flows and locked dependencies
+        run: |
+          cd smartassist/workspace
+          npx playwright install --with-deps chromium
+          npm run test:browser
+          npm audit --audit-level=low
+          cd ../portal
+          npm audit --audit-level=low
+      - name: Verify source distribution and hashes
+        run: python3 scripts/package_source.py --output /tmp/birdesk-source-verified.zip

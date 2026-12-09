@@ -29,6 +29,7 @@ Required variables checked by `clients/policy/prepare.py`:
 | `BIRDESK_RELAY_SERVER` | Encrypted fallback relay host (`host:21117`) |
 | `BIRDESK_PUBLIC_KEY` | Base64 Ed25519 public key (`id_ed25519.pub`) of the rendezvous/relay server |
 | `BIRDESK_API_URL` | Optional HTTPS origin for monolith SSO/releases; leave empty (`""`) for **split relay-only** P2P + Local Store builds |
+| `BIRDESK_TRANSPORT` | `native` (default) or `wss` through a verified HTTPS proxy serving `/ws/id` and `/ws/relay`; WSS requires DNS hostnames |
 | `BIRDESK_SIGNING_PFX_BASE64` / `BIRDESK_SIGNING_PFX_PASSWORD` | Authenticode certificate/password (required for `Production` mode) |
 
 ```powershell
@@ -48,4 +49,4 @@ Linux & Android builds are driven via `clients/policy/build-native.sh`.
 - Navigation/URL/export policy suite: `dart clients/policy/management_policy_test.dart`
 - Rust contract tests: `cargo test --manifest-path clients/policy/native-contract-check/Cargo.toml`
 - Release acceptance templates & verification: `clients/policy/verify_release.py` (`windows-lite-acceptance.example.json`, `windows-technician-acceptance.example.json`)
-- Related docs: [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md), [DEVICE_EVENTS.md](DEVICE_EVENTS.md), [../../docs/WINDOWS.md](../../docs/WINDOWS.md)
+- Related docs: [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md), [DEVICE_EVENTS.md](DEVICE_EVENTS.md), [../../docs/BUILD.md](../../docs/BUILD.md)

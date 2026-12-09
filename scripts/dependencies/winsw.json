@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "WinSW",
+  "version": "2.12.0",
+  "variant": "NET461",
+  "target": "AnyCPU-on-Windows-x64",
+  "runtime_requirement": ".NET Framework 4.8, serviced by Windows Update",
+  "url": "https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW.NET461.exe",
+  "size_bytes": 655872,
+  "sha256": "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f",
+  "license": {
+    "path": "WinSW.LICENSE.txt",
+    "url": "https://raw.githubusercontent.com/winsw/winsw/v2.12.0/LICENSE.txt",
+    "sha256": "1cdf703c10a70e5973bf3acf2a5eeabe7746237155b92db2034aeae26fdf7802"
+  },
+  "provenance": "Official tagged release and downloaded asset checked 2026-12-06. SHA-256 pin, not a claim of upstream asset signing. NET461 uses the OS-serviced framework instead of the obsolete self-contained .NET Core 3.1 runtime in WinSW-x64.exe."
+}

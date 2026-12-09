@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+@ORIGIN@ {
+    tls @TLS@
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+    @private path /birdesk/v1/internal/* /internal/*
+    handle @private {
+        respond 404
+    }
+    handle /ws/id {
+        reverse_proxy 127.0.0.1:21118
+    }
+    handle /ws/relay {
+        reverse_proxy 127.0.0.1:21119
+    }
+    handle {
+        reverse_proxy 127.0.0.1:8090
+    }
+}

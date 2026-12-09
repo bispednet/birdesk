@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Real HTTP tests against PHP; synthetic artifacts, no real Authenticode claims."""
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+import unittest
+import urllib.parse
+
+
+MODULE = Path(__file__).resolve().parents[1]
+PHP = os.environ.get("PHP_BINARY") or shutil.which("php")
+
+
+@unittest.skipUnless(PHP, "PHP 8.2+ with sodium is required")
+class DownloadHTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temp = tempfile.TemporaryDirectory(prefix="bisped-php-http-")
+        cls.root = Path(cls.temp.name)
+        cls.private = cls.root / "private"
+        result = subprocess.run(
+            [PHP, str(MODULE / "tests/generate_fixture.php"), str(cls.private)],
+            text=True, capture_output=True, check=True,
+        )
+        cls.fixture = json.loads(result.stdout)
+        cls.original_manifest = (cls.private / "catalog/manifest.json").read_bytes()
+        cls.binary = (cls.private / "catalog/client.exe").read_bytes()
+        cls.config = (cls.private / "config.php").read_bytes()
+        # Exercise the actual shared-hosting layout: only public files under Assistenza.
+        cls.webroot = cls.root / "site"
+        shutil.copytree(MODULE / "public", cls.webroot / "Assistenza")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            cls.port = sock.getsockname()[1]
+        env = os.environ.copy()
+        env.update(BISPED_DOWNLOADS_CONFIG=str(cls.private / "config.php"), BISPED_DOWNLOADS_APP=str(MODULE))
+        cls.log = (cls.root / "php-server.log").open("w+")
+        cls.server = subprocess.Popen(
+            [PHP, "-S", f"127.0.0.1:{cls.port}", "-t", str(cls.webroot)],
+            env=env, stdout=cls.log, stderr=cls.log,
+        )
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if cls.server.poll() is not None:
+                cls.log.seek(0)
+                raise RuntimeError("PHP server exited: " + cls.log.read())
+            try:
+                with socket.create_connection(("127.0.0.1", cls.port), timeout=.2):
+                    return
+            except OSError:
+                time.sleep(.05)
+        raise RuntimeError("PHP server did not start")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.terminate()
+        try:
+            cls.server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            cls.server.kill()
+            cls.server.wait()
+        cls.log.close()
+        cls.temp.cleanup()
+
+    def setUp(self) -> None:
+        (self.private / "catalog/manifest.json").write_bytes(self.original_manifest)
+        (self.private / "catalog/client.exe").write_bytes(self.binary)
+        (self.private / "config.php").write_bytes(self.config)
+
+    def request(self, path: str = "index.php", method: str = "GET") -> tuple:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.request(method, "/Assistenza/" + path)
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
+
+    def test_listing_italian_and_english_local_only(self) -> None:
+        status, headers, body = self.request()
+        self.assertEqual(status, 200)
+        text = body.decode()
+        self.assertIn('<html lang="it">', text)
+        self.assertIn("Scarica per Windows", text)
+        self.assertIn("https://github.com/bispednet/birdesk", text)
+        self.assertIn(hashlib.sha256(self.binary).hexdigest(), text)
+        self.assertNotIn(self.fixture["source_id"], text)
+        self.assertNotIn("Scarica i sorgenti", text)
+        self.assertNotIn("<script", text.lower())
+        self.assertIn("no-store", headers["Cache-Control"])
+        self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+        self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
+        self.assertNotIn(str(self.private), text)
+        _, _, english = self.request("index.php?lang=en")
+        self.assertIn(b'<html lang="en">', english)
+        self.assertIn(b"Download for Windows", english)
+
+    def test_get_and_head_use_verified_exact_bytes(self) -> None:
+        url = "download.php?id=" + self.fixture["release_id"]
+        status, headers, body = self.request(url)
+        self.assertEqual((status, body), (200, self.binary))
+        self.assertEqual(headers["Content-Disposition"], 'attachment; filename="client.exe"')
+        self.assertEqual(headers["Content-Length"], str(len(self.binary)))
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(headers["Accept-Ranges"], "none")
+        status, head_headers, body = self.request(url, "HEAD")
+        self.assertEqual((status, body), (200, b""))
+        self.assertEqual(head_headers["Content-Length"], str(len(self.binary)))
+
+    def test_all_three_products_with_same_architecture_have_downloads(self) -> None:
+        status, _, body = self.request()
+        self.assertEqual(status, 200)
+        for key in ("release_id", "technician_id", "store_id"):
+            self.assertIn(("download.php?id=" + self.fixture[key]).encode(), body)
+            status, _, downloaded = self.request("download.php?id=" + self.fixture[key])
+            self.assertEqual((status, downloaded), (200, self.binary))
+        self.assertIn(b"Nessun dato cliente incluso", body)
+        self.assertIn(b"Non firmata digitalmente", body)
+        _, _, english = self.request("index.php?lang=en")
+        self.assertIn(b"No customer data included", english)
+        self.assertIn(b"Not digitally signed", english)
+
+    def test_corresponding_source_download_is_disabled(self) -> None:
+        status, _, _ = self.request("download.php?id=" + self.fixture["source_id"])
+        self.assertEqual(status, 404)
+
+    def test_corrupted_artifact_fails_before_any_file_byte(self) -> None:
+        (self.private / "catalog/client.exe").write_bytes(b"!" * len(self.binary))
+        status, headers, body = self.request("download.php?id=" + self.fixture["release_id"])
+        self.assertEqual(status, 503)
+        self.assertNotIn("Content-Disposition", headers)
+        self.assertNotIn(b"!!!!", body)
+        self.assertNotIn(str(self.private).encode(), body)
+
+    def test_signature_tampering_disables_list_and_download(self) -> None:
+        document = json.loads(self.original_manifest)
+        document["payload"]["releases"][0]["version"] = "9.9.9"
+        (self.private / "catalog/manifest.json").write_text(json.dumps(document))
+        self.assertEqual(self.request()[0], 503)
+        self.assertEqual(self.request("download.php?id=" + self.fixture["release_id"])[0], 503)
+
+    def test_path_and_unknown_private_identifiers_return_404(self) -> None:
+        for value in ("../config.php", "/etc/passwd", "private-technician", "client.exe", "<script>"):
+            status, _, _ = self.request("download.php?id=" + urllib.parse.quote(value))
+            self.assertEqual(status, 404, value)
+        self.assertEqual(self.request("download.php?id[]=anything")[0], 404)
+
+    def test_post_rejected_and_head_error_empty(self) -> None:
+        for path in ("index.php", "download.php?id=" + self.fixture["release_id"]):
+            status, headers, _ = self.request(path, "POST")
+            self.assertEqual(status, 405)
+            self.assertEqual(headers["Allow"], "GET, HEAD")
+        status, _, body = self.request("download.php?id=missing", "HEAD")
+        self.assertEqual((status, body), (404, b""))
+
+    def test_storage_under_document_root_is_rejected(self) -> None:
+        (self.private / "config.php").write_text(
+            "<?php return ['storage_dir'=>" + json.dumps(str(self.webroot))
+            + ",'public_key'=>" + json.dumps(self.fixture["public_key"]) + "];"
+        )
+        status, _, body = self.request()
+        self.assertEqual(status, 503)
+        self.assertNotIn(str(self.webroot).encode(), body)
+
+    def test_manifest_refresh_is_visible_without_restarting_php(self) -> None:
+        # Sign a second release using the test-only seed, then atomically replace catalog.
+        document = json.loads(self.original_manifest)
+        document["payload"]["releases"][0]["version"] = "1.1.0"
+        changed = self.private / "changed.json"
+        changed.write_text(json.dumps(document["payload"], ensure_ascii=False))
+        code = (
+            "require $argv[1]; $p=json_decode(file_get_contents($argv[2])); "
+            "$seed=base64_decode(trim(file_get_contents($argv[3]))); "
+            "$pair=sodium_crypto_sign_seed_keypair($seed); "
+            "echo \\Bisped\\Downloads\\Envelope::sign($p,sodium_crypto_sign_secretkey($pair));"
+        )
+        result = subprocess.run(
+            [PHP, "-r", code, str(MODULE / "src/Catalog.php"), str(changed), str(self.private / "key")],
+            capture_output=True, check=True,
+        )
+        staged = self.private / "catalog/new-manifest.json"
+        staged.write_bytes(result.stdout)
+        staged.replace(self.private / "catalog/manifest.json")
+        status, _, body = self.request()
+        self.assertEqual(status, 200)
+        self.assertIn(b"1.1.0", body)
+
+    def test_canonical_json_matches_existing_python_release_protocol(self) -> None:
+        payload = {"schema": 1, "unicode": "caffè/\u2028\u2029", "array": [{"b": True, "a": None}], "zero": 0}
+        encoded = json.dumps(payload, ensure_ascii=False)
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        code = "require $argv[1]; echo \\Bisped\\Downloads\\Envelope::canonical(json_decode($argv[2]));"
+        result = subprocess.run([PHP, "-r", code, str(MODULE / "src/Catalog.php"), encoded], capture_output=True, check=True)
+        self.assertEqual(result.stdout, canonical)
+        self.assertEqual(hashlib.sha256(result.stdout).digest(), hashlib.sha256(canonical).digest())
+
+
+if __name__ == "__main__":
+    if not PHP:
+        raise SystemExit("PHP 8.2+ with sodium is required; set PHP_BINARY to its executable")
+    unittest.main(verbosity=2)

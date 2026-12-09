@@ -1,17 +1,21 @@
 //! Autonomous operator authentication, user CRUD, local tickets, and audit queries.
 
-use crate::crypto::{constant_eq, hash_password, keyed_digest, random_token, verify_password};
+use crate::crypto::{
+    constant_eq, hash_password_async, keyed_digest, random_token, verify_password_async,
+};
 use crate::mfa::verify_totp_or_recovery;
 use crate::store_db::{
     audit_event, bad, capabilities_json, check_limit, cookie_value, denied, issue_session,
-    now_rfc3339, now_unix, same_origin, unauthorized, ApiError, ApiResult, StoreState,
+    issue_session_for_credentials, now_rfc3339, now_unix, same_origin, unauthorized, ApiError,
+    ApiResult, StoreState,
 };
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::Row;
+use sqlx::{QueryBuilder, Row, Sqlite};
 use std::sync::Arc;
 
 pub const SESSION_COOKIE_NAME: &str = "birdesk_session";
@@ -44,6 +48,7 @@ pub struct StoreSession {
     pub session_hash: String,
     pub csrf: String,
     pub user: StoreUser,
+    pub mfa_enrollment_required: bool,
 }
 
 fn validate_username(raw: &str) -> ApiResult<&str> {
@@ -60,8 +65,8 @@ fn validate_username(raw: &str) -> ApiResult<&str> {
 }
 
 fn validate_password(raw: &str) -> ApiResult<&str> {
-    if raw.len() < 8 || raw.len() > 128 {
-        return Err(bad("password_minimum_8"));
+    if raw.chars().count() < 14 || raw.len() > 72 {
+        return Err(bad("password_length_14_72"));
     }
     Ok(raw)
 }
@@ -89,7 +94,8 @@ pub async fn authenticate(
     let sess_hash = keyed_digest(&cfg.secret_key, raw_cookie);
     let ts = now_unix();
     let row = sqlx::query(
-        "SELECT s.csrf, s.expires, u.id, u.name, u.email, u.is_admin, u.status
+        "SELECT s.csrf, s.expires, s.created, u.id, u.name, u.email, u.is_admin, u.status,
+                COALESCE((SELECT enabled FROM mfa WHERE user_id=u.id),0) mfa_enabled
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.id = ?",
@@ -99,7 +105,10 @@ pub async fn authenticate(
     .await?
     .ok_or_else(|| unauthorized("unauthorized"))?;
 
-    if row.get::<i64, _>("expires") <= ts || row.get::<i64, _>("status") != 1 {
+    if row.get::<i64, _>("expires") <= ts
+        || row.get::<i64, _>("created") + 12 * 3600 <= ts
+        || row.get::<i64, _>("status") != 1
+    {
         let _ = sqlx::query("DELETE FROM sessions WHERE id = ?")
             .bind(&sess_hash)
             .execute(&state.auth_db)
@@ -119,16 +128,12 @@ pub async fn authenticate(
         }
     }
 
-    // Slide session expiry forward smoothly during active use.
-    let _ = sqlx::query("UPDATE sessions SET expires = ? WHERE id = ?")
-        .bind(ts + 12 * 3600)
-        .bind(&sess_hash)
-        .execute(&state.auth_db)
-        .await;
-
+    // Sessions have a fixed 12-hour maximum lifetime. Do not write to SQLite on
+    // every asset/API read or extend a stolen cookie indefinitely.
     Ok(StoreSession {
         session_hash: sess_hash,
         csrf,
+        mfa_enrollment_required: cfg.require_mfa && row.get::<i64, _>("mfa_enabled") != 1,
         user: StoreUser {
             id: row.get("id"),
             name: row.get("name"),
@@ -146,7 +151,9 @@ pub async fn auth_me(State(state): State<Arc<StoreState>>, headers: HeaderMap) -
         .await
     {
         Ok(c) => c,
-        Err(_) => return ApiError(StatusCode::INTERNAL_SERVER_ERROR, "database_error").into_response(),
+        Err(_) => {
+            return ApiError(StatusCode::INTERNAL_SERVER_ERROR, "database_error").into_response()
+        }
     };
     if user_count == 0 {
         return (
@@ -163,9 +170,10 @@ pub async fn auth_me(State(state): State<Arc<StoreState>>, headers: HeaderMap) -
         Ok(sess) => {
             let mut resp = Json(json!({
                 "authenticated": true,
+                "mfa_enrollment_required": sess.mfa_enrollment_required,
                 "user": sess.user.to_json(),
                 "csrf_token": sess.csrf,
-                "capabilities": capabilities_json(&cfg, sess.user.is_admin, false)
+                "capabilities": session_capabilities(&cfg, sess.user.is_admin, sess.mfa_enrollment_required)
             }))
             .into_response();
             if let Ok(hv) = HeaderValue::from_str(&sess.csrf) {
@@ -191,20 +199,13 @@ pub async fn auth_setup(
     let password = validate_password(body["password"].as_str().unwrap_or_default())?;
     let email = body["email"].as_str().unwrap_or_default().trim().to_owned();
 
-    let mut tx = state.auth_db.begin().await?;
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(&mut *tx)
-        .await?;
-    if count > 0 {
-        return Err(ApiError(StatusCode::CONFLICT, "setup_already_completed"));
-    }
-
     let id = uuid::Uuid::new_v4().to_string();
     let stamp = now_rfc3339();
-    let pw_hash = hash_password(password)?;
-    sqlx::query(
+    let pw_hash = hash_password_async(password).await?;
+    let mut tx = state.auth_db.begin().await?;
+    let created=sqlx::query(
         "INSERT INTO users(id, name, email, is_admin, status, password_hash, created_at, updated_at)
-         VALUES(?, ?, ?, 1, 1, ?, ?, ?)",
+         SELECT ?, ?, ?, 1, 1, ?, ?, ? WHERE NOT EXISTS(SELECT 1 FROM users)",
     )
     .bind(&id)
     .bind(&username)
@@ -213,7 +214,10 @@ pub async fn auth_setup(
     .bind(&stamp)
     .bind(&stamp)
     .execute(&mut *tx)
-    .await?;
+    .await?.rows_affected();
+    if created != 1 {
+        return Err(ApiError(StatusCode::CONFLICT, "setup_already_completed"));
+    }
     tx.commit().await?;
 
     let _ = audit_event(&state.auth_db, &id, "store.setup_completed", &username).await;
@@ -227,9 +231,10 @@ pub async fn auth_setup(
 
     let mut resp = Json(json!({
         "authenticated": true,
+        "mfa_enrollment_required": cfg.require_mfa,
         "user": user.to_json(),
         "csrf_token": csrf,
-        "capabilities": capabilities_json(&cfg, true, false)
+        "capabilities": session_capabilities(&cfg, true, cfg.require_mfa)
     }))
     .into_response();
     resp.headers_mut().insert(
@@ -249,11 +254,14 @@ pub async fn auth_login(
     same_origin(&cfg, &headers)?;
 
     if let Some(challenge_token) = body["challenge"].as_str().filter(|s| !s.is_empty()) {
-        check_limit(&state.auth_db, "login:mfa", 12, 300).await?;
+        if challenge_token.len() != 64 {
+            return Err(unauthorized("invalid_or_expired_code"));
+        }
+        check_limit(&state.auth_db, "login:mfa:global", 120, 300).await?;
         let chal_hash = keyed_digest(&cfg.secret_key, challenge_token);
         let ts = now_unix();
         let row = sqlx::query(
-            "SELECT c.user_id, c.expires, u.name, u.email, u.is_admin, u.status
+            "SELECT c.user_id, c.expires, u.name, u.email, u.is_admin, u.status, u.password_hash
              FROM challenges c JOIN users u ON u.id = c.user_id
              WHERE c.id = ?",
         )
@@ -266,16 +274,31 @@ pub async fn auth_login(
             return Err(unauthorized("invalid_or_expired_code"));
         }
         let user_id: String = row.get("user_id");
+        check_limit(&state.auth_db, &format!("login:mfa:{user_id}"), 12, 300).await?;
         let code = body["code"].as_str().unwrap_or_default();
         if !verify_totp_or_recovery(&state, &user_id, code, false).await? {
             return Err(unauthorized("invalid_or_expired_code"));
         }
-        sqlx::query("DELETE FROM challenges WHERE id = ?")
+        if sqlx::query("DELETE FROM challenges WHERE id = ? AND expires>?")
             .bind(&chal_hash)
+            .bind(ts)
             .execute(&state.auth_db)
-            .await?;
+            .await?
+            .rows_affected()
+            != 1
+        {
+            return Err(unauthorized("invalid_or_expired_code"));
+        }
 
-        let (raw_sid, csrf) = issue_session(&state.auth_db, &cfg.secret_key, &user_id).await?;
+        let verified_hash: String = row.get("password_hash");
+        let (raw_sid, csrf) = issue_session_for_credentials(
+            &state.auth_db,
+            &cfg.secret_key,
+            &user_id,
+            Some(&verified_hash),
+        )
+        .await?
+        .ok_or_else(|| unauthorized("invalid_credentials"))?;
         let is_admin = row.get::<i64, _>("is_admin") == 1;
         let user = StoreUser {
             id: user_id.clone(),
@@ -284,14 +307,15 @@ pub async fn auth_login(
             is_admin,
         };
         let _ = audit_event(&state.auth_db, &user_id, "auth.login_mfa", &user.name).await;
-        return Ok(build_login_response(&cfg, &user, &raw_sid, &csrf));
+        return Ok(build_login_response(&cfg, &user, &raw_sid, &csrf, false));
     }
 
     let username = body["username"].as_str().unwrap_or_default().trim();
     let password = body["password"].as_str().unwrap_or_default();
-    if username.is_empty() || password.is_empty() {
+    if username.is_empty() || username.len() > 100 || password.is_empty() || password.len() > 128 {
         return Err(unauthorized("invalid_credentials"));
     }
+    check_limit(&state.auth_db, "login:store:global", 120, 300).await?;
     check_limit(
         &state.auth_db,
         &format!("login:{}", username.to_ascii_lowercase()),
@@ -309,31 +333,34 @@ pub async fn auth_login(
 
     let Some(r) = row else {
         // Perform constant work parity even on unknown user.
-        let _ = hash_password("dummy-timing-balance-password");
+        let _ = hash_password_async("dummy-timing-balance-password").await;
         return Err(unauthorized("invalid_credentials"));
     };
 
     let stored_hash: String = r.get("password_hash");
-    if r.get::<i64, _>("status") != 1 || !verify_password(&stored_hash, password) {
+    if !verify_password_async(&stored_hash, password).await? || r.get::<i64, _>("status") != 1 {
         return Err(unauthorized("invalid_credentials"));
     }
 
     let user_id: String = r.get("id");
-    let mfa_enabled: Option<i64> =
-        sqlx::query_scalar("SELECT enabled FROM mfa WHERE user_id = ?")
-            .bind(&user_id)
-            .fetch_optional(&state.auth_db)
-            .await?;
+    let mfa_enabled: Option<i64> = sqlx::query_scalar("SELECT enabled FROM mfa WHERE user_id = ?")
+        .bind(&user_id)
+        .fetch_optional(&state.auth_db)
+        .await?;
 
     if mfa_enabled == Some(1) {
         let raw_challenge = random_token();
         let chal_hash = keyed_digest(&cfg.secret_key, &raw_challenge);
-        sqlx::query("INSERT INTO challenges(id, user_id, expires) VALUES(?, ?, ?)")
-            .bind(&chal_hash)
-            .bind(&user_id)
-            .bind(now_unix() + 300)
+        sqlx::query("DELETE FROM challenges WHERE expires<=?")
+            .bind(now_unix())
             .execute(&state.auth_db)
             .await?;
+        let issued=sqlx::query("INSERT INTO challenges(id,user_id,expires) SELECT ?,id,? FROM users WHERE id=? AND status=1 AND password_hash=?")
+            .bind(&chal_hash).bind(now_unix()+300).bind(&user_id).bind(&stored_hash)
+            .execute(&state.auth_db).await?.rows_affected();
+        if issued != 1 {
+            return Err(unauthorized("invalid_credentials"));
+        }
         return Ok(Json(json!({
             "mfa_required": true,
             "challenge": raw_challenge,
@@ -349,9 +376,22 @@ pub async fn auth_login(
         email: r.get("email"),
         is_admin,
     };
-    let (raw_sid, csrf) = issue_session(&state.auth_db, &cfg.secret_key, &user_id).await?;
+    let (raw_sid, csrf) = issue_session_for_credentials(
+        &state.auth_db,
+        &cfg.secret_key,
+        &user_id,
+        Some(&stored_hash),
+    )
+    .await?
+    .ok_or_else(|| unauthorized("invalid_credentials"))?;
     let _ = audit_event(&state.auth_db, &user_id, "auth.login", &user.name).await;
-    Ok(build_login_response(&cfg, &user, &raw_sid, &csrf))
+    Ok(build_login_response(
+        &cfg,
+        &user,
+        &raw_sid,
+        &csrf,
+        cfg.require_mfa,
+    ))
 }
 
 fn build_login_response(
@@ -359,12 +399,14 @@ fn build_login_response(
     user: &StoreUser,
     raw_sid: &str,
     csrf: &str,
+    mfa_enrollment_required: bool,
 ) -> Response {
     let mut resp = Json(json!({
         "authenticated": true,
+        "mfa_enrollment_required": mfa_enrollment_required,
         "user": user.to_json(),
         "csrf_token": csrf,
-        "capabilities": capabilities_json(cfg, user.is_admin, false)
+        "capabilities": session_capabilities(cfg, user.is_admin, mfa_enrollment_required)
     }))
     .into_response();
     resp.headers_mut().insert(
@@ -372,6 +414,86 @@ fn build_login_response(
         session_cookie_header(raw_sid, cfg.cookie_secure, false),
     );
     resp
+}
+
+fn session_capabilities(cfg: &crate::config::StoreConfig, admin: bool, enrollment: bool) -> Value {
+    let mut result = capabilities_json(cfg, admin, false);
+    result["mfa_enrollment_required"] = json!(enrollment);
+    result
+}
+
+/// Enforce mandatory MFA without locking new operators out of the enrollment flow.
+pub fn require_business_access(sess: &StoreSession) -> ApiResult<()> {
+    if sess.mfa_enrollment_required {
+        return Err(ApiError(StatusCode::FORBIDDEN, "mfa_enrollment_required"));
+    }
+    Ok(())
+}
+
+/// `POST /birdesk/v1/auth/password` — authenticated self-service password rotation.
+pub async fn change_password(
+    State(state): State<Arc<StoreState>>,
+    Extension(sess): Extension<StoreSession>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    check_limit(
+        &state.auth_db,
+        &format!("password-change:{}", sess.user.id),
+        5,
+        300,
+    )
+    .await?;
+    let current = body["current_password"].as_str().unwrap_or_default();
+    let new = validate_password(body["new_password"].as_str().unwrap_or_default())?;
+    if current.is_empty() || current.len() > 128 || constant_eq(current, new) {
+        return Err(bad("invalid_password_change"));
+    }
+    let stored: String =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id=? AND status=1")
+            .bind(&sess.user.id)
+            .fetch_one(&state.auth_db)
+            .await?;
+    if !verify_password_async(&stored, current).await? {
+        return Err(unauthorized("invalid_credentials"));
+    }
+    let next_hash = hash_password_async(new).await?;
+    let mut tx = state.auth_db.begin().await?;
+    let changed =
+        sqlx::query("UPDATE users SET password_hash=?,updated_at=? WHERE id=? AND password_hash=?")
+            .bind(next_hash)
+            .bind(now_rfc3339())
+            .bind(&sess.user.id)
+            .bind(stored)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if changed != 1 {
+        return Err(ApiError(StatusCode::CONFLICT, "password_changed"));
+    }
+    for query in [
+        "DELETE FROM sessions WHERE user_id=?",
+        "DELETE FROM challenges WHERE user_id=?",
+    ] {
+        sqlx::query(query)
+            .bind(&sess.user.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    let _ = audit_event(
+        &state.auth_db,
+        &sess.user.id,
+        "user.password_changed",
+        &sess.user.id,
+    )
+    .await;
+    let cfg = state.config.read().await;
+    let mut resp = Json(json!({"ok":true,"reauthenticate":true})).into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        session_cookie_header("", cfg.cookie_secure, true),
+    );
+    Ok(resp)
 }
 
 /// `POST /birdesk/v1/auth/logout` — deletes active session and expires cookie.
@@ -384,7 +506,13 @@ pub async fn auth_logout(
         .bind(&sess.session_hash)
         .execute(&state.auth_db)
         .await?;
-    let _ = audit_event(&state.auth_db, &sess.user.id, "auth.logout", &sess.user.name).await;
+    let _ = audit_event(
+        &state.auth_db,
+        &sess.user.id,
+        "auth.logout",
+        &sess.user.name,
+    )
+    .await;
     let mut resp = StatusCode::NO_CONTENT.into_response();
     resp.headers_mut().insert(
         header::SET_COOKIE,
@@ -449,7 +577,7 @@ pub async fn create_user(
 
     let id = uuid::Uuid::new_v4().to_string();
     let stamp = now_rfc3339();
-    let pw_hash = hash_password(password)?;
+    let pw_hash = hash_password_async(password).await?;
     sqlx::query(
         "INSERT INTO users(id, name, email, is_admin, status, password_hash, created_at, updated_at)
          VALUES(?, ?, ?, ?, 1, ?, ?, ?)",
@@ -488,9 +616,14 @@ pub async fn update_user(
     if id == sess.user.id && (body["status"] == 0 || body["is_admin"] == false) {
         return Err(bad("cannot_disable_own_admin"));
     }
+    let mut tx = state.auth_db.begin().await?;
+    sqlx::query("UPDATE users SET updated_at=updated_at WHERE id=?")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
     let existing = sqlx::query("SELECT email, is_admin, status FROM users WHERE id = ?")
         .bind(&id)
-        .fetch_optional(&state.auth_db)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or(ApiError(StatusCode::NOT_FOUND, "not_found"))?;
 
@@ -507,21 +640,42 @@ pub async fn update_user(
         .map(|n| if n == 0 { 0 } else { 1 })
         .unwrap_or_else(|| existing.get("status"));
 
-    sqlx::query("UPDATE users SET email = ?, is_admin = ?, status = ?, updated_at = ? WHERE id = ?")
-        .bind(&email)
-        .bind(is_admin)
-        .bind(status)
-        .bind(now_rfc3339())
-        .bind(&id)
-        .execute(&state.auth_db)
-        .await?;
+    if existing.get::<i64, _>("is_admin") == 1
+        && existing.get::<i64, _>("status") == 1
+        && (is_admin != 1 || status != 1)
+    {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin=1 AND status=1")
+                .fetch_one(&mut *tx)
+                .await?;
+        if count <= 1 {
+            return Err(bad("cannot_disable_last_admin"));
+        }
+    }
+    sqlx::query(
+        "UPDATE users SET email = ?, is_admin = ?, status = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(&email)
+    .bind(is_admin)
+    .bind(status)
+    .bind(now_rfc3339())
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
 
     if status == 0 {
         sqlx::query("DELETE FROM sessions WHERE user_id = ?")
             .bind(&id)
-            .execute(&state.auth_db)
+            .execute(&mut *tx)
             .await?;
     }
+    if status == 0 {
+        sqlx::query("DELETE FROM challenges WHERE user_id=?")
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     let _ = audit_event(&state.auth_db, &sess.user.id, "user.updated", &id).await;
     Ok(Json(json!({ "ok": true })))
 }
@@ -537,12 +691,13 @@ pub async fn reset_password(
         return Err(ApiError(StatusCode::FORBIDDEN, "administrator_required"));
     }
     let password = validate_password(body["password"].as_str().unwrap_or_default())?;
-    let pw_hash = hash_password(password)?;
+    let pw_hash = hash_password_async(password).await?;
+    let mut tx = state.auth_db.begin().await?;
     let n = sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
         .bind(&pw_hash)
         .bind(now_rfc3339())
         .bind(&id)
-        .execute(&state.auth_db)
+        .execute(&mut *tx)
         .await?
         .rows_affected();
     if n != 1 {
@@ -551,8 +706,13 @@ pub async fn reset_password(
     sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id != ?")
         .bind(&id)
         .bind(&sess.session_hash)
-        .execute(&state.auth_db)
+        .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM challenges WHERE user_id=?")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     let _ = audit_event(&state.auth_db, &sess.user.id, "user.password_reset", &id).await;
     Ok(Json(json!({ "ok": true })))
 }
@@ -590,20 +750,101 @@ pub async fn releases_all(Extension(_sess): Extension<StoreSession>) -> Json<Val
     Json(json!({ "items": [] }))
 }
 
-/// `GET /birdesk/v1/tickets` — list local shop intake / support tickets.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct TicketQuery {
+    limit: Option<i64>,
+    offset: i64,
+    q: String,
+    status: String,
+}
+
+fn ticket_filters(query: &mut QueryBuilder<Sqlite>, args: &TicketQuery, open_only: bool) {
+    query.push(" WHERE 1=1");
+    if !args.q.trim().is_empty() {
+        let escaped = args
+            .q
+            .trim()
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let search = format!("%{escaped}%");
+        query.push(" AND (");
+        for (index, field) in [
+            "customer_name",
+            "email",
+            "phone",
+            "device_id",
+            "subject",
+            "description",
+            "CAST(number AS TEXT)",
+        ]
+        .iter()
+        .enumerate()
+        {
+            if index > 0 {
+                query.push(" OR ");
+            }
+            query
+                .push(*field)
+                .push(" LIKE ")
+                .push_bind(search.clone())
+                .push(" ESCAPE '\\'");
+        }
+        query.push(")");
+    }
+    if open_only || args.status == "open" {
+        query.push(" AND status NOT IN ('resolved','closed')");
+    } else if args.status == "closed" {
+        query.push(" AND status IN ('resolved','closed')");
+    } else if !args.status.is_empty() && args.status != "all" {
+        query.push(" AND status=").push_bind(args.status.clone());
+    }
+}
+
+/// Search/paginate on the server. Lists include comment counts, details fetch comments once.
 pub async fn list_tickets(
     State(state): State<Arc<StoreState>>,
     Extension(_sess): Extension<StoreSession>,
+    Query(args): Query<TicketQuery>,
 ) -> ApiResult<Json<Value>> {
-    let rows = sqlx::query("SELECT * FROM support_requests ORDER BY number DESC LIMIT 500")
-        .fetch_all(&state.auth_db)
-        .await?;
-    let mut items = Vec::with_capacity(rows.len());
-    for row in rows {
-        items.push(ticket_json(&state, row).await?);
+    if args.q.len() > 256
+        || !matches!(
+            args.status.as_str(),
+            "" | "all"
+                | "open"
+                | "closed"
+                | "new"
+                | "in_progress"
+                | "waiting_customer"
+                | "resolved"
+        )
+    {
+        return Err(bad("invalid_ticket_filter"));
     }
-    let total = items.len();
-    Ok(Json(json!({ "items": items, "total": total })))
+    let limit = args.limit.unwrap_or(50).clamp(1, 100);
+    let offset = args.offset.max(0);
+    let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM support_requests");
+    ticket_filters(&mut count, &args, false);
+    let total: i64 = count.build_query_scalar().fetch_one(&state.auth_db).await?;
+    let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM support_requests");
+    ticket_filters(&mut count, &args, true);
+    let open_count: i64 = count.build_query_scalar().fetch_one(&state.auth_db).await?;
+    let mut query=QueryBuilder::<Sqlite>::new(
+        "SELECT r.*,(SELECT COUNT(*) FROM support_comments c WHERE c.ticket_id=r.id) comment_count FROM support_requests r"
+    );
+    ticket_filters(&mut query, &args, false);
+    query
+        .push(" ORDER BY number DESC,id DESC LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+    let rows = query.build().fetch_all(&state.auth_db).await?;
+    let items: Vec<Value> = rows.iter().map(ticket_summary).collect();
+    Ok(Json(
+        json!({"items":items,"total":total,"limit":limit,"offset":offset,
+        "has_more":offset.saturating_add(items.len() as i64)<total,"open_count":open_count}),
+    ))
 }
 
 /// `GET /birdesk/v1/tickets/{id}` — ticket details with internal and public comments.
@@ -723,8 +964,15 @@ async fn ticket_json(state: &StoreState, row: sqlx::sqlite::SqliteRow) -> ApiRes
         })
         .collect();
 
-    Ok(json!({
-        "id": id,
+    let mut result = ticket_summary(&row);
+    result["comments"] = json!(comment_values);
+    result["comment_count"] = json!(result["comments"].as_array().map_or(0, Vec::len));
+    Ok(result)
+}
+
+fn ticket_summary(row: &sqlx::sqlite::SqliteRow) -> Value {
+    json!({
+        "id": row.get::<String,_>("id"),
         "number": row.get::<i64, _>("number").to_string(),
         "name": row.get::<String, _>("customer_name"),
         "email": row.get::<String, _>("email"),
@@ -736,7 +984,7 @@ async fn ticket_json(state: &StoreState, row: sqlx::sqlite::SqliteRow) -> ApiRes
         "status": row.get::<String, _>("status"),
         "created_at": row.get::<String, _>("created_at"),
         "updated_at": row.get::<String, _>("updated_at"),
-        "priority": "normal",
-        "comments": comment_values
-    }))
+        "priority": "normal", "comments":[],
+        "comment_count":row.try_get::<i64,_>("comment_count").unwrap_or(0)
+    })
 }

@@ -111,12 +111,11 @@ impl StoreConfig {
             Some(v) => StoreMode::parse(&v)?,
             None => StoreMode::Standalone,
         };
-        let http_bind = get("BIRDESK_HTTP_BIND")
-            .unwrap_or_else(|| mode.default_bind().to_owned());
+        let http_bind = get("BIRDESK_HTTP_BIND").unwrap_or_else(|| mode.default_bind().to_owned());
         validate_bind(&http_bind, mode)?;
 
-        let public_url = get("BIRDESK_PUBLIC_URL")
-            .unwrap_or_else(|| default_public_url(mode, &http_bind));
+        let public_url =
+            get("BIRDESK_PUBLIC_URL").unwrap_or_else(|| default_public_url(mode, &http_bind));
         validate_public_url(&public_url)?;
 
         let secret_hex = get("BIRDESK_SECRET_KEY")
@@ -128,6 +127,9 @@ impl StoreConfig {
             .transpose()?
             .unwrap_or_else(|| public_url.starts_with("https://"));
 
+        if cookie_secure != public_url.starts_with("https://") {
+            bail!("BIRDESK_COOKIE_SECURE must match the public URL scheme (true for HTTPS, false for explicit HTTP)");
+        }
         let require_mfa = get("BIRDESK_REQUIRE_MFA")
             .map(|v| parse_bool(&v))
             .transpose()?
@@ -202,8 +204,8 @@ pub fn generate_initial_password() -> String {
 /// Decode a 64-char hex string into `[u8; 32]`.
 pub fn decode_secret_key(hex_str: &str) -> Result<[u8; 32]> {
     let bytes = hex::decode(hex_str.trim()).context("Invalid BIRDESK_SECRET_KEY hex")?;
-    if bytes.len() != 32 {
-        bail!("BIRDESK_SECRET_KEY must be 32 bytes (64 hex characters)");
+    if bytes.len() != 32 || bytes.iter().all(|v| *v == 0) {
+        bail!("BIRDESK_SECRET_KEY must be a nonzero 32-byte value (64 hex characters)");
     }
     let mut out = [0u8; 32];
     out.copy_from_slice(&bytes);
@@ -237,6 +239,13 @@ pub fn validate_public_url(raw: &str) -> Result<()> {
     }
     if parsed.host_str().is_none() {
         bail!("BIRDESK_PUBLIC_URL must include a hostname or IP");
+    }
+    if parsed.path() != "/"
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || raw.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        bail!("BIRDESK_PUBLIC_URL must be an origin without path, query, fragment or whitespace");
     }
     Ok(())
 }
@@ -418,20 +427,13 @@ fn parse_bool(value: &str) -> Result<bool> {
 pub fn write_private_file_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent)?;
-    let tmp = parent.join(format!(
-        ".{}.tmp-{}",
-        target
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("file"),
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::write(&tmp, bytes)?;
+    use std::io::Write;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    // NamedTempFile is created private (0600 on Unix), before any secret is written.
+    tmp.persist(target).map_err(|error| error.error)?;
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-    }
-    std::fs::rename(&tmp, target)?;
+    std::fs::File::open(parent)?.sync_all()?;
     Ok(())
 }

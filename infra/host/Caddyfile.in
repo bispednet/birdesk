@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT
+# Origin for Cloudflare Tunnel. All listeners stay on loopback.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+(downloads) {
+	root * @ROOT@/distribution/bisped-downloads/public
+	@internal path /bootstrap.php /.git* /.env* /private/* /runtime/*
+	respond @internal 404
+	php_fastcgi 127.0.0.1:9080 {
+		read_timeout 300s
+	}
+	file_server
+}
+
+http://:8080 {
+	bind 127.0.0.1
+	header -Server
+	handle /ws/id {
+		reverse_proxy 127.0.0.1:21118
+	}
+	handle /ws/relay {
+		reverse_proxy 127.0.0.1:21119
+	}
+	handle_path /build/* {
+		root * @ROOT@/runtime/downloads/build
+		header Content-Disposition attachment
+		header Cache-Control no-store
+		header X-Content-Type-Options nosniff
+		file_server
+	}
+	redir /assistenza /assistenza/ 308
+	handle_path /assistenza/* {
+		import downloads
+	}
+	handle {
+		import downloads
+	}
+}

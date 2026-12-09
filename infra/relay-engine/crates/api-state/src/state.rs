@@ -184,16 +184,19 @@ impl ApiState {
             _ => return None,
         };
 
-        if !password_info.check(db_password_info) {
+        let verified_hash = db_password_info.password.clone();
+        if !password_info.check_async(db_password_info).await {
             return None;
         }
 
         drop(conn);
 
         let current_user = self.db.current_birdesk_user(&user_id).await?;
-        let access_token = self
-            .get_access_token(user_id, username, db_user_info.admin)
-            .await;
+        let access_token = Token::new_random();
+        if !self.db.save_session_for_password(&access_token, &user_id, &verified_hash).await {
+            return None;
+        }
+        self.register_session(access_token, user_id, username, db_user_info.admin).await;
 
         Some((
             current_user,

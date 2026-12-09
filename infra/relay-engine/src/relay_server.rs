@@ -8,7 +8,7 @@ use hbb_common::{
     protobuf::Message as _,
     rendezvous_proto::*,
     sleep,
-    tcp::{listen_any, FramedStream},
+    tcp::FramedStream,
     timeout,
     tokio::{
         self,
@@ -35,6 +35,10 @@ lazy_static::lazy_static! {
     static ref USAGE: RwLock<HashMap<String, Usage>> = Default::default();
     static ref BLACKLIST: RwLock<HashSet<String>> = Default::default();
     static ref BLOCKLIST: RwLock<HashSet<String>> = Default::default();
+    static ref CONNECTIONS: std::sync::Arc<tokio::sync::Semaphore> =
+        std::sync::Arc::new(tokio::sync::Semaphore::new(1024));
+    static ref WS_CONNECTIONS: std::sync::Arc<tokio::sync::Semaphore> =
+        std::sync::Arc::new(tokio::sync::Semaphore::new(32));
 }
 
 static DOWNGRADE_THRESHOLD_100: AtomicUsize = AtomicUsize::new(66); // 0.66
@@ -85,7 +89,7 @@ pub async fn start(port: &str, key: &str) -> ResultType<()> {
     let main_task = async move {
         loop {
             log::info!("Start");
-            io_loop(listen_any(port).await?, listen_any(port2).await?, &key).await;
+            io_loop(crate::common::listen_native(port).await?, crate::common::listen_native(port2).await?, &key).await;
         }
     };
     let listen_signal = crate::common::listen_signal();
@@ -363,10 +367,19 @@ async fn handle_connection(
     key: &str,
     ws: bool,
 ) {
+    let Ok(permit) = CONNECTIONS.clone().try_acquire_owned() else {
+        log::warn!("birdesk relay connection capacity reached");
+        return;
+    };
+    let ws_permit = if ws { match WS_CONNECTIONS.clone().try_acquire_owned() {
+        Ok(permit) => Some(permit), Err(_) => return,
+    }} else { None };
     let ip = hbb_common::try_into_v4(addr).ip();
-    if !ws && ip.is_loopback() {
+    if !ws && ip.is_loopback()
+        && std::env::var("BIRDESK_ENABLE_LEGACY_RELAY_CONSOLE").as_deref() == Ok("1") {
         let limiter = limiter.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             let mut stream = stream;
             let mut buffer = [0; 1024];
             if let Ok(Ok(n)) = timeout(1000, stream.read(&mut buffer[..])).await {
@@ -386,6 +399,8 @@ async fn handle_connection(
     let key = key.to_owned();
     let limiter = limiter.clone();
     tokio::spawn(async move {
+        let _permit = permit;
+        let _ws_permit = ws_permit;
         allow_err!(make_pair(stream, addr, &key, limiter, ws).await);
     });
 }
@@ -399,10 +414,18 @@ async fn make_pair(
 ) -> ResultType<()> {
     if ws {
         // A public caller cannot override its source address with X-Forwarded-For.
-        let ws_stream = tokio_tungstenite::accept_async(stream).await?;
+        let config = tungstenite::protocol::WebSocketConfig {
+            max_message_size: Some(16 * 1024 * 1024),
+            max_frame_size: Some(16 * 1024 * 1024),
+            ..Default::default()
+        };
+        let ws_stream = timeout(10_000,
+            tokio_tungstenite::accept_async_with_config(stream, Some(config))).await??;
         make_pair_(ws_stream, addr, key, limiter).await;
     } else {
-        make_pair_(FramedStream::from(stream, addr), addr, key, limiter).await;
+        let mut stream = FramedStream::from(stream, addr);
+        stream.0.codec_mut().set_max_packet_length(16 * 1024);
+        make_pair_(stream, addr, key, limiter).await;
     }
     Ok(())
 }
@@ -410,6 +433,7 @@ async fn make_pair(
 async fn make_pair_(stream: impl StreamTrait, addr: SocketAddr, key: &str, limiter: Limiter) {
     let mut stream = stream;
     if let Ok(Some(Ok(bytes))) = timeout(30_000, stream.recv()).await {
+        if bytes.len() > 16 * 1024 { return; }
         if let Ok(msg_in) = RendezvousMessage::parse_from_bytes(&bytes) {
             if let Some(rendezvous_message::Union::RequestRelay(rf)) = msg_in.union {
                 if !key.is_empty() && rf.licence_key != key {
@@ -420,6 +444,7 @@ async fn make_pair_(stream: impl StreamTrait, addr: SocketAddr, key: &str, limit
                     log::trace!("birdesk rejected an ungranted relay connection");
                     return;
                 }
+                stream.set_authorized();
                 if !rf.uuid.is_empty() {
                     let mut peer = PEERS.lock().await.remove(&rf.uuid);
                     if let Some(peer) = peer.as_mut() {
@@ -581,6 +606,7 @@ trait StreamTrait: Send + Sync + 'static {
     async fn send_raw(&mut self, bytes: Bytes) -> ResultType<()>;
     fn is_ws(&self) -> bool;
     fn set_raw(&mut self);
+    fn set_authorized(&mut self);
 }
 
 #[async_trait]
@@ -599,6 +625,9 @@ impl StreamTrait for FramedStream {
 
     fn set_raw(&mut self) {
         self.set_raw();
+    }
+    fn set_authorized(&mut self) {
+        self.0.codec_mut().set_max_packet_length(64 * 1024 * 1024);
     }
 }
 
@@ -633,4 +662,5 @@ impl StreamTrait for tokio_tungstenite::WebSocketStream<TcpStream> {
     }
 
     fn set_raw(&mut self) {}
+    fn set_authorized(&mut self) {}
 }

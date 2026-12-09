@@ -38,7 +38,9 @@ fn decode_base32(input: &str) -> Option<Vec<u8>> {
     let mut acc: u32 = 0;
     let mut bits = 0u8;
     for ch in input.bytes().filter(|b| *b != b'=' && *b != b' ') {
-        let idx = BASE32_ALPHABET.iter().position(|&x| x == ch.to_ascii_uppercase())?;
+        let idx = BASE32_ALPHABET
+            .iter()
+            .position(|&x| x == ch.to_ascii_uppercase())?;
         acc = (acc << 5) | (idx as u32);
         bits += 5;
         if bits >= 8 {
@@ -110,11 +112,13 @@ pub async fn verify_totp_or_recovery(
             if let Some(expected) = compute_totp(&secret, step as u64) {
                 if bool::from(expected.as_bytes().ct_eq(normalized.as_bytes())) {
                     let updated = sqlx::query(
-                        "UPDATE mfa SET last_counter = ? WHERE user_id = ? AND last_counter < ?",
+                        "UPDATE mfa SET last_counter = ? WHERE user_id = ? AND last_counter < ? AND secret=? AND enabled=?",
                     )
                     .bind(step)
                     .bind(user_id)
                     .bind(step)
+                    .bind(&sealed)
+                    .bind(if pending {0} else {1})
                     .execute(&state.auth_db)
                     .await?
                     .rows_affected();
@@ -164,7 +168,13 @@ pub async fn mfa_enroll_start(
     Extension(sess): Extension<StoreSession>,
 ) -> ApiResult<Json<Value>> {
     let cfg = state.config.read().await.clone();
-    check_limit(&state.auth_db, &format!("mfa-enroll:{}", sess.user.id), 5, 300).await?;
+    check_limit(
+        &state.auth_db,
+        &format!("mfa-enroll:{}", sess.user.id),
+        5,
+        300,
+    )
+    .await?;
     let mut bytes = [0u8; 20];
     rand::thread_rng().fill_bytes(&mut bytes);
     let secret = encode_base32(&bytes);
@@ -202,17 +212,25 @@ pub async fn mfa_enroll_confirm(
     Json(body): Json<Value>,
 ) -> ApiResult<Json<Value>> {
     let cfg = state.config.read().await.clone();
-    check_limit(&state.auth_db, &format!("mfa-confirm:{}", sess.user.id), 8, 300).await?;
+    check_limit(
+        &state.auth_db,
+        &format!("mfa-confirm:{}", sess.user.id),
+        8,
+        300,
+    )
+    .await?;
     let code = body["code"].as_str().unwrap_or_default();
     if !verify_totp_or_recovery(&state, &sess.user.id, code, true).await? {
         return Err(denied());
     }
 
     let mut tx = state.auth_db.begin().await?;
-    sqlx::query("UPDATE mfa SET enabled = 1, pending_expires = 0 WHERE user_id = ?")
-        .bind(&sess.user.id)
-        .execute(&mut *tx)
-        .await?;
+    let enabled = sqlx::query("UPDATE mfa SET enabled=1,pending_expires=0 WHERE user_id=? AND enabled=0 AND pending_expires>? AND last_counter>=?")
+        .bind(&sess.user.id).bind(now_unix()).bind(now_unix()/30-1)
+        .execute(&mut *tx).await?.rows_affected();
+    if enabled != 1 {
+        return Err(bad("mfa_enrollment_changed"));
+    }
     sqlx::query("DELETE FROM recovery WHERE user_id = ?")
         .bind(&sess.user.id)
         .execute(&mut *tx)
@@ -251,7 +269,16 @@ pub async fn mfa_disable(
     Extension(sess): Extension<StoreSession>,
     Json(body): Json<Value>,
 ) -> ApiResult<Json<Value>> {
-    check_limit(&state.auth_db, &format!("mfa-disable:{}", sess.user.id), 5, 300).await?;
+    if state.config.read().await.require_mfa {
+        return Err(bad("mfa_required_by_policy"));
+    }
+    check_limit(
+        &state.auth_db,
+        &format!("mfa-disable:{}", sess.user.id),
+        5,
+        300,
+    )
+    .await?;
     let code = body["code"].as_str().unwrap_or_default();
     if !verify_totp_or_recovery(&state, &sess.user.id, code, false).await? {
         return Err(denied());
@@ -267,4 +294,65 @@ pub async fn mfa_disable(
     tx.commit().await?;
     let _ = audit_event(&state.auth_db, &sess.user.id, "mfa.disabled", &sess.user.id).await;
     Ok(Json(json!({ "enabled": false, "reauthenticate": true })))
+}
+
+/// Rotate recovery codes after proving the current second factor; remains available
+/// when mandatory-MFA policy forbids disabling/re-enrolling the authenticator.
+pub async fn mfa_regenerate_recovery(
+    State(state): State<Arc<StoreState>>,
+    Extension(sess): Extension<StoreSession>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    check_limit(
+        &state.auth_db,
+        &format!("mfa-recovery:{}", sess.user.id),
+        5,
+        300,
+    )
+    .await?;
+    if !verify_totp_or_recovery(
+        &state,
+        &sess.user.id,
+        body["code"].as_str().unwrap_or_default(),
+        false,
+    )
+    .await?
+    {
+        return Err(denied());
+    }
+    let cfg = state.config.read().await.clone();
+    let mut tx = state.auth_db.begin().await?;
+    sqlx::query("DELETE FROM recovery WHERE user_id=?")
+        .bind(&sess.user.id)
+        .execute(&mut *tx)
+        .await?;
+    let enabled: i64 = sqlx::query_scalar("SELECT enabled FROM mfa WHERE user_id=?")
+        .bind(&sess.user.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if enabled != 1 {
+        return Err(bad("mfa_not_enabled"));
+    }
+    let mut codes = Vec::with_capacity(8);
+    for _ in 0..8 {
+        let mut bytes = [0u8; 10];
+        rand::thread_rng().fill_bytes(&mut bytes);
+        let code = hex::encode(bytes);
+        let digest = keyed_digest(&cfg.secret_key, &format!("{}:{code}", sess.user.id));
+        sqlx::query("INSERT INTO recovery(user_id,hash) VALUES(?,?)")
+            .bind(&sess.user.id)
+            .bind(digest)
+            .execute(&mut *tx)
+            .await?;
+        codes.push(code);
+    }
+    tx.commit().await?;
+    let _ = audit_event(
+        &state.auth_db,
+        &sess.user.id,
+        "mfa.recovery_rotated",
+        &sess.user.id,
+    )
+    .await;
+    Ok(Json(json!({"enabled":true,"recovery_codes":codes})))
 }

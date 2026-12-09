@@ -1,0 +1,28 @@
+name: BISPED PHP downloads
+on:
+  workflow_dispatch:
+  push:
+    paths: ['distribution/bisped-downloads/**', '.github/workflows/php-downloads.yml']
+  pull_request:
+    paths: ['distribution/bisped-downloads/**', '.github/workflows/php-downloads.yml']
+permissions:
+  contents: read
+jobs:
+  php-downloads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: PHP runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-common php-zip
+          php -r 'if (PHP_VERSION_ID < 80200 || PHP_INT_SIZE < 8 || !extension_loaded("sodium") || !extension_loaded("zip")) { exit(1); }'
+      - name: Lint, catalog and publisher tests
+        run: |
+          find distribution/bisped-downloads -name '*.php' -print0 | xargs -0 -n 1 php -l
+          php distribution/bisped-downloads/tests/run.php
+      - name: Real HTTP and update tests
+        run: python3 distribution/bisped-downloads/tests/test_http.py

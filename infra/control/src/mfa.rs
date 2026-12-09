@@ -48,53 +48,67 @@ fn totp(secret: &str, counter: i64) -> Option<String> {
     Some(format!("{:06}", v % 1_000_000))
 }
 pub(crate) async fn verify(c: &Control, id: &str, code: &str, pending: bool) -> ApiResult<bool> {
+    Ok(verify_proof(c, id, code, pending).await?.is_some())
+}
+
+// Return the exact encrypted secret that was verified. Enrollment/rotation must
+// compare this revision at commit time, so concurrent setup cannot swap secrets.
+async fn verify_proof(
+    c: &Control,
+    id: &str,
+    code: &str,
+    pending: bool,
+) -> ApiResult<Option<String>> {
     if code.len() > 64 {
-        return Ok(false);
+        return Ok(None);
     }
     let row =
         sqlx::query("SELECT secret,enabled,last_counter,pending_expires FROM mfa WHERE user_id=?")
             .bind(id)
             .fetch_optional(&c.db)
             .await?;
-    let Some(row) = row else { return Ok(false) };
+    let Some(row) = row else { return Ok(None) };
     if pending {
         if row.get::<i64, _>("enabled") != 0 || row.get::<i64, _>("pending_expires") < now() {
-            return Ok(false);
+            return Ok(None);
         }
     } else if row.get::<i64, _>("enabled") != 1 {
-        return Ok(false);
+        return Ok(None);
     }
-    let secret = c.unseal(&row.get::<String, _>("secret"))?;
+    let sealed: String = row.get("secret");
+    let secret = c.unseal(&sealed)?;
     if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
         for counter in [now() / 30 - 1, now() / 30, now() / 30 + 1] {
             if counter > row.get::<i64, _>("last_counter")
                 && totp(&secret, counter).is_some_and(|s| constant(&s, code))
             {
                 let n =
-                    sqlx::query("UPDATE mfa SET last_counter=? WHERE user_id=? AND last_counter<?")
+                    sqlx::query("UPDATE mfa SET last_counter=? WHERE user_id=? AND last_counter<? AND secret=? AND enabled=? AND (?=0 OR pending_expires>=?)")
                         .bind(counter)
                         .bind(id)
-                        .bind(counter)
+                        .bind(counter).bind(&sealed).bind(if pending {0}else{1})
+                        .bind(if pending {1}else{0}).bind(now())
                         .execute(&c.db)
                         .await?
                         .rows_affected();
-                return Ok(n == 1);
+                return Ok((n == 1).then_some(sealed));
             }
         }
     }
     if !pending {
-        let n = sqlx::query("DELETE FROM recovery WHERE user_id=? AND hash=?")
+        let n = sqlx::query("DELETE FROM recovery WHERE user_id=? AND hash=? AND EXISTS(SELECT 1 FROM mfa WHERE user_id=? AND secret=? AND enabled=1)")
             .bind(id)
             .bind(digest(format!(
                 "{id}:{}",
                 code.to_lowercase().replace(['-', ' '], "")
             )))
+            .bind(id).bind(&sealed)
             .execute(&c.db)
             .await?
             .rows_affected();
-        return Ok(n == 1);
+        return Ok((n == 1).then_some(sealed));
     }
-    Ok(false)
+    Ok(None)
 }
 pub async fn status(
     State(c): State<Arc<Control>>,
@@ -132,6 +146,19 @@ pub async fn enroll_start(
         json!({"secret":secret,"otpauth_uri":format!("otpauth://totp/{label}?secret={secret}&issuer=birdesk&algorithm=SHA1&digits=6&period=30"),"expires_in":600}),
     ))
 }
+async fn enable_pending(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+    proof: &str,
+) -> ApiResult<()> {
+    let enabled = sqlx::query("UPDATE mfa SET enabled=1,pending_expires=0 WHERE user_id=? AND secret=? AND enabled=0 AND pending_expires>=?")
+        .bind(id).bind(proof).bind(now()).execute(&mut **tx).await?.rows_affected();
+    if enabled != 1 {
+        return Err(ApiError(StatusCode::CONFLICT, "mfa_enrollment_changed"));
+    }
+    Ok(())
+}
+
 pub async fn enroll_confirm(
     State(c): State<Arc<Control>>,
     Extension(s): Extension<Session>,
@@ -139,14 +166,11 @@ pub async fn enroll_confirm(
 ) -> ApiResult<Json<Value>> {
     c.limit(&format!("mfa-confirm:{}", s.user.id), 8, 300)
         .await?;
-    if !verify(&c, &s.user.id, v["code"].as_str().unwrap_or_default(), true).await? {
-        return Err(denied());
-    }
+    let proof = verify_proof(&c, &s.user.id, v["code"].as_str().unwrap_or_default(), true)
+        .await?
+        .ok_or_else(denied)?;
     let mut tx = c.db.begin().await?;
-    sqlx::query("UPDATE mfa SET enabled=1,pending_expires=0 WHERE user_id=?")
-        .bind(&s.user.id)
-        .execute(&mut *tx)
-        .await?;
+    enable_pending(&mut tx, &s.user.id, &proof).await?;
     sqlx::query("DELETE FROM recovery WHERE user_id=?")
         .bind(&s.user.id)
         .execute(&mut *tx)
@@ -171,6 +195,10 @@ pub async fn enroll_confirm(
         .bind(&s.user.id)
         .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM challenges WHERE user_id=?")
+        .bind(&s.user.id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     c.audit(&s.user.id, "mfa.enabled", &s.user.id).await?;
     Ok(Json(
@@ -184,28 +212,94 @@ pub async fn disable(
 ) -> ApiResult<Json<Value>> {
     c.limit(&format!("mfa-disable:{}", s.user.id), 5, 300)
         .await?;
-    if !verify(
+    let proof = verify_proof(
         &c,
         &s.user.id,
         v["code"].as_str().unwrap_or_default(),
         false,
     )
     .await?
-    {
-        return Err(denied());
-    }
+    .ok_or_else(denied)?;
     let mut tx = c.db.begin().await?;
+    let current =
+        sqlx::query("UPDATE mfa SET enabled=enabled WHERE user_id=? AND secret=? AND enabled=1")
+            .bind(&s.user.id)
+            .bind(&proof)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if current != 1 {
+        return Err(ApiError(StatusCode::CONFLICT, "mfa_enrollment_changed"));
+    }
     for sql in [
         "DELETE FROM mfa WHERE user_id=?",
         "DELETE FROM recovery WHERE user_id=?",
         "DELETE FROM tokens WHERE user_id=?",
         "DELETE FROM sessions WHERE user_id=?",
+        "DELETE FROM challenges WHERE user_id=?",
     ] {
         sqlx::query(sql).bind(&s.user.id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     c.audit(&s.user.id, "mfa.disabled", &s.user.id).await?;
     Ok(Json(json!({"enabled":false,"reauthenticate":true})))
+}
+
+/// Rotate recovery codes after a verified second factor, without weakening MFA
+/// or forcing the operator to disable and enroll it again.
+pub async fn regenerate_recovery(
+    State(c): State<Arc<Control>>,
+    Extension(s): Extension<Session>,
+    Json(v): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    c.limit(&format!("mfa-recovery:{}", s.user.id), 5, 300)
+        .await?;
+    let proof = verify_proof(
+        &c,
+        &s.user.id,
+        v["code"].as_str().unwrap_or_default(),
+        false,
+    )
+    .await?
+    .ok_or_else(denied)?;
+    let mut tx = c.db.begin().await?;
+    let current =
+        sqlx::query("UPDATE mfa SET enabled=enabled WHERE user_id=? AND secret=? AND enabled=1")
+            .bind(&s.user.id)
+            .bind(&proof)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if current != 1 {
+        return Err(ApiError(StatusCode::CONFLICT, "mfa_enrollment_changed"));
+    }
+    sqlx::query("DELETE FROM recovery WHERE user_id=?")
+        .bind(&s.user.id)
+        .execute(&mut *tx)
+        .await?;
+    let mut codes = Vec::new();
+    for _ in 0..8 {
+        let mut bytes = [0u8; 10];
+        rand::thread_rng().fill_bytes(&mut bytes);
+        let code = hex::encode(bytes);
+        sqlx::query("INSERT INTO recovery(user_id,hash) VALUES(?,?)")
+            .bind(&s.user.id)
+            .bind(digest(format!("{}:{code}", s.user.id)))
+            .execute(&mut *tx)
+            .await?;
+        codes.push(code);
+    }
+    sqlx::query(
+        "INSERT INTO audit(id,at,actor,event,subject) VALUES(?,?,?,'mfa.recovery_rotated',?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(now())
+    .bind(&s.user.id)
+    .bind(&s.user.id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"enabled":true,"recovery_codes":codes})))
 }
 #[cfg(test)]
 mod tests {
@@ -216,5 +310,41 @@ mod tests {
         assert_eq!(totp(&s, 59 / 30).unwrap(), "287082");
         assert_eq!(totp(&s, 1111111109 / 30).unwrap(), "081804");
         assert_eq!(decode32(&s).unwrap(), b"12345678901234567890");
+    }
+    #[tokio::test]
+    async fn concurrent_enrollment_cannot_enable_an_unverified_replacement_secret() {
+        let (_directory, c) = crate::tests::fixture().await;
+        let session = crate::tests::technician();
+        let original = enroll_start(State(c.clone()), Extension(session.clone()))
+            .await
+            .unwrap()
+            .0;
+        let code = totp(original["secret"].as_str().unwrap(), now() / 30).unwrap();
+        let proof = verify_proof(&c, &session.user.id, &code, true)
+            .await
+            .unwrap()
+            .unwrap();
+        let replacement = enroll_start(State(c.clone()), Extension(session.clone()))
+            .await
+            .unwrap()
+            .0;
+        assert_ne!(original["secret"], replacement["secret"]);
+        let mut tx = c.db.begin().await.unwrap();
+        assert_eq!(
+            enable_pending(&mut tx, &session.user.id, &proof)
+                .await
+                .unwrap_err()
+                .1,
+            "mfa_enrollment_changed"
+        );
+        tx.rollback().await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT enabled FROM mfa WHERE user_id=?")
+                .bind(&session.user.id)
+                .fetch_one(&c.db)
+                .await
+                .unwrap(),
+            0
+        );
     }
 }

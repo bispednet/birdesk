@@ -82,6 +82,31 @@ pub fn verify_password(stored_hash: &str, password: &str) -> bool {
     argon2id13::pwhash_verify(&parsed, password.as_bytes())
 }
 
+/// Keep memory-hard password work off Tokio's reactor; at most four hashes/verification
+/// jobs allocate Argon2 memory concurrently, including unauthenticated requests.
+static PASSWORD_JOBS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+pub async fn hash_password_async(password: &str) -> Result<String> {
+    let permit = PASSWORD_JOBS.acquire().await?;
+    let password = password.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        hash_password(&password)
+    })
+    .await?
+}
+
+pub async fn verify_password_async(stored_hash: &str, password: &str) -> Result<bool> {
+    let permit = PASSWORD_JOBS.acquire().await?;
+    let stored_hash = stored_hash.to_owned();
+    let password = password.to_owned();
+    Ok(tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        verify_password(&stored_hash, &password)
+    })
+    .await?)
+}
+
 /// Seal a confidential UTF-8 string (such as a TOTP secret) using `secretbox`.
 pub fn seal_text(master_key: &[u8; 32], plaintext: &str) -> String {
     init_sodium();
@@ -157,7 +182,8 @@ pub fn seal_archive(
         .try_into()
         .context("Archive header unexpectedly large")?;
 
-    let mut payload = Vec::with_capacity(4 + header_json.len() + smartassist_db.len() + auth_bytes.len());
+    let mut payload =
+        Vec::with_capacity(4 + header_json.len() + smartassist_db.len() + auth_bytes.len());
     payload.extend_from_slice(&header_len.to_be_bytes());
     payload.extend_from_slice(&header_json);
     payload.extend_from_slice(smartassist_db);
@@ -177,7 +203,9 @@ pub fn seal_archive(
     let nonce = secretbox::gen_nonce();
     let ciphertext = secretbox::seal(&payload, &nonce, &key);
 
-    let mut bundle = Vec::with_capacity(BSA_MAGIC.len() + argon2id13::SALTBYTES + secretbox::NONCEBYTES + ciphertext.len());
+    let mut bundle = Vec::with_capacity(
+        BSA_MAGIC.len() + argon2id13::SALTBYTES + secretbox::NONCEBYTES + ciphertext.len(),
+    );
     bundle.extend_from_slice(BSA_MAGIC);
     bundle.extend_from_slice(&salt.0);
     bundle.extend_from_slice(&nonce.0);

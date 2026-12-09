@@ -16,10 +16,11 @@ class BirdeskI18n {
       if (saved == 'it' || saved.startsWith('it_') || saved.startsWith('it-')) {
         return 'it';
       }
+      if (saved.isNotEmpty) return 'en';
     } catch (_) {
       // Fallback when binding is unavailable in unit tests.
     }
-    return localeName.trim().toLowerCase().startsWith('en') ? 'en' : 'it';
+    return localeName.trim().toLowerCase().split(RegExp(r'[-_.]')).first == 'it' ? 'it' : 'en';
   }
 
   static bool get isEnglish => langCode == 'en';
@@ -27,7 +28,7 @@ class BirdeskI18n {
   static String tr(String it, String en) => isEnglish ? en : it;
 
   static Future<void> setLanguage(String code) async {
-    final normalized = code.trim().toLowerCase() == 'en' ? 'en' : 'it';
+    final normalized = code.trim().toLowerCase() == 'it' ? 'it' : 'en';
     await bind.mainSetLocalOption(key: kCommConfKeyLang, value: normalized);
     if (isWeb) {
       reloadCurrentWindow();

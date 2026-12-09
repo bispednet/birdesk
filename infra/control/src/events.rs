@@ -31,6 +31,9 @@ pub async fn authorize(
         })
         .ok_or_else(|| bad("invalid_device_id"))?;
     if c.config.require_mfa {
+        if s.mfa_enrollment_required {
+            return Err(ApiError(StatusCode::FORBIDDEN, "mfa_required_for_remote"));
+        }
         let done: Option<i64> = sqlx::query_scalar("SELECT mfa FROM tokens WHERE hash=?")
             .bind(digest(&s.token))
             .fetch_optional(&c.db)
@@ -107,15 +110,20 @@ impl DeviceEvent {
         ))
     }
 }
-async fn native_pool(c: &Control) -> ApiResult<SqlitePool> {
-    let options = SqliteConnectOptions::new()
-        .filename(c.config.data_dir.join("db_v2.sqlite3"))
-        .read_only(true)
-        .busy_timeout(Duration::from_secs(3));
-    Ok(SqlitePoolOptions::new()
-        .max_connections(2)
-        .connect_with(options)
-        .await?)
+async fn native_pool(c: &Control) -> ApiResult<&SqlitePool> {
+    c.native_db
+        .get_or_try_init(|| async {
+            let options = SqliteConnectOptions::new()
+                .filename(c.config.data_dir.join("db_v2.sqlite3"))
+                .read_only(true)
+                .busy_timeout(Duration::from_secs(3));
+            SqlitePoolOptions::new()
+                .max_connections(2)
+                .connect_with(options)
+                .await
+                .map_err(ApiError::from)
+        })
+        .await
 }
 pub async fn device_event(
     State(c): State<Arc<Control>>,
@@ -134,7 +142,7 @@ pub async fn device_event(
     let native = native_pool(&c).await?;
     let row = sqlx::query("SELECT pk,uuid,info FROM peer WHERE id=?")
         .bind(&e.device_id)
-        .fetch_optional(&native)
+        .fetch_optional(native)
         .await?
         .ok_or_else(denied)?;
     let pk: Vec<u8> = row.get("pk");
@@ -227,7 +235,7 @@ pub async fn sync_devices(c: Arc<Control>) -> anyhow::Result<usize> {
         .await
         .map_err(|_| anyhow::anyhow!("native inventory unavailable"))?;
     let rows = sqlx::query("SELECT id,uuid,pk,info FROM peer")
-        .fetch_all(&native)
+        .fetch_all(native)
         .await?;
     for r in &rows {
         let info: Value = serde_json::from_str(&r.get::<String, _>("info")).unwrap_or(json!({}));

@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
   <title>Tracciamento Riparazione - birdesk · bisped</title>
   <link rel="stylesheet" href="/smartassist/style.css">
   <link rel="icon" href="/smartassist/assets/birdesk-icon.svg">
@@ -43,14 +45,17 @@
         </p>
       </div>
 
+      <form id="trackingForm">
+      <label class="sr-only" for="trackInput" data-i18n="trk_code_label">Codice della ricevuta</label>
       <div style="display: flex; gap: 0.5rem; margin-bottom: 2rem;">
-        <input type="text" id="trackInput" class="search-input" style="font-size: 1.1rem; padding: 0.75rem 1rem; text-align: center; font-family: monospace; letter-spacing: 0.05em;" data-i18n-ph="trk_ph" placeholder="Es: TRK-2026-5623 oppure 5623">
-        <button class="btn btn-primary" id="trackLookup" data-i18n="trk_btn" style="padding: 0.75rem 1.5rem; font-size: 1rem;">Verifica</button>
+        <input type="text" id="trackInput" class="search-input" required maxlength="200" autocomplete="off" spellcheck="false" style="font-size: 1.1rem; padding: 0.75rem 1rem; text-align: center; font-family: monospace; letter-spacing: 0.05em;" data-i18n-ph="trk_ph" placeholder="Es: TRK-2026-5623 oppure 5623">
+        <button type="submit" class="btn btn-primary" id="trackLookup" data-i18n="trk_btn" style="padding: 0.75rem 1.5rem; font-size: 1rem;">Verifica</button>
       </div>
 
       <!-- Result View -->
       <div class="form-group" style="margin-bottom:20px"><label for="trackPhone" data-i18n="trk_phone_lbl">Cellulare registrato (necessario per le ricevute precedenti)</label><input id="trackPhone" type="tel" autocomplete="tel" data-i18n-ph="trk_phone_ph" placeholder="Il numero comunicato al laboratorio"><p class="field-help" data-i18n="trk_phone_help">Inserisci il codice completo della ricevuta. I vecchi codici TRK richiedono anche il cellulare associato alla scheda.</p></div>
-      <div id="trackResult" style="display: none;">
+      </form>
+      <div id="trackResult" role="status" aria-live="polite" style="display: none;">
         
         <div class="track-summary-box">
           <div>
@@ -105,10 +110,11 @@
           </div>
         </div>
 
+      <button type="button" class="btn btn-secondary" id="clearTracking" data-i18n="trk_clear">Nascondi dati ed esci</button>
       </div>
 
       <!-- Error message -->
-      <div id="trackError" style="display: none; padding: 1rem; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); border-radius: var(--radius-md); color: #fca5a5; text-align: center; font-size: 0.9rem;">
+      <div id="trackError" role="alert" style="display: none; padding: 1rem; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); border-radius: var(--radius-md); color: #fca5a5; text-align: center; font-size: 0.9rem;">
       </div>
 
     </div>

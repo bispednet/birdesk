@@ -2380,7 +2380,8 @@ async fn user_update(
         user_update.status = None;
         user_update.group_name = None;
     }
-    state.user_update(guid, user_update).await;
+    state.user_update(guid, user_update).await
+        .ok_or(status::Unauthorized::<()>(()))?;
     Ok(Json(response))
 }
 

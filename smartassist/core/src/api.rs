@@ -34,8 +34,9 @@ pub fn private_router(app: Arc<SmartAssist>) -> Router {
 /// rate limit and no-store/referrer-policy headers; never expose private_router publicly.
 pub fn public_router(app: Arc<SmartAssist>) -> Router {
     Router::new()
-        .route("/track", get(track_query))
+        .route("/track", get(track_query).post(track_body))
         .route("/track/{code}", get(track_path))
+        .layer(DefaultBodyLimit::max(16 * 1024))
         .with_state(app)
 }
 /// Mount under /birdesk/v2 with the same host session+CSRF middleware.
@@ -221,6 +222,9 @@ async fn save_meta(
 ) -> Result<Json<Value>> {
     a.save_shop_config(&p, input).await?;
     Ok(Json(json!({"updated":true})))
+}
+async fn track_body(State(a): App, Json(q): Json<Track>) -> Result<Response> {
+    tracking_response(a.public_tracking(&q.code, q.phone.as_deref()).await)
 }
 async fn track_query(State(a): App, Query(q): Query<Track>) -> Result<Response> {
     tracking_response(a.public_tracking(&q.code, q.phone.as_deref()).await)

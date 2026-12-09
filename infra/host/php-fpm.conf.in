@@ -1,0 +1,30 @@
+; SPDX-License-Identifier: MIT
+[global]
+pid = @ROOT@/runtime/data/php/php-fpm.pid
+error_log = syslog
+syslog.ident = birdesk-php
+daemonize = no
+
+[birdesk]
+; The systemd unit already runs as the restricted birdesk-web user.
+listen = 127.0.0.1:9080
+listen.allowed_clients = 127.0.0.1
+pm = ondemand
+pm.max_children = 4
+pm.process_idle_timeout = 15s
+pm.max_requests = 500
+clear_env = yes
+env[BISPED_DOWNLOADS_APP] = @ROOT@/distribution/bisped-downloads
+env[BISPED_DOWNLOADS_CONFIG] = @ROOT@/private/downloads/config.php
+security.limit_extensions = .php
+request_terminate_timeout = 300s
+catch_workers_output = yes
+php_admin_flag[display_errors] = off
+php_admin_flag[log_errors] = on
+php_admin_flag[expose_php] = off
+php_admin_value[memory_limit] = 128M
+php_admin_value[max_execution_time] = 300
+php_admin_value[cgi.fix_pathinfo] = 0
+php_admin_value[sys_temp_dir] = @ROOT@/runtime/data/php/tmp
+php_admin_value[upload_tmp_dir] = @ROOT@/runtime/data/php/tmp
+php_admin_value[session.save_path] = @ROOT@/runtime/data/php/tmp

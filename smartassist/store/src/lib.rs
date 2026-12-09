@@ -12,14 +12,17 @@ use crate::archive::{
     update_store_options,
 };
 use crate::auth::{
-    audit_events, auth_login, auth_logout, auth_me, auth_setup, comment_ticket, create_user,
-    get_ticket, list_tickets, list_users, releases_all, reset_password, update_ticket, update_user,
+    audit_events, auth_login, auth_logout, auth_me, auth_setup, change_password, comment_ticket,
+    create_user, get_ticket, list_tickets, list_users, releases_all, reset_password, update_ticket,
+    update_user,
 };
 use crate::config::StoreConfig;
-use crate::mfa::{mfa_disable, mfa_enroll_confirm, mfa_enroll_start, mfa_status};
+use crate::mfa::{
+    mfa_disable, mfa_enroll_confirm, mfa_enroll_start, mfa_regenerate_recovery, mfa_status,
+};
 use crate::store_db::{check_limit, open_auth_db, ActiveSmart, StoreState};
 use axum::body::Body;
-use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -32,21 +35,46 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 use tower::ServiceExt;
 
-static SMARTASSIST_ASSETS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../workspace");
+static SMARTASSIST_ASSETS: Dir<'_> = include_dir!("$OUT_DIR/smartassist-assets");
 
 const MAX_ARCHIVE_UPLOAD_BYTES: usize = 128 * 1024 * 1024;
 
 /// Build initialized `StoreState` backed by `smartassist.sqlite3` and `store-auth.sqlite3`.
 pub async fn build_state(config: StoreConfig) -> anyhow::Result<Arc<StoreState>> {
     crypto::init_sodium();
+    config::validate_bind(&config.http_bind, config.mode)?;
+    config::validate_public_url(&config.public_url)?;
     std::fs::create_dir_all(&config.data_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&config.data_dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let lock_path = config.data_dir.join("store.instance.lock");
+    let mut lock_options = std::fs::OpenOptions::new();
+    lock_options
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        lock_options.mode(0o600);
+    }
+    let instance_lock = lock_options.open(lock_path)?;
+    instance_lock.try_lock().map_err(|_|anyhow::anyhow!("Another SmartAssist Store uses this data directory; stop it before offline administration"))?;
+    archive::recover_interrupted_import(&config.data_dir).await?;
     let auth_db = open_auth_db(&config.auth_db_path()).await?;
     let active_smart = ActiveSmart::open(&config.smartassist_db_path(), config.secret_key).await?;
     Ok(Arc::new(StoreState {
+        _instance_lock: instance_lock,
         config: RwLock::new(config),
         auth_db,
         smart: RwLock::new(active_smart),
         archive_lock: Mutex::new(()),
+        maintenance: RwLock::new(()),
+        recovery_required: std::sync::atomic::AtomicBool::new(false),
     }))
 }
 
@@ -54,6 +82,7 @@ pub async fn build_state(config: StoreConfig) -> anyhow::Result<Arc<StoreState>>
 pub fn build_router(state: Arc<StoreState>) -> Router {
     let protected_v1 = Router::new()
         .route("/auth/logout", post(auth_logout))
+        .route("/auth/password", post(change_password))
         .route("/users", get(list_users).post(create_user))
         .route("/users/{id}", patch(update_user))
         .route("/users/{id}/password", post(reset_password))
@@ -61,6 +90,7 @@ pub fn build_router(state: Arc<StoreState>) -> Router {
         .route("/mfa/enroll/start", post(mfa_enroll_start))
         .route("/mfa/enroll/confirm", post(mfa_enroll_confirm))
         .route("/mfa/disable", post(mfa_disable))
+        .route("/mfa/recovery/regenerate", post(mfa_regenerate_recovery))
         .route("/tickets", get(list_tickets))
         .route("/tickets/{id}", get(get_ticket).patch(update_ticket))
         .route("/tickets/{id}/comments", post(comment_ticket))
@@ -74,25 +104,42 @@ pub fn build_router(state: Arc<StoreState>) -> Router {
             "/store/import-archive",
             post(import_archive_handler).layer(DefaultBodyLimit::max(MAX_ARCHIVE_UPLOAD_BYTES)),
         )
-        .layer(middleware::from_fn_with_state(state.clone(), require_session));
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_session,
+        ));
 
     let v1 = Router::new()
         .route("/auth/me", get(auth_me))
         .route("/auth/setup", post(auth_setup))
         .route("/auth/login", post(auth_login))
         .route("/health", get(healthz))
-        .nest("/public/smartassist", Router::new().fallback(dispatch_public_smartassist))
+        .nest(
+            "/public/smartassist",
+            Router::new()
+                .route(
+                    "/track",
+                    get(dispatch_public_smartassist).post(dispatch_public_smartassist),
+                )
+                .route("/track/{code}", get(dispatch_public_smartassist)),
+        )
         .merge(protected_v1);
 
     let v2 = Router::new().fallback(dispatch_v2);
     let smartassist_api = Router::new()
-        .route("/track", get(dispatch_public_track))
+        .route(
+            "/track",
+            get(dispatch_public_track).post(dispatch_public_track),
+        )
         .route("/track/{code}", get(dispatch_public_track))
         .fallback(dispatch_v2);
 
     Router::new()
         .route("/", get(|| async { Redirect::temporary("/smartassist/") }))
-        .route("/smartassist", get(|| async { Redirect::permanent("/smartassist/") }))
+        .route(
+            "/smartassist",
+            get(|| async { Redirect::permanent("/smartassist/") }),
+        )
         .route("/smartassist/", get(smartassist_index))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -100,7 +147,10 @@ pub fn build_router(state: Arc<StoreState>) -> Router {
         .nest("/birdesk/v1", v1)
         .nest("/birdesk/v2", v2)
         .fallback(smartassist_static_fallback)
-        .layer(middleware::from_fn_with_state(state.clone(), security_headers))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security_headers,
+        ))
         .with_state(state)
 }
 
@@ -115,14 +165,30 @@ pub async fn serve(state: Arc<StoreState>) -> anyhow::Result<()> {
         cfg.public_url.trim_end_matches('/')
     );
     let app = build_router(state);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 
 async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut signal) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            signal.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! { _ = ctrl_c => {}, _ = terminate => {} }
 }
 
 async fn require_session(
@@ -133,6 +199,23 @@ async fn require_session(
     let method = req.method().as_str().to_owned();
     match auth::authenticate(&state, req.headers(), &method).await {
         Ok(sess) => {
+            let path = req
+                .uri()
+                .path()
+                .strip_prefix("/birdesk/v1")
+                .unwrap_or(req.uri().path());
+            if !matches!(
+                path,
+                "/auth/logout"
+                    | "/auth/password"
+                    | "/mfa/status"
+                    | "/mfa/enroll/start"
+                    | "/mfa/enroll/confirm"
+            ) {
+                if let Err(err) = auth::require_business_access(&sess) {
+                    return err.into_response();
+                }
+            }
             req.extensions_mut().insert(sess);
             next.run(req).await
         }
@@ -146,10 +229,13 @@ async fn dispatch_v2(State(state): State<Arc<StoreState>>, req: Request) -> Resp
         Ok(s) => s,
         Err(err) => return err.into_response(),
     };
-    let router = {
-        let active = state.smart.read().await;
-        active.v2_router.clone()
-    };
+    if let Err(err) = auth::require_business_access(&sess) {
+        return err.into_response();
+    }
+    // Keep the read guard until dispatch completes. Archive import must wait for
+    // in-flight handlers before closing/replacing their connection pool.
+    let active = state.smart.read().await;
+    let router = active.v2_router.clone();
     let mut clean_req = rebuild_clean_request(req);
     clean_req.extensions_mut().insert(Principal {
         id: sess.user.id,
@@ -169,25 +255,24 @@ async fn dispatch_public_smartassist(
     forward_public_smartassist(state, req).await
 }
 
-async fn dispatch_public_track(
-    State(state): State<Arc<StoreState>>,
-    req: Request,
-) -> Response {
-    if check_limit(&state.auth_db, "repair-tracking:store", 120, 600)
-        .await
-        .is_err()
-    {
-        return StatusCode::TOO_MANY_REQUESTS.into_response();
-    }
+async fn dispatch_public_track(State(state): State<Arc<StoreState>>, req: Request) -> Response {
     forward_public_smartassist(state, req).await
 }
 
 async fn forward_public_smartassist(state: Arc<StoreState>, req: Request) -> Response {
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip().to_string())
+        .unwrap_or_else(|| "local".into());
+    if let Err(err) =
+        check_limit(&state.auth_db, &format!("repair-tracking:{peer}"), 120, 600).await
+    {
+        return err.into_response();
+    }
     let clean_req = rebuild_clean_request(req);
-    let router = {
-        let active = state.smart.read().await;
-        active.public_router.clone()
-    };
+    let active = state.smart.read().await;
+    let router = active.public_router.clone();
     match router.oneshot(clean_req).await {
         Ok(resp) => resp,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
@@ -216,8 +301,15 @@ async fn healthz(State(state): State<Arc<StoreState>>) -> impl IntoResponse {
 
 async fn readyz(State(state): State<Arc<StoreState>>) -> Response {
     let cfg = state.config.read().await.clone();
-    let smart = state.smart.read().await.core.clone();
-    let db_ok = sqlx::query("SELECT 1").execute(&state.auth_db).await.is_ok()
+    let active = state.smart.read().await;
+    let smart = &active.core;
+    let db_ok = !state
+        .recovery_required
+        .load(std::sync::atomic::Ordering::Acquire)
+        && sqlx::query("SELECT 1")
+            .execute(&state.auth_db)
+            .await
+            .is_ok()
         && sqlx::query("SELECT 1").execute(smart.pool()).await.is_ok();
     if db_ok {
         Json(json!({ "ready": true, "mode": cfg.mode.as_str() })).into_response()
@@ -281,8 +373,46 @@ async fn security_headers(
     req: Request,
     next: Next,
 ) -> Response {
-    let is_https = state.config.read().await.cookie_secure;
+    let cfg = state.config.read().await.clone();
+    let is_https = cfg.cookie_secure;
+    let operational_probe = matches!(
+        req.uri().path(),
+        "/healthz" | "/readyz" | "/birdesk/v1/health"
+    );
+    if !operational_probe && !store_db::valid_host(&cfg, req.headers()) {
+        return (
+            StatusCode::MISDIRECTED_REQUEST,
+            Json(json!({"error":"untrusted_host"})),
+        )
+            .into_response();
+    }
+    let private_response = req.uri().path().starts_with("/birdesk/")
+        || req.uri().path().starts_with("/smartassist/api");
+    if state
+        .recovery_required
+        .load(std::sync::atomic::Ordering::Acquire)
+        && !operational_probe
+    {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":"recovery_required"})),
+        )
+            .into_response();
+    }
+    // Store administration methods take archive_lock before their own maintenance
+    // lease. Excluding them here keeps a single lock order and prevents deadlocks.
+    let _maintenance = if req.uri().path().starts_with("/birdesk/v1/store/") {
+        None
+    } else {
+        Some(state.maintenance.read().await)
+    };
     let mut resp = next.run(req).await;
+    if private_response {
+        resp.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        resp.headers_mut()
+            .insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+    }
     let h = resp.headers_mut();
     h.insert(
         "X-Content-Type-Options",

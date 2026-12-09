@@ -17,6 +17,8 @@ env:
   BIRDESK_RENDEZVOUS_SERVER: ${{ vars.BIRDESK_RENDEZVOUS_SERVER }}
   BIRDESK_RELAY_SERVER: ${{ vars.BIRDESK_RELAY_SERVER }}
   BIRDESK_API_URL: ${{ vars.BIRDESK_API_URL }}
+  BIRDESK_VPS_MODE: ${{ vars.BIRDESK_VPS_MODE }}
+  BIRDESK_TRANSPORT: ${{ vars.BIRDESK_TRANSPORT || 'native' }}
   BIRDESK_PUBLIC_KEY: ${{ vars.BIRDESK_PUBLIC_KEY }}
   RUST_VERSION: '1.100.1'
   FLUTTER_VERSION: '3.24.5'
@@ -109,10 +111,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed' }
           "VCPKG_ROOT=$Vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Append
           Push-Location clients/native
-          & (Join-Path $Vcpkg 'vcpkg.exe') install --triplet x64-windows-static "--x-install-root=$Vcpkg/installed"
+          & (Join-Path $Vcpkg 'vcpkg.exe') install --triplet x64-windows-static --host-triplet x64-windows-static "--x-install-root=$Vcpkg/installed"
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg dependency build failed' }
           Pop-Location
-      - name: Compile, brand, sign and pack birdesk
+      - name: Compile with verified libsodium, brand, sign and pack birdesk
         shell: pwsh
         env:
           BIRDESK_SIGNING_PFX_BASE64: ${{ secrets.BIRDESK_SIGNING_PFX_BASE64 }}

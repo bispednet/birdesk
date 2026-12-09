@@ -11,10 +11,19 @@ window.BirdeskInbox = (function () {
   const priorityLabel = (p) => tr('tk_pr_' + (p || 'normal'), ({ low: 'Bassa', normal: 'Normale', high: 'Alta', urgent: 'Urgente' })[p] || p || 'Normale');
 
   let current = null, requests = [], openVersion = 0;
+  let page = 0, total = 0, hasMore = false, loadVersion = 0, searchTimer = null;
+  const pageSize = 50;
+  const en = () => window.BirdeskI18n?.get?.() === 'en';
 
   function renderShell() {
-    id('ticketsView').innerHTML = `<section class="panel inbox-list"><div class="section-heading"><div><h2>${esc(tr('tk_heading', 'Richieste dal portale clienti'))}</h2><p>${esc(tr('tk_sub', 'Il punto di partenza per le nuove assistenze.'))}</p></div><label class="sr-only" for="ticketFilter">${esc(tr('tk_state_lbl', 'Stato richieste'))}</label><select id="ticketFilter"><option value="open">${esc(tr('tk_f_open', 'Aperte'))}</option><option value="all">${esc(tr('tk_f_all', 'Tutte'))}</option><option value="closed">${esc(tr('tk_f_closed', 'Risolte e chiuse'))}</option></select></div><div class="table-responsive"><table><thead><tr><th>${esc(tr('tk_col_req', 'Richiesta'))}</th><th>${esc(tr('tk_col_cust', 'Cliente / Contatto'))}</th><th>${esc(tr('tk_col_recv', 'Ricevuta'))}</th><th>${esc(tr('tk_col_prio', 'Priorità'))}</th><th>${esc(tr('tk_col_state', 'Stato'))}</th><th>${esc(tr('th_actions', 'Azioni'))}</th></tr></thead><tbody id="ticketRows"><tr><td colspan="6">${esc(tr('tk_loading', 'Caricamento richieste…'))}</td></tr></tbody></table></div></section>`;
-    id('ticketFilter').addEventListener('change', render);
+    const oldSearch = id('ticketSearch')?.value || '';
+    const oldFilter = id('ticketFilter')?.value || 'open';
+    id('ticketsView').innerHTML = `<section class="panel inbox-list"><div class="section-heading"><div><h2>${esc(tr('tk_heading', 'Richieste dal portale clienti'))}</h2><p>${esc(tr('tk_sub', 'Il punto di partenza per le nuove assistenze.'))}</p></div><div class="inbox-controls"><label class="sr-only" for="ticketSearch">${en() ? 'Search requests' : 'Cerca richieste'}</label><input id="ticketSearch" type="search" maxlength="200" placeholder="${en() ? 'Name, subject, email or number…' : 'Nome, oggetto, email o numero…'}"><label class="sr-only" for="ticketFilter">${esc(tr('tk_state_lbl', 'Stato richieste'))}</label><select id="ticketFilter"><option value="open">${esc(tr('tk_f_open', 'Aperte'))}</option><option value="all">${esc(tr('tk_f_all', 'Tutte'))}</option><option value="closed">${esc(tr('tk_f_closed', 'Risolte e chiuse'))}</option></select></div></div><div class="table-responsive"><table><thead><tr><th>${esc(tr('tk_col_req', 'Richiesta'))}</th><th>${esc(tr('tk_col_cust', 'Cliente / Contatto'))}</th><th>${esc(tr('tk_col_recv', 'Ricevuta'))}</th><th>${esc(tr('tk_col_prio', 'Priorità'))}</th><th>${esc(tr('tk_col_state', 'Stato'))}</th><th>${esc(tr('th_actions', 'Azioni'))}</th></tr></thead><tbody id="ticketRows"><tr><td colspan="6">${esc(tr('tk_loading', 'Caricamento richieste…'))}</td></tr></tbody></table></div><div class="inbox-pagination"><span id="ticketPageInfo" role="status" aria-live="polite"></span><button type="button" class="btn btn-secondary btn-sm" id="ticketsPrevious">${en() ? 'Previous' : 'Precedenti'}</button><button type="button" class="btn btn-secondary btn-sm" id="ticketsNext">${en() ? 'Next' : 'Successive'}</button></div></section>`;
+    id('ticketSearch').value = oldSearch; id('ticketFilter').value = oldFilter;
+    id('ticketFilter').addEventListener('change', () => { page = 0; load(); });
+    id('ticketSearch').addEventListener('input', () => { clearTimeout(searchTimer); page = 0; searchTimer = setTimeout(load, 200); });
+    id('ticketsPrevious').addEventListener('click', () => { if (page > 0) { page--; load(); } });
+    id('ticketsNext').addEventListener('click', () => { if (hasMore) { page++; load(); } });
   }
 
   function renderModal() {
@@ -50,15 +59,21 @@ window.BirdeskInbox = (function () {
   }
 
   async function load() {
+    const version = ++loadVersion;
+    const query = new URLSearchParams({ limit: String(pageSize), offset: String(page * pageSize), status: id('ticketFilter')?.value === 'all' ? '' : id('ticketFilter')?.value || 'open', q: id('ticketSearch')?.value.trim() || '' });
     try {
-      const data = await api('/tickets');
+      const data = await api('/tickets?' + query);
+      if (version !== loadVersion || !BirdeskAuth.authenticated) return;
       requests = Array.isArray(data) ? data : data.items || [];
+      total = Number.isSafeInteger(data.total) ? data.total : requests.length;
+      hasMore = data.has_more === true;
+      if (page > 0 && !requests.length) { page = Math.max(0, Math.ceil(total / pageSize) - 1); return load(); }
       render();
-      const n = requests.filter(r => !['closed', 'resolved'].includes(r.status)).length;
-      id('ticketCount').textContent = n;
+      const n = Number.isSafeInteger(data.open_count) ? data.open_count : null;
+      id('ticketCount').textContent = n ?? '';
       id('ticketCount').hidden = !n;
     } catch (e) {
-      if (id('ticketRows')) id('ticketRows').innerHTML = `<tr><td colspan="6">${esc(e.message)}</td></tr>`;
+      if (version === loadVersion && BirdeskAuth.authenticated && id('ticketRows')) id('ticketRows').innerHTML = `<tr><td colspan="6">${esc(e.message)}</td></tr>`;
     }
   }
 
@@ -66,6 +81,8 @@ window.BirdeskInbox = (function () {
     const tbody = id('ticketRows');
     if (!tbody) return;
     const filter = id('ticketFilter')?.value || 'open';
+    id('ticketPageInfo').textContent = `${requests.length ? page * pageSize + 1 : 0}–${page * pageSize + requests.length} ${en() ? 'of' : 'di'} ${total}`;
+    id('ticketsPrevious').disabled = page === 0; id('ticketsNext').disabled = !hasMore;
     const list = requests.filter(r => filter === 'all' || (filter === 'open' ? !['closed', 'resolved'].includes(r.status) : ['closed', 'resolved'].includes(r.status)));
     tbody.innerHTML = list.length ? list.map(r => `<tr><td><strong>${esc(r.subject)}</strong><span class="subline">#${esc(r.number || r.id)}</span></td><td>${esc(r.name || r.customer_name || 'Cliente')}<span class="subline">${esc(r.email || r.phone || '')}</span></td><td>${esc(BirdeskCore.dateTime(r.created_at))}</td><td>${esc(priorityLabel(r.priority))}</td><td><span class="status-pill ${r.status === 'new' ? 'pending' : ''}">${esc(statusLabel(r.status))}</span></td><td><button class="btn btn-secondary btn-sm" data-ticket-id="${esc(r.id)}">${esc(tr('tk_open_btn', 'Apri richiesta →'))}</button></td></tr>`).join('') : `<tr><td colspan="6">${esc(tr('tk_empty', 'Nessuna richiesta per questo filtro.'))}</td></tr>`;
   }
@@ -86,30 +103,36 @@ window.BirdeskInbox = (function () {
       id('ticketReplyHint').textContent = tr('tk_hint_internal', 'Le note interne restano riservate ai tecnici Bisped.');
       id('ticketReplySubmit').textContent = tr('tk_btn_internal', 'Salva aggiornamento');
       BirdeskWorkspace.openModal('ticketModal');
-    } catch (e) { BirdeskWorkspace.notify(e.message, 'error'); }
+    } catch (e) { if (version === openVersion && BirdeskAuth.authenticated) BirdeskWorkspace.notify(e.message, 'error'); }
   }
 
   async function saveStatus() {
-    if (!current) return;
+    if (!current || id('ticketSaveStatus').disabled) return;
+    const button = id('ticketSaveStatus'); button.disabled = true;
+    const target = current.id;
     try {
-      await api('/tickets/' + encodeURIComponent(current.id), 'PATCH', { status: id('ticketState').value });
+      await api('/tickets/' + encodeURIComponent(target), 'PATCH', { status: id('ticketState').value });
       BirdeskWorkspace.notify(tr('tk_state_updated', 'Stato della richiesta aggiornato.'));
       await load();
     } catch (e) { BirdeskWorkspace.notify(e.message, 'error'); }
+    finally { button.disabled = false; }
   }
 
   async function reply(e) {
     e.preventDefault();
     if (!current) return;
-    const b = id('ticketReplySubmit');
-    b.disabled = true;
+    const finish = BirdeskCore.beginSubmission(id('ticketReplyForm')); if (!finish) return;
+    const target = current.id, version = openVersion;
+    const internal = id('ticketInternal').checked;
     try {
-      await api('/tickets/' + encodeURIComponent(current.id) + '/comments', 'POST', { body: id('ticketReply').value.trim(), internal: id('ticketInternal').checked });
-      BirdeskWorkspace.notify(id('ticketInternal').checked ? tr('tk_saved_internal', 'Nota interna salvata.') : tr('tk_saved_public', 'Risposta pubblicata nel portale del cliente.'));
-      await open(current.id);
+      await api('/tickets/' + encodeURIComponent(target) + '/comments', 'POST', { body: id('ticketReply').value.trim(), internal });
+      BirdeskWorkspace.notify(internal ? tr('tk_saved_internal', 'Nota interna salvata.') : tr('tk_saved_public', 'Risposta pubblicata nel portale del cliente.'));
+      if (version === openVersion && current?.id === target) await open(target);
     } catch (error) { BirdeskWorkspace.notify(error.message, 'error'); }
-    finally { b.disabled = false; }
+    finally { finish(); }
   }
 
-  return { init, load, refreshLanguage };
+  function dismiss() { current = null; openVersion++; }
+  function suspend() { dismiss(); requests = []; page = 0; total = 0; hasMore = false; loadVersion++; clearTimeout(searchTimer); }
+  return { init, load, refreshLanguage, dismiss, suspend };
 })();

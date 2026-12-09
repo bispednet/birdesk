@@ -8,7 +8,7 @@ const root=path.join(__dirname,'..');
 const source=file=>readFileSync(path.join(root,file),'utf8');
 function dom(){
  const nodes=new Map();
- function node(key){if(!nodes.has(key))nodes.set(key,{value:'',type:'text',required:false,disabled:false,hidden:false,textContent:'',innerHTML:'',style:{},listeners:{},classList:{add(){},remove(){},toggle(){}},addEventListener(e,fn){this.listeners[e]=fn;},replaceChildren(){this.innerHTML='';},appendChild(){},focus(){},reset(){},setAttribute(){},querySelector(){return node(key+'-query');},querySelectorAll(){return[];}});return nodes.get(key);}
+ function node(key){if(!nodes.has(key))nodes.set(key,{value:'',type:'text',required:false,disabled:false,hidden:false,textContent:'',innerHTML:'',style:{},listeners:{},classList:{add(){},remove(){},toggle(){}},addEventListener(e,fn){this.listeners[e]=fn;},replaceChildren(){this.innerHTML='';},append(){},appendChild(){},focus(){},reset(){},setAttribute(){},querySelector(){return node(key+'-query');},querySelectorAll(){return[];}});return nodes.get(key);}
  return {nodes,node,document:{getElementById:node,querySelector:node,querySelectorAll:()=>[],addEventListener(){},createElement:()=>node('created'),activeElement:node('active')}};
 }
 function appEnv(handler){
@@ -90,10 +90,10 @@ test('WhatsApp opens an encoded draft with no opener; it never sends automatical
  const env=appEnv();fill(env,{waPhone:'+390000000000',waMsg:'Nota QA & dettaglio <test>'});env.context.sendWhatsApp();const call=env.calls.find(c=>c.windowUrl);assert.equal(call.windowUrl,'https://wa.me/390000000000?text=Nota%20QA%20%26%20dettaglio%20%3Ctest%3E');assert.equal(call.features,'noopener,noreferrer');
 });
 test('public legacy tracking requires full mobile parameter and exposes generic failure',()=>{
- const js=source('track.js'),html=source('track.html');assert.ok(html.includes('id="trackPhone"'));assert.ok(js.includes("'?phone='"));assert.ok(js.includes('Codice o recapito non valido'));assert.doesNotMatch(js,/resPin|\.pin\b/);
+ const js=source('track.js'),html=source('track.html');assert.ok(html.includes('id="trackPhone"'));assert.ok(js.includes("JSON.stringify({ code: input, phone })"));assert.ok(js.includes("method: 'POST'"));assert.ok(!js.includes("'?phone='"));assert.ok(js.includes('Codice o recapito non valido'));assert.doesNotMatch(js,/resPin|\.pin\b/);
 });
 function authEnv(responder){
- const d=dom(),calls=[];const context={document:d.document,Headers,Response,console,URL,URLSearchParams,setTimeout,clearTimeout,BirdeskCore:C,BirdeskWorkspace:{start:async()=>{},suspend(){},notify(){}},fetch:async(url,options)=>{calls.push({url,options});return responder(url,options);}};context.window=context;vm.createContext(context);vm.runInContext(source('auth.js'),context);return{...d,calls,context,auth:context.BirdeskAuth};
+ const d=dom(),calls=[];const context={document:d.document,Headers,Response,AbortController,console,URL,URLSearchParams,setTimeout,clearTimeout,BirdeskCore:C,BirdeskWorkspace:{start:async()=>{},suspend(){},notify(){}},fetch:async(url,options)=>{calls.push({url,options});return responder(url,options);}};context.window=context;vm.createContext(context);vm.runInContext(source('auth.js'),context);return{...d,calls,context,auth:context.BirdeskAuth};
 }
 const authResponse=()=>new Response(JSON.stringify({user:{id:'QA-U1',name:'Tecnico QA',is_admin:false},csrf_token:'TEST-CSRF'}),{status:200,headers:{'Content-Type':'application/json'}});
 test('authenticated mutations attach in-memory CSRF and same-origin cookies',async()=>{
@@ -198,7 +198,7 @@ test('first-run store setup creates local admin and exposes autonomous capabilit
   if(url==='/birdesk/v1/auth/setup'){
    const payload=JSON.parse(options.body);
    assert.equal(payload.username,'titolare');
-   assert.equal(payload.password,'PasswordNego1!');
+   assert.equal(payload.password,'PasswordNegozio1!');
    return new Response(JSON.stringify({authenticated:true,user:{id:'U1',name:'titolare',is_admin:true},csrf_token:'CSRF-SETUP',capabilities:{vps_auth_required:false,store_mode:'standalone'}}),{status:200,headers:{'Content-Type':'application/json'}});
   }
   return new Response('{}',{status:500});
@@ -207,7 +207,7 @@ test('first-run store setup creates local admin and exposes autonomous capabilit
  assert.equal(env.auth.authenticated,false);
  assert.equal(env.auth.capabilities.vps_auth_required,false);
  assert.ok(env.node('authScreen').innerHTML.includes('setupForm'));
- fill(env,{setupUser:'titolare',setupPassword:'PasswordNego1!',setupPasswordConfirm:'PasswordNego1!'});
+ fill(env,{setupUser:'titolare',setupPassword:'PasswordNegozio1!',setupPasswordConfirm:'PasswordNegozio1!'});
  await env.node('setupForm').listeners.submit(formEvent());
  assert.equal(env.auth.authenticated,true);
  assert.equal(env.auth.user.name,'titolare');
@@ -242,4 +242,79 @@ test('bilingual IT/EN toggles, i18n module, and workspace preferences behave det
  assert.equal(i18n.get(),'it');
  assert.equal(i18n.t('nav_repairs'),'Interventi');
  assert.equal(i18n.stateName(100),'Aperta / In Carico');
+});
+
+test('logout rejects JSON that finishes after headers, including cloned responses', async()=>{
+ for(const cloned of [false,true]){
+  let body;
+  const stream=new ReadableStream({start(controller){body=controller;}});
+  const env=authEnv(url=>url.includes('/auth/me')?authResponse():new Response(stream,{headers:{'Content-Type':'application/json'}}));
+  await env.auth.boot();
+  const response=await env.auth.fetch('/smartassist/api/repairs');
+  const pending=(cloned?response.clone():response).json();
+  env.auth.showLogin();
+  body.enqueue(new TextEncoder().encode('[{"customer_name":"Old operator record"}]'));body.close();
+  await assert.rejects(pending,/sessione precedente/);
+  assert.equal(env.auth.authenticated,false);
+ }
+});
+test('authenticated fetch refuses redirects and does not send a referrer',async()=>{
+ const env=authEnv(()=>authResponse());await env.auth.boot();await env.auth.request('/birdesk/v2/devices');
+ assert.equal(env.calls.at(-1).options.redirect,'error');
+ assert.equal(env.calls.at(-1).options.referrerPolicy,'no-referrer');
+});
+test('password policy counts Unicode characters while bounding encoded bytes',()=>{
+ assert.equal(C.validPassword('long-test-password'),true);
+ assert.equal(C.validPassword('a'.repeat(13)),false);
+ assert.equal(C.validPassword('a'.repeat(72)),true);
+ assert.equal(C.validPassword('a'.repeat(73)),false);
+ assert.equal(C.validPassword('😊'.repeat(14)),true);
+ assert.equal(C.validPassword('😊'.repeat(19)),false);
+});
+test('rapid repair form submissions result in one creation request',async()=>{
+ let resolve;
+ const env=appEnv((url,options)=>options.method==='POST'?new Promise(r=>resolve=r):url.endsWith('/stats')?{}:[]);
+ fill(env,{wzName:'Test customer',wzMobile:'00000000',wzModel:'Test device',wzDefect:'Test fault'});
+ const first=env.context.submitWizard(formEvent());
+ const second=env.context.submitWizard(formEvent());
+ assert.equal(env.calls.filter(c=>c.method==='POST').length,1);
+ resolve({id:'R-TEST'});await Promise.all([first,second]);
+});
+test('invalid money never silently becomes zero or negative repair charges',async()=>{
+ for(const amount of ['-2','NaN','Infinity','12.345']){
+  const env=appEnv();fill(env,{wzName:'Test',wzMobile:'00000000',wzModel:'Test device',wzDefect:'Fault',wzQuote:amount});
+  await env.context.submitWizard(formEvent());
+  assert.equal(env.calls.filter(c=>c.method==='POST').length,0,amount);
+  assert.ok(env.calls.some(c=>c.alert),amount);
+ }
+});
+test('editing different repairs ignores a slower previous detail response',async()=>{
+ let resolveOld;
+ const record=id=>({id,number:1,year:2026,customer_name:id,mobile:'00000000',model:'Test',defect:'Fault',total_amount:0,advance_amount:0});
+ const env=appEnv(url=>url.endsWith('/OLD')?new Promise(r=>resolveOld=r):record('NEW'));
+ const old=env.context.openEditModal('OLD');await env.context.openEditModal('NEW');
+ resolveOld(record('OLD'));await old;
+ assert.equal(env.node('edId').value,'NEW');
+});
+test('submission guard is re-entrant safe and restores originally disabled controls',()=>{
+ const buttons=[{disabled:false},{disabled:true}];
+ const form={querySelectorAll:()=>buttons,setAttribute(){},removeAttribute(){}};
+ const finish=C.beginSubmission(form);assert.ok(finish);assert.equal(C.beginSubmission(form),null);assert.ok(buttons.every(x=>x.disabled));
+ finish();finish();assert.deepEqual(buttons.map(x=>x.disabled),[false,true]);
+ assert.ok(C.beginSubmission(form));
+});
+
+test('logout immediately hides records while server invalidation is still pending',async()=>{
+ let finishLogout;
+ const env=authEnv(url=>url.includes('/auth/me')?authResponse():new Promise(r=>finishLogout=r));await env.auth.boot();
+ const pending=env.auth.logout();
+ assert.equal(env.auth.authenticated,false);assert.equal(env.node('workspace').hidden,true);assert.equal(env.node('loginForm').hidden,true);
+ finishLogout(new Response('{}',{status:200}));await pending;
+ assert.equal(env.auth.authenticated,false);
+});
+test('a failed server logout keeps records hidden and exposes an explicit retry',async()=>{
+ const env=authEnv(url=>url.includes('/auth/me')?authResponse():Promise.reject(new TypeError('network')));await env.auth.boot();await env.auth.logout();
+ assert.equal(env.auth.authenticated,false);assert.equal(env.node('workspace').hidden,true);
+ assert.match(env.node('loginError').textContent,/non ha confermato/);
+ assert.equal(env.node('created').textContent,'Riprova disconnessione');
 });

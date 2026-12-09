@@ -1,15 +1,32 @@
 use clap::App;
 use hbb_common::{
-    allow_err, anyhow::{Context, Result}, get_version_number, log, tokio, ResultType
+    allow_err,
+    anyhow::{Context, Result},
+    get_version_number, log, tokio, ResultType,
 };
 use ini::Ini;
 use sodiumoxide::crypto::sign;
 use std::{
     io::prelude::*,
-    io::Read,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     time::{Instant, SystemTime},
 };
+
+/// Bind explicitly when the relay is behind a local HTTPS/WebSocket proxy.
+/// An invalid configured address must never fall back to a public listener.
+pub(crate) fn native_bind_ip() -> ResultType<Option<IpAddr>> {
+    std::env::var("BIRDESK_NATIVE_BIND_IP")
+        .ok()
+        .map(|value| value.parse().context("invalid BIRDESK_NATIVE_BIND_IP"))
+        .transpose()
+}
+
+pub(crate) async fn listen_native(port: u16) -> ResultType<tokio::net::TcpListener> {
+    match native_bind_ip()? {
+        Some(ip) => hbb_common::tcp::new_listener(SocketAddr::new(ip, port), true).await,
+        None => hbb_common::tcp::listen_any(port).await,
+    }
+}
 
 /// Moves to the data directory named by `BIRDESK_DATA_DIR` (created if needed), before anything reads or writes a file.
 ///
@@ -129,54 +146,157 @@ pub fn now() -> u64 {
         .unwrap_or_default()
 }
 
+/// Load an existing identity or create it once. A failed read must never rotate
+/// a server identity, and two simultaneous initializations cannot overwrite keys.
+fn load_or_create_keypair(directory: &std::path::Path) -> Result<(String, sign::SecretKey)> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let private = directory.join("id_ed25519");
+    let public = directory.join("id_ed25519.pub");
+    let secret = match std::fs::symlink_metadata(&private) {
+        Ok(metadata) => {
+            hbb_common::anyhow::ensure!(
+                metadata.is_file() && !metadata.is_symlink() && metadata.len() <= 256,
+                "invalid private key file"
+            );
+            let text = std::fs::read_to_string(&private)?;
+            let bytes = STANDARD.decode(text.trim())?;
+            let secret = sign::SecretKey::from_slice(&bytes).context("malformed private key")?;
+            let seed =
+                sign::Seed::from_slice(&bytes[..sign::SEEDBYTES]).context("malformed key seed")?;
+            let (_, expected) = sign::keypair_from_seed(&seed);
+            hbb_common::anyhow::ensure!(
+                secret == expected,
+                "private/public key material does not match"
+            );
+            secret
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let mut selected = sign::gen_keypair();
+            for _ in 0..300 {
+                if !STANDARD.encode(selected.0).contains('/') {
+                    break;
+                }
+                selected = sign::gen_keypair();
+            }
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(&private)?;
+            file.write_all(STANDARD.encode(&selected.1).as_bytes())?;
+            file.sync_all()?;
+            selected.1
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let encoded = STANDARD.encode(&secret.0[sign::SECRETKEYBYTES / 2..]);
+    match std::fs::symlink_metadata(&public) {
+        Ok(metadata) => {
+            hbb_common::anyhow::ensure!(
+                metadata.is_file() && !metadata.is_symlink() && metadata.len() <= 256,
+                "invalid public key file"
+            );
+            hbb_common::anyhow::ensure!(
+                std::fs::read_to_string(&public)?.trim() == encoded,
+                "public key does not match the saved private key"
+            );
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&public)?;
+            file.write_all(encoded.as_bytes())?;
+            file.sync_all()?;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    Ok((encoded, secret))
+}
+
 pub fn gen_sk(wait: u64) -> (String, Option<sign::SecretKey>) {
-    let sk_file = "id_ed25519";
-    if wait > 0 && !std::path::Path::new(sk_file).exists() {
+    if wait > 0 && !std::path::Path::new("id_ed25519").exists() {
         std::thread::sleep(std::time::Duration::from_millis(wait));
     }
-    if let Ok(mut file) = std::fs::File::open(sk_file) {
-        let mut contents = String::new();
-        if file.read_to_string(&mut contents).is_ok() {
-            let contents = contents.trim();
-            let sk = base64::decode(contents).unwrap_or_default();
-            if sk.len() == sign::SECRETKEYBYTES {
-                let mut tmp = [0u8; sign::SECRETKEYBYTES];
-                tmp[..].copy_from_slice(&sk);
-                let pk = base64::encode(&tmp[sign::SECRETKEYBYTES / 2..]);
-                log::info!("Private key comes from {}", sk_file);
-                return (pk, Some(sign::SecretKey(tmp)));
-            } else {
-                // don't use log here, since it is async
-                println!("Fatal error: malformed private key in {sk_file}.");
-                std::process::exit(1);
-            }
-        }
-    } else {
-        let gen_func = || {
-            let (tmp, sk) = sign::gen_keypair();
-            (base64::encode(tmp), sk)
-        };
-        let (mut pk, mut sk) = gen_func();
-        for _ in 0..300 {
-            if !pk.contains('/') && !pk.contains(':') {
-                break;
-            }
-            (pk, sk) = gen_func();
-        }
-        let pub_file = format!("{sk_file}.pub");
-        if let Ok(mut f) = std::fs::File::create(&pub_file) {
-            f.write_all(pk.as_bytes()).ok();
-            if let Ok(mut f) = std::fs::File::create(sk_file) {
-                let s = base64::encode(&sk);
-                if f.write_all(s.as_bytes()).is_ok() {
-                    log::info!("Private/public key written to {}/{}", sk_file, pub_file);
-                    log::debug!("Public key: {}", pk);
-                    return (pk, Some(sk));
-                }
-            }
+    match load_or_create_keypair(std::path::Path::new(".")) {
+        Ok((public, secret)) => (public, Some(secret)),
+        Err(_) => {
+            log::error!("birdesk server identity is missing, unreadable or inconsistent; refusing to rotate it");
+            (String::new(), None)
         }
     }
-    ("".to_owned(), None)
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+
+    #[test]
+    fn identity_is_persistent_and_corruption_never_rotates_it() {
+        sodiumoxide::init().unwrap();
+        let directory = std::env::temp_dir().join(format!("birdesk-key-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let (first, _) = load_or_create_keypair(&directory).unwrap();
+        let original = std::fs::read(directory.join("id_ed25519")).unwrap();
+        assert_eq!(load_or_create_keypair(&directory).unwrap().0, first);
+        assert_eq!(
+            std::fs::read(directory.join("id_ed25519")).unwrap(),
+            original
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(directory.join("id_ed25519"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+        std::fs::write(directory.join("id_ed25519.pub"), "wrong-key").unwrap();
+        assert!(load_or_create_keypair(&directory).is_err());
+        assert_eq!(
+            std::fs::read(directory.join("id_ed25519")).unwrap(),
+            original
+        );
+        std::fs::write(directory.join("id_ed25519"), "broken-key").unwrap();
+        assert!(load_or_create_keypair(&directory).is_err());
+        assert_eq!(
+            std::fs::read(directory.join("id_ed25519")).unwrap(),
+            b"broken-key"
+        );
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+// When hosted by the monolith, only its HTTP supervisor owns OS signals.
+// Native listeners stay available while in-flight management requests drain,
+// then all runtimes receive the same explicit shutdown notification.
+static MANAGED_SHUTDOWN: std::sync::OnceLock<tokio::sync::watch::Sender<bool>> =
+    std::sync::OnceLock::new();
+
+pub fn use_managed_shutdown() {
+    MANAGED_SHUTDOWN.get_or_init(|| tokio::sync::watch::channel(false).0);
+}
+
+pub fn request_managed_shutdown() {
+    if let Some(sender) = MANAGED_SHUTDOWN.get() {
+        sender.send_replace(true);
+    }
+}
+
+async fn wait_for_managed_shutdown() -> bool {
+    let Some(sender) = MANAGED_SHUTDOWN.get() else {
+        return false;
+    };
+    let mut receiver = sender.subscribe();
+    let _ = receiver.wait_for(|stopping| *stopping).await;
+    true
 }
 
 #[cfg(unix)]
@@ -184,6 +304,9 @@ pub async fn listen_signal() -> Result<()> {
     use hbb_common::tokio;
     use hbb_common::tokio::signal::unix::{signal, SignalKind};
 
+    if wait_for_managed_shutdown().await {
+        return Ok(());
+    }
     tokio::spawn(async {
         let mut s = signal(SignalKind::terminate())?;
         let terminate = s.recv();
@@ -210,34 +333,11 @@ pub async fn listen_signal() -> Result<()> {
 
 #[cfg(not(unix))]
 pub async fn listen_signal() -> Result<()> {
+    if wait_for_managed_shutdown().await {
+        return Ok(());
+    }
     let () = std::future::pending().await;
     unreachable!();
 }
 
-
-pub fn check_software_update() {
-    const ONE_DAY_IN_SECONDS: u64 = 60 * 60 * 24;
-    std::thread::spawn(move || loop {
-        std::thread::spawn(move || allow_err!(check_software_update_()));
-        std::thread::sleep(std::time::Duration::from_secs(ONE_DAY_IN_SECONDS));
-    });
-}
-
-#[tokio::main(flavor = "current_thread")]
-async fn check_software_update_() -> hbb_common::ResultType<()> {
-    let (request, url) = hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_SERVER.to_string());
-    let latest_release_response = reqwest::Client::builder().build()?
-        .post(url)
-        .json(&request)
-        .send()
-        .await?;
-
-    let bytes = latest_release_response.bytes().await?;
-    let resp: hbb_common::VersionCheckResponse = serde_json::from_slice(&bytes)?;
-    let response_url = resp.url;
-    let latest_release_version = response_url.rsplit('/').next().unwrap_or_default();
-    if get_version_number(&latest_release_version) > get_version_number(crate::version::VERSION) {
-       log::info!("new version is available: {}", latest_release_version);
-    }
-    Ok(())
-}
+// Updates are installed by the system administrator from BISPED packages.

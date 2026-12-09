@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: MIT
+# Pure PowerShell/.NET regressions. No Windows service/install/admin mutation.
+param([string]$Repository = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+. (Join-Path $Repository 'infra/deploy/windows/native-common.ps1')
+Add-Type -AssemblyName System.IO.Compression
+$Temporary = Join-Path ([IO.Path]::GetTempPath()) ('birdesk-windows-tests-' + [Guid]::NewGuid().ToString('N'))
+$null = [IO.Directory]::CreateDirectory($Temporary)
+$Passed = 0
+
+function Assert-True([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+function Assert-Rejected([scriptblock]$Operation) {
+    $Rejected = $false
+    try { $null = & $Operation } catch { $Rejected = $true }
+    if (-not $Rejected) { throw 'Expected the unsafe input to be rejected.' }
+}
+function Run-Test([string]$Name, [scriptblock]$Operation) {
+    & $Operation
+    $script:Passed++
+    Write-Output "PASS $Name"
+}
+function New-TestArchive([string]$Name, [string]$Mutation = '') {
+    # Container-only fixture. SQL integrity/migration/count proofs are performed
+    # by the actual Rust import/tool commands, not simulated by this test.
+    $Database = [Text.Encoding]::ASCII.GetBytes("SQLite format 3`0container test fixture")
+    $Hasher = [Security.Cryptography.SHA256]::Create()
+    try { $Hash = ([BitConverter]::ToString($Hasher.ComputeHash($Database))).Replace('-','').ToLowerInvariant() } finally { $Hasher.Dispose() }
+    $Manifest = [ordered]@{
+        schema = 1; type = 'birdesk-smartassist-import'; version = '2.0.0-rc.3'; created_at = '2026-12-06T00:00:00Z';
+        database = @{path = 'smartassist.db'; size_bytes = $Database.Length; sha256 = $Hash};
+        tables = @{customers = 0; repairs = 0; shop_config = 1}
+    }
+    if ($Mutation -eq 'hash') { $Manifest.database.sha256 = '0' * 64 }
+    if ($Mutation -eq 'size') { $Manifest.database.size_bytes++ }
+    if ($Mutation -eq 'count') { $Manifest.tables.customers = -1 }
+    if ($Mutation -eq 'boolean') { $Manifest.schema = $true }
+    $Json = $Manifest | ConvertTo-Json -Depth 6 -Compress
+    if ($Mutation -eq 'duplicate-json') { $Json = $Json.Replace('"schema":1', '"schema":1,"schema":1') }
+    $Zip = Join-Path $Temporary ($Name + '.zip')
+    $File = [IO.File]::Open($Zip, [IO.FileMode]::CreateNew)
+    $Archive = [IO.Compression.ZipArchive]::new($File, [IO.Compression.ZipArchiveMode]::Create, $false)
+    try {
+        $Files = @(@('manifest.json', [Text.Encoding]::UTF8.GetBytes($Json)), @('smartassist.db', $Database), @('LEGGIMI.txt', [Text.Encoding]::UTF8.GetBytes('Private fixture')))
+        if ($Mutation -eq 'traversal') { $Files[2][0] = '../outside.txt' }
+        if ($Mutation -eq 'duplicate-member') { $Files[2][0] = 'smartassist.db' }
+        if ($Mutation -eq 'case') { $Files[1][0] = 'SmartAssist.db' }
+        if ($Mutation -eq 'oversize') { $Files[2][1] = New-Object byte[] 65537 }
+        foreach ($Pair in $Files) {
+            $Entry = $Archive.CreateEntry($Pair[0])
+            if ($Mutation -eq 'symlink' -and $Pair[0] -eq 'smartassist.db') { $Entry.ExternalAttributes = -1577123840 }
+            $Stream = $Entry.Open()
+            try { $Stream.Write($Pair[1], 0, $Pair[1].Length) } finally { $Stream.Dispose() }
+        }
+    } finally { $Archive.Dispose(); $File.Dispose() }
+    return $Zip
+}
+
+try {
+    Run-Test 'exact ZIP extracts only the verified database' {
+        $Zip = New-TestArchive 'valid'
+        $Destination = Join-Path $Temporary 'valid-out'
+        $Result = Expand-BirdeskImportZip $Zip $Destination
+        Assert-True (@(Get-ChildItem -LiteralPath $Destination).Count -eq 1) 'Unexpected files were extracted.'
+        Assert-True ((Get-BirdeskSha256 $Result.Database) -eq $Result.Manifest.database.sha256) 'Database checksum changed.'
+    }
+    foreach ($Mutation in @('hash','size','count','boolean','duplicate-json','traversal','duplicate-member','case','oversize','symlink')) {
+        $Current = $Mutation
+        Run-Test "rejects $Current" {
+            $Zip = New-TestArchive $Current $Current
+            $Destination = Join-Path $Temporary ($Current + '-out')
+            Assert-Rejected { Expand-BirdeskImportZip $Zip $Destination }
+            Assert-True (-not (Test-Path -LiteralPath $Destination)) 'Failed extraction left an exposed/partial destination.'
+        }
+    }
+    Run-Test 'never replaces an existing import directory' {
+        $Destination = Join-Path $Temporary 'existing'
+        $null = [IO.Directory]::CreateDirectory($Destination)
+        [IO.File]::WriteAllText((Join-Path $Destination 'keep.txt'), 'unchanged')
+        Assert-Rejected { Expand-BirdeskImportZip (Join-Path $Temporary 'valid.zip') $Destination }
+        Assert-True ([IO.File]::ReadAllText((Join-Path $Destination 'keep.txt')) -eq 'unchanged') 'Existing data was modified.'
+    }
+    Run-Test 'HTTPS and relay origins reject injected or ambiguous values' {
+        Assert-True ((Assert-BirdeskPublicOrigin 'https://assistenza.miodominio.it:8443/') -eq 'https://assistenza.miodominio.it:8443') 'Valid HTTPS origin rejected.'
+        foreach ($Bad in @('http://example.com','https://user:pass@example.com','https://example.com/path','https://example.com/?q=1','https://example.com/#fragment','https://example.com/%00')) {
+            Assert-Rejected { Assert-BirdeskPublicOrigin $Bad }
+        }
+        Assert-True ((Assert-BirdeskRelayHost 'relay.miodominio.it') -eq 'relay.miodominio.it') 'Valid relay DNS rejected.'
+        foreach ($Bad in @('https://relay.example.com','relay.example.com:21117','bad host','host%PATH%')) { Assert-Rejected { Assert-BirdeskRelayHost $Bad } }
+    }
+    Run-Test 'WinSW v2 XML escapes paths and uses a restricted service account' {
+        $App = Join-Path $Temporary 'Program Files & Company'
+        $Data = Join-Path $Temporary 'private data & profile'
+        $Xml = New-BirdeskServiceXml 'BirdeskStore' 'store' $App $Data
+        $Reparsed = [xml]$Xml.OuterXml
+        Assert-True ($Reparsed.service.serviceaccount.domain -eq 'NT AUTHORITY') 'Invalid WinSW v2 account domain.'
+        Assert-True ($Reparsed.service.serviceaccount.user -eq 'LocalService') 'Service would have elevated privileges.'
+        Assert-True ($Reparsed.service.workingdirectory -eq $Data) 'XML path escaping failed.'
+        Assert-True ($Reparsed.service.arguments -eq ('run "' + $Data + '"')) 'Store command arguments changed.'
+        Assert-True ($Xml.OuterXml.Contains('&amp;')) 'XML did not escape ampersands.'
+        $Relay = New-BirdeskServiceXml 'BirdeskServer' 'relay' $App $Data
+        Assert-True ($Relay.service.arguments -eq 'relay') 'Relay selected the monolith command.'
+        Assert-True ($Relay.service.env.name -eq 'BIRDESK_ENV_FILE') 'Private config file was not selected.'
+        Assert-True (-not $Xml.OuterXml.Contains('BIRDESK_SECRET_KEY')) 'Private key appeared in the service XML.'
+        Assert-Rejected { New-BirdeskServiceXml 'BirdeskStore' 'store' ($App + '%TEMP%') $Data }
+    }
+    Run-Test 'process argument quoting handles spaces trailing slash and quotes' {
+        Assert-True ((ConvertTo-BirdeskProcessArgument 'C:\private data\') -ceq '"C:\private data\\"') 'Trailing backslash quoting failed.'
+        Assert-True ((ConvertTo-BirdeskProcessArgument 'with"quote') -ceq '"with\"quote"') 'Embedded quote escaping failed.'
+        Assert-Rejected { ConvertTo-BirdeskProcessArgument "bad`0argument" }
+    }
+    Run-Test 'environment files are data and duplicate assignments are refused' {
+        $Path = Join-Path $Temporary 'test.env'
+        [IO.File]::WriteAllText($Path, "BIRDESK_VALUE=`$(not-executed)`nBIRDESK_OTHER=ok`n")
+        $Values = Read-BirdeskEnvironment $Path
+        Assert-True ($Values['BIRDESK_VALUE'] -ceq '$(not-executed)') 'Configuration was evaluated.'
+        [IO.File]::AppendAllText($Path, "BIRDESK_OTHER=duplicate`n")
+        Assert-Rejected { Read-BirdeskEnvironment $Path }
+    }
+    Write-Output "Windows pure validation tests: $Passed passed. No Windows SCM/Inno/native binary execution is claimed."
+} finally {
+    if (Test-Path -LiteralPath $Temporary) { Remove-Item -LiteralPath $Temporary -Recurse -Force }
+}

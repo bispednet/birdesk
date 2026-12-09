@@ -211,6 +211,16 @@ impl Database {
         }
     }
 
+    /// Do not issue a token if the password was changed or the account disabled
+    /// while the expensive password verification was in progress.
+    pub async fn save_session_for_password(
+        &self, token: &utils::Token, user_id: &UserId, verified_hash: &str,
+    ) -> bool {
+        sqlx::query("INSERT INTO api_session(token_hash,user) SELECT ?,guid FROM user WHERE guid=? AND password=? AND status=1")
+            .bind(Self::token_hash(token)).bind(user_id).bind(verified_hash)
+            .execute(&self.pool).await.is_ok_and(|result| result.rows_affected()==1)
+    }
+
     pub async fn delete_session(&self, token: &utils::Token) {
         let res = sqlx::query("DELETE FROM api_session WHERE token_hash = ?")
             .bind(Self::token_hash(token))
@@ -443,6 +453,8 @@ impl Database {
         .await
         .ok()?
         .rows_affected();
+        sqlx::query("DELETE FROM api_session WHERE user=?")
+            .bind(&user_id).execute(&mut *tx).await.ok()?;
         tx.commit().await.ok()?;
         if res == 0 {
             return None;
@@ -470,6 +482,8 @@ impl Database {
         .await
         .ok()?
         .rows_affected();
+        sqlx::query("DELETE FROM api_session WHERE user IN (SELECT guid FROM user WHERE name=?)")
+            .bind(&username).execute(&mut *tx).await.ok()?;
         tx.commit().await.ok()?;
         if res == 0 {
             return None;
@@ -742,12 +756,7 @@ impl Database {
         let user_guid = Uuid::new_v4().as_bytes().to_vec();
         let random_password = Uuid::new_v4().to_string();
         let hashed_random_password = UserPasswordInfo::hash_password(random_password.as_str());
-        log::debug!(
-            "user: {:?}/{:?} has random_password: {:?}",
-            uuid,
-            id,
-            random_password
-        );
+        // Never log generated credentials, even when verbose diagnostics are enabled.
         let name = format!("{}'s Personal Address Book", id);
         let res = sqlx::query!(
             r#"
@@ -1215,7 +1224,8 @@ impl Database {
     /// if status is 1, the user is active
     /// if status is 0, the user is inactive
     pub async fn user_change_status(&self, uuid: &str, status: u32) -> Option<()> {
-        let mut conn = self.pool.acquire().await.unwrap();
+        if ![0, 1].contains(&status) { return None; }
+        let mut tx = self.pool.begin().await.ok()?;
         let guid = Uuid::parse_str(uuid);
         if guid.is_err() {
             log::error!("change_user_status error: {:?}", guid);
@@ -1234,12 +1244,15 @@ impl Database {
             status,
             guid
         )
-        .execute(&mut *conn)
+        .execute(&mut *tx)
         .await;
         if res.is_err() {
             log::error!("change_user_status error: {:?}", res);
             return None;
         }
+        sqlx::query("DELETE FROM api_session WHERE user=?")
+            .bind(&guid).execute(&mut *tx).await.ok()?;
+        tx.commit().await.ok()?;
         Some(())
     }
 
@@ -1348,7 +1361,7 @@ impl Database {
         user_id: UserId,
         user_parameters: UpdateUserRequest,
     ) -> Option<()> {
-        let mut conn = self.pool.acquire().await.unwrap();
+        let mut tx = self.pool.begin().await.ok()?;
         let mut query = "UPDATE user SET ".to_string();
         let mut query_params = Vec::new();
         if user_parameters.name.is_some() && user_parameters.name.clone().unwrap().len() > 0 {
@@ -1397,11 +1410,14 @@ impl Database {
         for param in query_params {
             res = res.bind(param);
         }
-        let res = res.bind(user_id).execute(&mut *conn).await;
-        if res.is_err() {
-            log::error!("user_update error: {:?}", res);
+        let res = res.bind(&user_id).execute(&mut *tx).await;
+        if res.as_ref().is_err() || res.as_ref().is_ok_and(|result| result.rows_affected() != 1) {
+            log::error!("user_update did not update one account");
             return None;
         }
+        sqlx::query("DELETE FROM api_session WHERE user=?")
+            .bind(&user_id).execute(&mut *tx).await.ok()?;
+        tx.commit().await.ok()?;
         Some(())
     }
 

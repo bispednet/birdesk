@@ -4,19 +4,20 @@ use crate::auth::StoreSession;
 use crate::config::{update_mode_env, update_options_env, StoreMode};
 use crate::crypto::{open_archive, open_text, seal_archive, seal_text};
 use crate::store_db::{
-    audit_event, bad, capabilities_json, denied, now_unix, vacuum_into_temp,
-    verify_smartassist_sqlite_bytes, ActiveSmart, ApiError, ApiResult, StoreState,
+    audit_event, bad, capabilities_json, denied, vacuum_into_temp, verify_smartassist_sqlite_bytes,
+    ActiveSmart, ApiError, ApiResult, StoreState,
 };
+use anyhow::{bail, Context};
 use axum::body::Body;
 use axum::extract::{Extension, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::Json;
 use base64::{engine::general_purpose, Engine as _};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::Row;
+use sqlx::{Row, Sqlite, Transaction};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -28,6 +29,7 @@ pub struct ImportReport {
     pub source_mode: String,
     pub users_replaced: bool,
     pub reauthenticate: bool,
+    pub recovery_codes_reset: bool,
 }
 
 /// Produce an encrypted `.bsa` archive containing atomic SmartAssist + Auth SQLite snapshots.
@@ -36,13 +38,12 @@ pub async fn export_bsa_bytes(state: &StoreState, passphrase: &str) -> anyhow::R
         anyhow::bail!("Archive passphrase must be at least 8 characters long");
     }
     let _guard = state.archive_lock.lock().await;
+    let _maintenance = state.maintenance.read().await;
     let cfg = state.config.read().await.clone();
     let active = state.smart.read().await.clone();
 
-    let (_tmp_smart, smart_bytes) =
-        vacuum_into_temp(active.core.pool(), "smartassist").await?;
-    let (_tmp_auth, auth_bytes) =
-        vacuum_into_temp(&state.auth_db, "store-auth").await?;
+    let (_tmp_smart, smart_bytes) = vacuum_into_temp(active.core.pool(), "smartassist").await?;
+    let (_tmp_auth, auth_bytes) = vacuum_into_temp(&state.auth_db, "store-auth").await?;
 
     seal_archive(
         passphrase,
@@ -53,7 +54,59 @@ pub async fn export_bsa_bytes(state: &StoreState, passphrase: &str) -> anyhow::R
     )
 }
 
-/// Decrypt, verify, and atomically install a `.bsa` archive into `state`, re-encrypting PINs cleanly.
+const IMPORT_JOURNAL: &str = "archive-import.pending.json";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecoveryJournal {
+    version: u32,
+    id: String,
+}
+
+/// Recover both databases before opening any pool after an interrupted import.
+/// The journal is removed only after data AND optional users have been committed.
+pub async fn recover_interrupted_import(data_dir: &Path) -> anyhow::Result<bool> {
+    let journal_path = data_dir.join(IMPORT_JOURNAL);
+    if !journal_path.exists() {
+        return Ok(false);
+    }
+    let raw = std::fs::read(&journal_path)?;
+    if raw.len() > 4096 {
+        bail!("Invalid archive recovery journal");
+    }
+    let journal: RecoveryJournal = serde_json::from_slice(&raw)?;
+    if journal.version != 1 || uuid::Uuid::parse_str(&journal.id).is_err() {
+        bail!("Invalid archive recovery journal");
+    }
+    // Validate BOTH snapshots before replacing either live file. UUID-only names
+    // prevent the recovery marker from selecting paths outside the backup directory.
+    let backup_dir = data_dir.join("backups");
+    let smart =
+        std::fs::read(backup_dir.join(format!("smartassist-pre-import-{}.sqlite3", journal.id)))?;
+    let auth =
+        std::fs::read(backup_dir.join(format!("store-auth-pre-import-{}.sqlite3", journal.id)))?;
+    verify_smartassist_sqlite_bytes(&smart).await?;
+    verify_auth_snapshot(&auth).await?;
+    for (name, bytes) in [("smartassist.sqlite3", smart), ("store-auth.sqlite3", auth)] {
+        let destination = data_dir.join(name);
+        remove_sqlite_sidecars(&destination).await?;
+        crate::config::write_private_file_atomic(&destination, &bytes)?;
+    }
+    remove_journal(&journal_path)?;
+    Ok(true)
+}
+
+fn remove_journal(path: &Path) -> anyhow::Result<()> {
+    std::fs::remove_file(path)?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        std::fs::File::open(parent)?.sync_all()?;
+    }
+    Ok(())
+}
+
+/// Validate/re-key in an isolated private staging directory, then switch the live database.
+/// A durable recovery journal and mandatory snapshots cover interruptions across the two DBs.
 pub async fn import_bsa_bytes(
     state: &StoreState,
     passphrase: &str,
@@ -64,203 +117,305 @@ pub async fn import_bsa_bytes(
     let _lock = state.archive_lock.lock().await;
     let opened = open_archive(passphrase, archive_bytes)?;
     verify_smartassist_sqlite_bytes(&opened.smartassist_db).await?;
-
     let cfg = state.config.read().await.clone();
     let db_path = cfg.smartassist_db_path();
-    let incoming_path = cfg.data_dir.join(format!("smartassist.incoming-{}.sqlite3", now_unix()));
-    tokio::fs::write(&incoming_path, &opened.smartassist_db).await?;
-
-    let rekeyed_pins = if opened.source_secret_key != cfg.secret_key {
-        smartassist_core::migration::rekey_database_file(
-            &incoming_path,
-            opened.source_secret_key,
-            cfg.secret_key,
-        )
-        .await?
-    } else {
-        0
-    };
-
-    let backup_dir = cfg.data_dir.join("backups");
-    tokio::fs::create_dir_all(&backup_dir).await?;
-    let backup_path = backup_dir.join(format!("smartassist-pre-import-{}.sqlite3", now_unix()));
-
-    // Acquire exclusive SmartAssist swap lock so no concurrent HTTP handlers hold open queries.
-    let mut smart_guard = state.smart.write().await;
-
-    // Create a clean backup of current live DB before closing pool.
-    if db_path.exists() {
-        let _ = vacuum_into_temp(smart_guard.core.pool(), "backup")
-            .await
-            .map(|(_t, bytes)| std::fs::write(&backup_path, bytes));
-    }
-
-    // Close active SQLite connection pool cleanly (required on Windows before renaming files).
-    smart_guard.core.pool().close().await;
-    remove_sqlite_sidecars(&db_path).await;
-    if db_path.exists() {
-        tokio::fs::remove_file(&db_path).await?;
-    }
-    if let Err(err) = tokio::fs::rename(&incoming_path, &db_path).await {
-        // Attempt backup restoration on swap error.
-        if backup_path.exists() {
-            let _ = tokio::fs::copy(&backup_path, &db_path).await;
-        }
-        if let Ok(restored) = ActiveSmart::open(&db_path, cfg.secret_key).await {
-            *smart_guard = restored;
-        }
-        return Err(err.into());
-    }
-
-    let next_smart = match ActiveSmart::open(&db_path, cfg.secret_key).await {
-        Ok(s) => s,
-        Err(err) => {
-            if backup_path.exists() {
-                remove_sqlite_sidecars(&db_path).await;
-                let _ = tokio::fs::copy(&backup_path, &db_path).await;
-                if let Ok(restored) = ActiveSmart::open(&db_path, cfg.secret_key).await {
-                    *smart_guard = restored;
-                }
-            }
-            return Err(err);
-        }
-    };
-
+    let staging = tempfile::tempdir_in(&cfg.data_dir)?;
+    let incoming_path = staging.path().join("smartassist.sqlite3");
+    crate::config::write_private_file_atomic(&incoming_path, &opened.smartassist_db)?;
+    let rekeyed_pins = smartassist_core::migration::rekey_database_file(
+        &incoming_path,
+        opened.source_secret_key,
+        cfg.secret_key,
+    )
+    .await?;
+    // Opening the staging DB runs every migration and verifies encrypted PINs,
+    // including the same-key case, before a live file is touched.
+    let prepared = ActiveSmart::open(&incoming_path, cfg.secret_key).await?;
+    smartassist_core::migration::verify_integrity(prepared.core.pool()).await?;
     let customers_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM customers")
-        .fetch_one(next_smart.core.pool())
+        .fetch_one(prepared.core.pool())
         .await?;
     let repairs_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM repairs")
-        .fetch_one(next_smart.core.pool())
+        .fetch_one(prepared.core.pool())
         .await?;
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(prepared.core.pool())
+        .await?;
+    prepared.core.close().await;
+    std::fs::File::open(&incoming_path)?.sync_all()?;
 
-    *smart_guard = next_smart;
-    drop(smart_guard);
+    let prepared_users = if replace_users {
+        let bytes = opened
+            .auth_db
+            .as_deref()
+            .context("Archive does not contain operator accounts")?;
+        Some(prepare_auth_users(bytes, &opened.source_secret_key, &cfg.secret_key).await?)
+    } else {
+        None
+    };
+    let users_replaced = prepared_users.is_some();
+    let recovery_codes_reset = users_replaced && opened.source_secret_key != cfg.secret_key;
 
-    let mut users_replaced = false;
-    let mut reauthenticate = false;
-    if replace_users {
-        if let Some(auth_bytes) = opened.auth_db.as_deref() {
-            import_auth_users(
-                &state.auth_db,
-                auth_bytes,
-                &opened.source_secret_key,
-                &cfg.secret_key,
-            )
-            .await?;
-            users_replaced = true;
-            reauthenticate = true;
+    // Every ordinary HTTP request keeps a shared maintenance lease until completion.
+    // No password reset, session creation, or CRM write can cross this snapshot/swap.
+    let _maintenance = state.maintenance.write().await;
+    let mut smart_guard = state.smart.write().await;
+    let backup_dir = cfg.data_dir.join("backups");
+    tokio::fs::create_dir_all(&backup_dir).await?;
+    let journal = RecoveryJournal {
+        version: 1,
+        id: uuid::Uuid::new_v4().to_string(),
+    };
+    let backup_path = backup_dir.join(format!("smartassist-pre-import-{}.sqlite3", journal.id));
+    let auth_backup_path = backup_dir.join(format!("store-auth-pre-import-{}.sqlite3", journal.id));
+    let (_smart_tmp, smart_backup) = vacuum_into_temp(smart_guard.core.pool(), "backup").await?;
+    let (_auth_tmp, auth_backup) = vacuum_into_temp(&state.auth_db, "auth-backup").await?;
+    crate::config::write_private_file_atomic(&backup_path, &smart_backup)?;
+    crate::config::write_private_file_atomic(&auth_backup_path, &auth_backup)?;
+    let journal_path = cfg.data_dir.join(IMPORT_JOURNAL);
+    crate::config::write_private_file_atomic(&journal_path, &serde_json::to_vec(&journal)?)?;
+
+    let mut auth_commit_uncertain = false;
+    let result: anyhow::Result<()> = async {
+        let mut auth_tx = if let Some(users) = &prepared_users {
+            let mut tx = state.auth_db.begin().await?;
+            apply_auth_users(&mut tx, users).await?;
+            Some(tx)
+        } else {
+            None
+        };
+        smart_guard.core.close().await;
+        remove_sqlite_sidecars(&db_path).await?;
+        // Atomic replacement retains the previous file until this operation succeeds.
+        // Never unlink the live DB first, including on Windows.
+        tokio::fs::rename(&incoming_path, &db_path).await?;
+        #[cfg(unix)]
+        std::fs::File::open(&cfg.data_dir)?.sync_all()?;
+        let next = ActiveSmart::open(&db_path, cfg.secret_key).await?;
+        if let Some(tx) = auth_tx.take() {
+            if let Err(error) = tx.commit().await {
+                auth_commit_uncertain = true;
+                next.core.close().await;
+                return Err(error.into());
+            }
         }
+        *smart_guard = next;
+        Ok(())
     }
-
-    let _ = audit_event(
-        &state.auth_db,
-        actor_id,
-        "store.archive_imported",
-        &format!(
-            "customers={customers_count},repairs={repairs_count},rekeyed_pins={rekeyed_pins},users_replaced={users_replaced}"
-        ),
-    )
     .await;
 
+    if let Err(error) = result {
+        if auth_commit_uncertain {
+            // An I/O error while committing may have an uncertain outcome. Preserve
+            // the journal and restore BOTH snapshots on restart, never just CRM.
+            state
+                .recovery_required
+                .store(true, std::sync::atomic::Ordering::Release);
+            return Err(
+                error.context("Authentication commit uncertain; restart to restore both snapshots")
+            );
+        }
+        // Auth changes have not committed on any failure path above. Roll back the
+        // database to the verified pre-import snapshot and reopen the same service.
+        smart_guard.core.close().await;
+        let restoration: anyhow::Result<()> = async {
+            remove_sqlite_sidecars(&db_path).await?;
+            crate::config::write_private_file_atomic(&db_path, &smart_backup)?;
+            *smart_guard = ActiveSmart::open(&db_path, cfg.secret_key).await?;
+            remove_journal(&journal_path)?;
+            Ok(())
+        }
+        .await;
+        if let Err(restore_error) = restoration {
+            state
+                .recovery_required
+                .store(true, std::sync::atomic::Ordering::Release);
+            return Err(error.context(format!(
+                "Import rollback needs service restart: {restore_error}"
+            )));
+        }
+        return Err(error);
+    }
+    if let Err(error) = remove_journal(&journal_path) {
+        // A retained journal means a restart will restore BOTH pre-import snapshots.
+        // Do not acknowledge success or serve new writes in this ambiguous state.
+        state
+            .recovery_required
+            .store(true, std::sync::atomic::Ordering::Release);
+        return Err(error.context(
+            "Import committed but recovery journal could not be retired; restart required",
+        ));
+    }
+    let _ = audit_event(&state.auth_db,actor_id,"store.archive_imported",
+        &format!("customers={customers_count},repairs={repairs_count},rekeyed_pins={rekeyed_pins},users_replaced={users_replaced}")).await;
     Ok(ImportReport {
         rekeyed_pins,
         customers_count,
         repairs_count,
         source_mode: opened.header.source_mode,
         users_replaced,
-        reauthenticate,
+        reauthenticate: users_replaced,
+        recovery_codes_reset,
     })
 }
 
-async fn remove_sqlite_sidecars(db_path: &Path) {
+async fn remove_sqlite_sidecars(db_path: &Path) -> anyhow::Result<()> {
     for suffix in ["-wal", "-shm"] {
-        let sidecar = Path::new(&format!("{}{}", db_path.display(), suffix)).to_path_buf();
-        if sidecar.exists() {
-            let _ = tokio::fs::remove_file(sidecar).await;
+        let sidecar = std::path::PathBuf::from(format!("{}{}", db_path.display(), suffix));
+        match tokio::fs::remove_file(&sidecar).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
     }
+    Ok(())
 }
 
-async fn import_auth_users(
-    target_pool: &sqlx::SqlitePool,
-    auth_bytes: &[u8],
+struct ImportedUser {
+    id: String,
+    name: String,
+    email: String,
+    is_admin: i64,
+    status: i64,
+    password_hash: String,
+    created_at: String,
+    updated_at: String,
+}
+struct ImportedMfa {
+    user_id: String,
+    secret: String,
+    enabled: i64,
+    pending_expires: i64,
+    last_counter: i64,
+}
+struct PreparedUsers {
+    users: Vec<ImportedUser>,
+    mfa: Vec<ImportedMfa>,
+    recovery: Vec<(String, String)>,
+}
+
+async fn verify_auth_snapshot(bytes: &[u8]) -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("auth.sqlite3");
+    crate::config::write_private_file_atomic(&path, bytes)?;
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(&path).read_only(true))
+        .await?;
+    smartassist_core::migration::verify_integrity(&pool).await?;
+    for name in ["users", "sessions", "challenges", "mfa", "recovery"] {
+        let present: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?")
+                .bind(name)
+                .fetch_one(&pool)
+                .await?;
+        if present != 1 {
+            bail!("Archive authentication schema is incomplete");
+        }
+    }
+    pool.close().await;
+    Ok(())
+}
+
+async fn prepare_auth_users(
+    bytes: &[u8],
     source_key: &[u8; 32],
     target_key: &[u8; 32],
-) -> anyhow::Result<()> {
+) -> anyhow::Result<PreparedUsers> {
+    verify_auth_snapshot(bytes).await?;
     let tmp = tempfile::tempdir()?;
-    let path = tmp.path().join("src-auth.sqlite3");
-    tokio::fs::write(&path, auth_bytes).await?;
-    let opts = SqliteConnectOptions::new()
-        .filename(&path)
-        .read_only(true);
-    let src_pool = SqlitePoolOptions::new()
+    let path = tmp.path().join("auth.sqlite3");
+    crate::config::write_private_file_atomic(&path, bytes)?;
+    let pool = SqlitePoolOptions::new()
         .max_connections(1)
-        .connect_with(opts)
+        .connect_with(SqliteConnectOptions::new().filename(&path).read_only(true))
         .await?;
-
-    let src_users = sqlx::query(
-        "SELECT id, name, email, is_admin, status, password_hash, created_at, updated_at FROM users",
+    let mut users = Vec::new();
+    for row in sqlx::query(
+        "SELECT id,name,email,is_admin,status,password_hash,created_at,updated_at FROM users",
     )
-    .fetch_all(&src_pool)
-    .await?;
-
-    let src_mfa = sqlx::query(
-        "SELECT user_id, secret, enabled, pending_expires, last_counter FROM mfa",
-    )
-    .fetch_all(&src_pool)
-    .await
-    .unwrap_or_default();
-
-    src_pool.close().await;
-
-    if src_users.is_empty() {
-        return Ok(());
+    .fetch_all(&pool)
+    .await?
+    {
+        users.push(ImportedUser {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            email: row.try_get("email")?,
+            is_admin: row.try_get("is_admin")?,
+            status: row.try_get("status")?,
+            password_hash: row.try_get("password_hash")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        });
     }
-
-    let mut tx = target_pool.begin().await?;
-    sqlx::query("DELETE FROM sessions").execute(&mut *tx).await?;
-    sqlx::query("DELETE FROM recovery").execute(&mut *tx).await?;
-    sqlx::query("DELETE FROM mfa").execute(&mut *tx).await?;
-    sqlx::query("DELETE FROM users").execute(&mut *tx).await?;
-
-    for row in src_users {
-        sqlx::query(
-            "INSERT INTO users(id, name, email, is_admin, status, password_hash, created_at, updated_at)
-             VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(row.get::<String, _>("id"))
-        .bind(row.get::<String, _>("name"))
-        .bind(row.get::<String, _>("email"))
-        .bind(row.get::<i64, _>("is_admin"))
-        .bind(row.get::<i64, _>("status"))
-        .bind(row.get::<String, _>("password_hash"))
-        .bind(row.get::<String, _>("created_at"))
-        .bind(row.get::<String, _>("updated_at"))
-        .execute(&mut *tx)
-        .await?;
+    if !users.iter().any(|u| u.is_admin == 1 && u.status == 1) {
+        bail!("Archive must retain at least one enabled administrator");
     }
-
-    for row in src_mfa {
-        let user_id: String = row.get("user_id");
-        let sealed_src: String = row.get("secret");
-        let Some(plain_secret) = open_text(source_key, &sealed_src) else {
-            continue;
-        };
-        let re_sealed = seal_text(target_key, &plain_secret);
-        sqlx::query(
-            "INSERT INTO mfa(user_id, secret, enabled, pending_expires, last_counter)
-             VALUES(?, ?, ?, ?, ?)",
-        )
-        .bind(user_id)
-        .bind(re_sealed)
-        .bind(row.get::<i64, _>("enabled"))
-        .bind(row.get::<i64, _>("pending_expires"))
-        .bind(row.get::<i64, _>("last_counter"))
-        .execute(&mut *tx)
-        .await?;
+    let mut mfa = Vec::new();
+    for row in sqlx::query("SELECT user_id,secret,enabled,pending_expires,last_counter FROM mfa")
+        .fetch_all(&pool)
+        .await?
+    {
+        let sealed: String = row.try_get("secret")?;
+        let secret = open_text(source_key, &sealed)
+            .context("Archive MFA secret cannot be decrypted; import refused")?;
+        mfa.push(ImportedMfa {
+            user_id: row.try_get("user_id")?,
+            secret: seal_text(target_key, &secret),
+            enabled: row.try_get("enabled")?,
+            pending_expires: row.try_get("pending_expires")?,
+            last_counter: row.try_get("last_counter")?,
+        });
     }
+    let mut recovery = Vec::new();
+    // Recovery codes are keyed hashes, so cannot be re-keyed without their plaintext.
+    // Preserve them for same-store restores; explicitly report reset on cross-key imports.
+    if source_key == target_key {
+        for row in sqlx::query("SELECT user_id,hash FROM recovery")
+            .fetch_all(&pool)
+            .await?
+        {
+            recovery.push((row.try_get("user_id")?, row.try_get("hash")?));
+        }
+    }
+    pool.close().await;
+    Ok(PreparedUsers {
+        users,
+        mfa,
+        recovery,
+    })
+}
 
-    tx.commit().await?;
+async fn apply_auth_users(
+    tx: &mut Transaction<'_, Sqlite>,
+    prepared: &PreparedUsers,
+) -> anyhow::Result<()> {
+    for query in [
+        "DELETE FROM sessions",
+        "DELETE FROM challenges",
+        "DELETE FROM recovery",
+        "DELETE FROM mfa",
+        "DELETE FROM users",
+    ] {
+        sqlx::query(query).execute(&mut **tx).await?;
+    }
+    for user in &prepared.users {
+        sqlx::query("INSERT INTO users(id,name,email,is_admin,status,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+            .bind(&user.id).bind(&user.name).bind(&user.email).bind(user.is_admin).bind(user.status)
+            .bind(&user.password_hash).bind(&user.created_at).bind(&user.updated_at).execute(&mut **tx).await?;
+    }
+    for mfa in &prepared.mfa {
+        sqlx::query("INSERT INTO mfa(user_id,secret,enabled,pending_expires,last_counter) VALUES(?,?,?,?,?)")
+            .bind(&mfa.user_id).bind(&mfa.secret).bind(mfa.enabled).bind(mfa.pending_expires).bind(mfa.last_counter)
+            .execute(&mut **tx).await?;
+    }
+    for (id, hash) in &prepared.recovery {
+        sqlx::query("INSERT INTO recovery(user_id,hash) VALUES(?,?)")
+            .bind(id)
+            .bind(hash)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
 }
 
@@ -270,7 +425,9 @@ pub async fn store_info(
     Extension(sess): Extension<StoreSession>,
 ) -> ApiResult<Json<Value>> {
     let cfg = state.config.read().await.clone();
-    let smart = state.smart.read().await.core.clone();
+    let _maintenance = state.maintenance.read().await;
+    let active = state.smart.read().await;
+    let smart = &active.core;
 
     let customers_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM customers")
         .fetch_one(smart.pool())
@@ -313,6 +470,7 @@ pub async fn update_store_options(
         return Err(denied());
     }
     let _lock = state.archive_lock.lock().await;
+    let _maintenance = state.maintenance.read().await;
     let require_mfa = body.get("require_mfa").and_then(|v| v.as_bool());
     let vps_relay_server = body.get("vps_relay_server").and_then(|v| v.as_str());
     let vps_public_key = body.get("vps_public_key").and_then(|v| v.as_str());
@@ -364,6 +522,7 @@ pub async fn set_store_mode(
         return Err(denied());
     }
     let _lock = state.archive_lock.lock().await;
+    let _maintenance = state.maintenance.read().await;
     let mode_raw = body["mode"].as_str().unwrap_or_default();
     let next_mode = StoreMode::parse(mode_raw).map_err(|_| bad("invalid_mode"))?;
     let bind_override = body["http_bind"].as_str();
@@ -373,19 +532,19 @@ pub async fn set_store_mode(
     let (next_bind, next_url) = update_mode_env(&data_dir, next_mode, bind_override, url_override)
         .map_err(|_| bad("invalid_mode_config"))?;
 
-    {
-        let mut cfg = state.config.write().await;
-        cfg.mode = next_mode;
-        cfg.http_bind = next_bind.clone();
-        cfg.public_url = next_url.clone();
-        cfg.cookie_secure = next_url.starts_with("https://");
-    }
+    // Bind, origin and Secure-cookie policy describe the RUNNING listener and
+    // must not change until the persisted configuration is loaded on restart.
 
     let _ = audit_event(
         &state.auth_db,
         &sess.user.id,
         "store.mode_changed",
-        &format!("mode={},bind={},url={}", next_mode.as_str(), next_bind, next_url),
+        &format!(
+            "mode={},bind={},url={}",
+            next_mode.as_str(),
+            next_bind,
+            next_url
+        ),
     )
     .await;
 
@@ -462,17 +621,23 @@ pub async fn import_archive_handler(
         .or_else(|_| general_purpose::STANDARD_NO_PAD.decode(encoded))
         .map_err(|_| bad("archive_invalid_base64"))?;
 
-    let report = import_bsa_bytes(&state, passphrase, &archive_bytes, replace_users, &sess.user.id)
-        .await
-        .map_err(|err| {
-            eprintln!("smartassist-store archive import error: {err:#}");
-            let msg = err.to_string().to_ascii_lowercase();
-            if msg.contains("passphrase") {
-                ApiError(StatusCode::BAD_REQUEST, "archive_invalid_passphrase")
-            } else {
-                ApiError(StatusCode::BAD_REQUEST, "archive_import_failed")
-            }
-        })?;
+    let report = import_bsa_bytes(
+        &state,
+        passphrase,
+        &archive_bytes,
+        replace_users,
+        &sess.user.id,
+    )
+    .await
+    .map_err(|err| {
+        eprintln!("smartassist-store archive import error: {err:#}");
+        let msg = err.to_string().to_ascii_lowercase();
+        if msg.contains("passphrase") {
+            ApiError(StatusCode::BAD_REQUEST, "archive_invalid_passphrase")
+        } else {
+            ApiError(StatusCode::BAD_REQUEST, "archive_import_failed")
+        }
+    })?;
 
     Ok(Json(json!({
         "ok": true,
@@ -481,6 +646,7 @@ pub async fn import_archive_handler(
         "repairs_count": report.repairs_count,
         "source_mode": report.source_mode,
         "users_replaced": report.users_replaced,
-        "reauthenticate": report.reauthenticate
+        "reauthenticate": report.reauthenticate,
+        "recovery_codes_reset": report.recovery_codes_reset
     })))
 }

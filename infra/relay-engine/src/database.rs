@@ -23,7 +23,7 @@ impl deadpool::managed::Manager for DbPool {
     async fn recycle(
         &self,
         obj: &mut SqliteConnection,
-        _:&deadpool::managed::Metrics
+        _: &deadpool::managed::Metrics,
     ) -> deadpool::managed::RecycleResult<SqlxError> {
         Ok(obj.ping().await?)
     }
@@ -50,7 +50,7 @@ impl Database {
         if !std::path::Path::new(url).exists() {
             std::fs::File::create(url).ok();
         }
-        let deadpool_default_size = num_cpus::get()*4; // cf: https://docs.rs/deadpool/0.12.1/deadpool/managed/struct.PoolConfig.html#structfield.max_size
+        let deadpool_default_size = num_cpus::get() * 4; // cf: https://docs.rs/deadpool/0.12.1/deadpool/managed/struct.PoolConfig.html#structfield.max_size
         let n: usize = std::env::var("MAX_DATABASE_CONNECTIONS")
             .unwrap_or_else(|_| deadpool_default_size.to_string().to_owned())
             .parse()
@@ -59,7 +59,10 @@ impl Database {
 
         let pool = Pool::builder(DbPool {
             url: url.to_owned(),
-        }).max_size(n).build().unwrap();
+        })
+        .max_size(n)
+        .build()
+        .unwrap();
         let _ = pool.get().await?; // test
         let db = Database { pool };
         db.create_tables().await?;
@@ -145,35 +148,39 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use hbb_common::tokio;
-    #[test]
-    fn test_insert() {
-        insert();
-    }
 
-    #[tokio::main(flavor = "multi_thread")]
-    async fn insert() {
-        let db = super::Database::new("test.sqlite3").await.unwrap();
-        let mut jobs = vec![];
-        for i in 0..10000 {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn concurrent_registration_roundtrips_without_polluting_source_tree() {
+        let path =
+            std::env::temp_dir().join(format!("birdesk-peer-{}.sqlite3", uuid::Uuid::new_v4()));
+        let db = super::Database::new(path.to_str().unwrap()).await.unwrap();
+        let mut jobs = Vec::new();
+        for i in 0..128 {
             let cloned = db.clone();
-            let id = i.to_string();
-            let a = tokio::spawn(async move {
-                let empty_vec = Vec::new();
+            jobs.push(tokio::spawn(async move {
+                let id = format!("fixture-{i}");
                 cloned
-                    .insert_peer(&id, &empty_vec, &empty_vec, "")
+                    .insert_peer(&id, &[1; 16], &[2; 32], "{}")
                     .await
                     .unwrap();
-            });
-            jobs.push(a);
+            }));
         }
-        for i in 0..10000 {
-            let cloned = db.clone();
-            let id = i.to_string();
-            let a = tokio::spawn(async move {
-                cloned.get_peer(&id).await.unwrap();
-            });
-            jobs.push(a);
+        for job in jobs {
+            job.await.unwrap();
         }
-        hbb_common::futures::future::join_all(jobs).await;
+        for i in 0..128 {
+            let id = format!("fixture-{i}");
+            let peer = db
+                .get_peer(&id)
+                .await
+                .unwrap()
+                .expect("registered peer must exist");
+            assert_eq!(peer.id, id);
+            assert_eq!(peer.pk, vec![2; 32]);
+        }
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
     }
 }

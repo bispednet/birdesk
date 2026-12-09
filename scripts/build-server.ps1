@@ -1,0 +1,320 @@
+# SPDX-License-Identifier: MIT
+# Build Windows Store/server installers from locked source. Does not deploy.
+[CmdletBinding()]
+param(
+    [ValidateSet('Production','Development')][string]$Mode = 'Production',
+    [ValidateSet('All','Store','Server')][string]$Product = 'All',
+    [string]$Output = '',
+    [ValidateRange(1,64)][int]$Jobs = 4,
+    [switch]$Check,
+    [switch]$Offline,
+    [switch]$AllowHostedCiBuild
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$Repo = Split-Path -Parent $PSScriptRoot
+$Rust = '1.100.1'
+$Target = 'x86_64-pc-windows-msvc'
+$Version = (Get-Content (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
+if ($Version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?$') { throw 'Unsupported source version format.' }
+if (-not $Output) { $Output = Join-Path $Repo 'dist/windows' }
+$Output = [IO.Path]::GetFullPath($Output)
+$Windows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+$Problems = [Collections.Generic.List[string]]::new()
+$Inno = $null
+$OriginalEnvironment = [Environment]::GetEnvironmentVariables('Process')
+$ChangedVariables = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$Certificate = $null
+$BuildLock = $null
+$OutputLock = $null
+$Staging = $null
+
+function Set-BuildEnvironment([string]$Name, [string]$Value) {
+    $null = $ChangedVariables.Add($Name)
+    [Environment]::SetEnvironmentVariable($Name, $Value, 'Process')
+}
+
+function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
+    & $Executable @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($Executable)) failed (exit $LASTEXITCODE)." }
+}
+
+function Get-Hash([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+
+function Sign-OwnFile([string]$Path) {
+    if ($Mode -eq 'Production') {
+        $Result = Set-AuthenticodeSignature -FilePath $Path -Certificate $Certificate -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
+        if ($Result.Status -ne 'Valid') { throw "Authenticode signing failed: $([IO.Path]::GetFileName($Path))" }
+    }
+}
+
+function Inspect-NativeExecutable([string]$Path) {
+    $Stream = [IO.File]::OpenRead($Path)
+    $Reader = [IO.BinaryReader]::new($Stream)
+    try {
+        if ($Reader.ReadUInt16() -ne 0x5A4D) { throw 'Native binary is not a PE executable.' }
+        $Stream.Position = 0x3C
+        $Offset = $Reader.ReadUInt32()
+        if ($Offset + 26 -gt $Stream.Length) { throw 'Invalid PE offset.' }
+        $Stream.Position = $Offset
+        if ($Reader.ReadUInt32() -ne 0x00004550 -or $Reader.ReadUInt16() -ne 0x8664) { throw 'Native binary is not Windows AMD64.' }
+        $Stream.Position = $Offset + 24
+        if ($Reader.ReadUInt16() -ne 0x20B) { throw 'Native binary is not PE32+.' }
+    } finally { $Reader.Dispose(); $Stream.Dispose() }
+    $Imports = & dumpbin.exe /DEPENDENTS $Path
+    if ($LASTEXITCODE -ne 0) { throw 'MSVC dependency inspection failed.' }
+    $Dependencies = @($Imports | ForEach-Object {
+        if ($_ -match '^\s+([A-Za-z0-9._-]+\.(?:dll|drv))\s*$') { $Matches[1].ToLowerInvariant() }
+    } | Sort-Object -Unique)
+    if ($Dependencies.Count -eq 0) { throw 'No Windows system imports found; dependency inspection is incomplete.' }
+    $SystemNames = @('advapi32.dll','authz.dll','bcrypt.dll','bcryptprimitives.dll','cabinet.dll','cfgmgr32.dll','combase.dll',
+        'credui.dll','crypt32.dll','cryptbase.dll','cryptsp.dll','dbghelp.dll','dnsapi.dll','dwmapi.dll','gdi32.dll',
+        'imm32.dll','iphlpapi.dll','kernel32.dll','kernelbase.dll','msvcrt.dll','ncrypt.dll','netapi32.dll','normaliz.dll',
+        'ntdll.dll','ole32.dll','oleaut32.dll','powrprof.dll','psapi.dll','rpcrt4.dll','secur32.dll','setupapi.dll',
+        'shell32.dll','shlwapi.dll','user32.dll','userenv.dll','ucrtbase.dll','uxtheme.dll','version.dll','wevtapi.dll',
+        'winhttp.dll','wininet.dll','winmm.dll','winspool.drv','wldap32.dll','ws2_32.dll','wtsapi32.dll')
+    $Records = @()
+    foreach ($Dependency in $Dependencies) {
+        if ($Dependency -like 'api-ms-win-*.dll' -or $Dependency -like 'ext-ms-win-*.dll') {
+            $Records += @{name = $Dependency; provider = 'Windows API set'}
+            continue
+        }
+        if ($SystemNames -notcontains $Dependency) { throw "Unpackaged non-system dependency $Dependency in $([IO.Path]::GetFileName($Path)). Static CRT/system linkage is required." }
+        $SystemPath = Join-Path ([Environment]::SystemDirectory) $Dependency
+        if (-not (Test-Path -LiteralPath $SystemPath)) { throw "Missing Windows runtime dependency: $Dependency" }
+        $Records += @{name = $Dependency; provider = 'Windows'; sha256_on_build_host = (Get-Hash $SystemPath)}
+    }
+    return $Records
+}
+
+try {
+    if (-not $Windows -or -not [Environment]::Is64BitProcess) { $Problems.Add('Use 64-bit Windows with a Visual Studio 2022 x64 Developer PowerShell.') }
+    $HostedCiException = $AllowHostedCiBuild -and $env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted'
+    if ($AllowHostedCiBuild -and -not $HostedCiException) { $Problems.Add('-AllowHostedCiBuild is restricted to the explicitly selected disposable GitHub-hosted CI build environment.') }
+    if ($Windows) {
+        $Principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+        if ($Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and -not $HostedCiException) {
+            $Problems.Add('Build as a standard user. Only the explicit -AllowHostedCiBuild exception is supported on disposable GitHub-hosted CI runners.')
+        }
+        if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') { $Problems.Add('Enter the Visual Studio 2022 x64 Developer PowerShell environment (VSCMD_ARG_TGT_ARCH=x64).') }
+        if (-not $env:VCToolsVersion -or $env:VCToolsVersion -notmatch '^14\.[34]\d\.') { $Problems.Add('The pinned libsodium library requires Visual Studio 2022 MSVC v143.') }
+    }
+    foreach ($Name in @('git','python','node','npm','rustup','cmake','cl.exe','link.exe','dumpbin.exe')) {
+        if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) { $Problems.Add("Missing command: $Name") }
+    }
+    $FoundInno = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if ($FoundInno) { $Inno = $FoundInno.Source }
+    if (-not $Inno -and ${env:ProgramFiles(x86)}) {
+        $Candidate = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+        if (Test-Path -LiteralPath $Candidate) { $Inno = $Candidate }
+    }
+    if (-not $Inno) { $Problems.Add('Install Inno Setup 6.3+; ISCC.exe must be on PATH or in its standard installation directory.') }
+    elseif ($Windows) {
+        $InnoVersion = (Get-Item -LiteralPath $Inno).VersionInfo.FileVersion
+        if ($InnoVersion -notmatch '^([1-9]\d*\.\d+\.\d+)') {
+            $Psi = [Diagnostics.ProcessStartInfo]::new($Inno, '-')
+            $Psi.RedirectStandardInput = $true
+            $Psi.RedirectStandardOutput = $true
+            $Psi.RedirectStandardError = $true
+            $Psi.UseShellExecute = $false
+            $Psi.CreateNoWindow = $true
+            $Proc = [Diagnostics.Process]::Start($Psi)
+            try {
+                $Proc.StandardInput.Close()
+                $Banner = $Proc.StandardOutput.ReadToEnd()
+                $null = $Proc.StandardError.ReadToEnd()
+                $Proc.WaitForExit()
+            } finally { $Proc.Dispose() }
+            if ($Banner -match 'Compiler engine version:\s*Inno Setup\s+(\d+\.\d+\.\d+)') { $InnoVersion = $Matches[1] }
+        }
+        if ($InnoVersion -notmatch '^(\d+\.\d+\.\d+)' -or [Version]$Matches[1] -lt [Version]'6.3.0') { $Problems.Add('Inno Setup 6.3+ is required.') }
+    }
+    foreach ($Name in @('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CARGO_BUILD_RUSTFLAGS','CARGO_BUILD_TARGET','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER',
+            'SODIUM_LIB_DIR','SODIUM_SHARED','SODIUM_STATIC','SODIUM_USE_PKG_CONFIG','LIBSODIUM_DYNAMIC','LIBSODIUM_SHARED','LIBSODIUM_STATIC',
+            'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) {
+        if ([Environment]::GetEnvironmentVariable($Name)) { $Problems.Add("Unset conflicting build override: $Name") }
+    }
+    if ($Mode -eq 'Production' -and (-not $env:BIRDESK_SIGNING_PFX_BASE64 -or -not $env:BIRDESK_SIGNING_PFX_PASSWORD)) {
+        $Problems.Add('Production requires BIRDESK_SIGNING_PFX_BASE64 and BIRDESK_SIGNING_PFX_PASSWORD for Authenticode signing.')
+    }
+    if ($Offline -and $Mode -eq 'Production') { $Problems.Add('Production signing requires an online trusted timestamp; -Offline is supported for Development builds only.') }
+    if ($Offline -and (-not $env:BIRDESK_LIBSODIUM_ARCHIVE -or -not $env:BIRDESK_WINSW_BINARY)) {
+        $Problems.Add('-Offline requires BIRDESK_LIBSODIUM_ARCHIVE and BIRDESK_WINSW_BINARY with the exact pinned assets.')
+    }
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        $null = & python -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else 1)'
+        if ($LASTEXITCODE -ne 0) { $Problems.Add('Python 3.11+ is required.') }
+    }
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+        $Node = & node --version
+        if ($LASTEXITCODE -ne 0 -or $Node -notmatch '^v24\.\d+\.\d+$') { $Problems.Add('Use Node 24 for this source distribution.') }
+    }
+    Set-BuildEnvironment 'RUSTUP_AUTO_INSTALL' '0'
+    if (Get-Command rustup -ErrorAction SilentlyContinue) {
+        $Toolchains = & rustup toolchain list
+        if ($LASTEXITCODE -ne 0 -or -not ($Toolchains -match '^1\.100\.1-x86_64-pc-windows-msvc(?:\s|$)')) {
+            $Problems.Add('Install the exact toolchain: rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal')
+        } else {
+            $RustInfo = & rustup run $Rust rustc -vV
+            if ($LASTEXITCODE -ne 0 -or -not ($RustInfo -match '^release: 1\.100\.1$') -or -not ($RustInfo -match '^host: x86_64-pc-windows-msvc$')) {
+                $Problems.Add('The selected Rust compiler is not the pinned Windows MSVC x64 toolchain.')
+            }
+        }
+    }
+    $Fixture = Join-Path $Repo 'infra/relay-engine/db_v2.sqlite3'
+    if ((Get-Hash $Fixture) -ne 'fdf5c418a99a20d159ca35355e49ee33b94eae5db50b6b183a97d3dfa9963964') {
+        $Problems.Add('The compile-time SQLx fixture does not match the reviewed synthetic database.')
+    }
+    if ($Check) {
+        @{ok = ($Problems.Count -eq 0); mode = $Mode; product = $Product; source_version = $Version; target = $Target;
+          rust = $Rust; output = $Output; errors = @($Problems)} | ConvertTo-Json -Depth 5
+        if ($Problems.Count) { exit 1 }
+        exit 0
+    }
+    if ($Problems.Count) { throw ($Problems -join "`n") }
+    $Products = if ($Product -eq 'All') { @('store','server') } else { @($Product.ToLowerInvariant()) }
+    $Suffix = if ($Mode -eq 'Development') { '-UNSIGNED-DEVELOPMENT' } else { '' }
+    $null = [IO.Directory]::CreateDirectory($Output)
+    $OutputLock = [IO.File]::Open((Join-Path $Output '.package.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $RecordPath = Join-Path $Output "artifacts-$Version-$Product-$Mode.json"
+    if (Test-Path -LiteralPath $RecordPath) { throw 'Artifact record already exists; choose a fresh -Output directory.' }
+    foreach ($Item in $Products) {
+        $Name = if ($Item -eq 'store') { 'SmartAssist' } else { 'BirdeskServer' }
+        foreach ($Path in @((Join-Path $Output "$Name-Setup-$Version-windows-x64$Suffix.exe"), (Join-Path $Output "runtime-$Item-$Version-windows-x64$Suffix"))) {
+            if (Test-Path -LiteralPath $Path) { throw 'Output already exists; choose a fresh -Output directory.' }
+        }
+    }
+    $Cache = Join-Path $Repo 'target/server-windows'
+    $null = New-Item -ItemType Directory -Force $Cache
+    $BuildLock = [IO.File]::Open((Join-Path $Cache 'builder.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    # Stage beside the final output so directory publication is atomic even when
+    # the caller selects another drive for -Output.
+    $Staging = Join-Path $Output ('.package-' + [Guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory $Staging
+    $LockHashes = @{}
+    foreach ($Relative in @('Cargo.lock','rust-toolchain.toml','smartassist/portal/package-lock.json')) { $LockHashes[$Relative] = Get-Hash (Join-Path $Repo $Relative) }
+    if ($Mode -eq 'Production') {
+        $Certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            [Convert]::FromBase64String($env:BIRDESK_SIGNING_PFX_BASE64), $env:BIRDESK_SIGNING_PFX_PASSWORD,
+            [Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+        if (-not $Certificate.HasPrivateKey) { throw 'The signing certificate has no private key.' }
+    }
+    $SodiumArchive = $env:BIRDESK_LIBSODIUM_ARCHIVE
+    $WinSwBinary = $env:BIRDESK_WINSW_BINARY
+    # Cargo/npm/build scripts must not inherit deployment or signing secrets.
+    foreach ($Name in @([Environment]::GetEnvironmentVariables('Process').Keys)) {
+        if ($Name -like 'BIRDESK_*') { Set-BuildEnvironment $Name $null }
+    }
+    $SodiumArgs = @((Join-Path $Repo 'scripts/prepare_sodium.py'))
+    if ($SodiumArchive) { $SodiumArgs += @('--archive', $SodiumArchive) }
+    if ($Offline -and -not $SodiumArchive) { throw '-Offline requires BIRDESK_LIBSODIUM_ARCHIVE containing the exact pinned ZIP.' }
+    $SodiumJson = & python @SodiumArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Pinned sodium preparation failed; insecure bundled fallback is refused.' }
+    $Sodium = $SodiumJson | ConvertFrom-Json
+    if ($Sodium.target -ne $Target -or $Sodium.crt -ne 'MT_StaticRelease' -or
+        (Get-Hash (Join-Path $Sodium.lib_dir 'libsodium.lib')) -cne $Sodium.library_sha256) { throw 'Prepared sodium architecture/CRT/hash mismatch.' }
+    $WinSwArgs = @((Join-Path $Repo 'scripts/prepare_windows_service.py'))
+    if ($WinSwBinary) { $WinSwArgs += @('--binary', $WinSwBinary) }
+    if ($Offline -and -not $WinSwBinary) { throw '-Offline requires BIRDESK_WINSW_BINARY containing the exact pinned official wrapper.' }
+    $WinSwJson = & python @WinSwArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Pinned WinSW preparation failed.' }
+    $WinSw = $WinSwJson | ConvertFrom-Json
+    if ((Get-Hash $WinSw.path) -cne $WinSw.sha256) { throw 'Prepared WinSW hash mismatch.' }
+    Set-BuildEnvironment 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS' '-Ctarget-feature=+crt-static'
+    Set-BuildEnvironment 'CARGO_TARGET_DIR' $Cache
+    Set-BuildEnvironment 'SODIUM_LIB_DIR' $Sodium.lib_dir
+    Set-BuildEnvironment 'RUSTUP_TOOLCHAIN' $Rust
+    Set-BuildEnvironment 'DATABASE_URL' ('sqlite://' + $Fixture.Replace('\','/'))
+    Set-BuildEnvironment 'SQLX_OFFLINE' 'false'
+    if ($Products -contains 'server') {
+        Push-Location (Join-Path $Repo 'smartassist/portal')
+        try {
+            $NpmArgs = @('ci','--ignore-scripts')
+            if ($Offline) { $NpmArgs += '--offline' }
+            Invoke-Checked 'npm' $NpmArgs
+            Invoke-Checked 'npm' @('run','build')
+        } finally { Pop-Location }
+    }
+    $CargoArgs = @('run', $Rust, 'cargo', 'build', '--locked', '--release', '--target', $Target, '--jobs', "$Jobs", '-p', 'smartassist-core', '--bins')
+    if ($Products -contains 'server') { $CargoArgs += @('-p','birdesk-server') }
+    if ($Products -contains 'store') { $CargoArgs += @('-p','smartassist-store') }
+    if ($Offline) { $CargoArgs += '--offline' }
+    Push-Location $Repo
+    try {
+        if ($Products -contains 'server') {
+            Invoke-Checked 'rustup' @('run',$Rust,'cargo','clean','--locked','--release','--target',$Target,'-p','birdesk-server')
+        }
+        Invoke-Checked 'rustup' $CargoArgs
+    } finally { Pop-Location }
+    foreach ($Relative in $LockHashes.Keys) {
+        if ((Get-Hash (Join-Path $Repo $Relative)) -cne $LockHashes[$Relative]) { throw "Locked build input changed: $Relative" }
+    }
+    $Artifacts = @()
+    $BuildDependencies = @{
+        libsodium = @{version = $Sodium.version; source_url = $Sodium.source_url; archive_sha256 = $Sodium.archive_sha256; library_sha256 = $Sodium.library_sha256; crt = $Sodium.crt}
+        winsw = @{version = $WinSw.version; variant = $WinSw.variant; source_url = $WinSw.source_url; sha256 = $WinSw.sha256; runtime_requirement = $WinSw.runtime_requirement}
+    }
+    foreach ($Item in $Products) {
+        $Payload = Join-Path $Staging $Item
+        $null = New-Item -ItemType Directory $Payload
+        $MainBinary = if ($Item -eq 'store') { 'smartassist-store.exe' } else { 'birdesk-server.exe' }
+        $BinaryRecords = @{}
+        foreach ($Name in @($MainBinary,'smartassist-tool.exe')) {
+            $Source = Join-Path $Cache "$Target/release/$Name"
+            $Dependencies = @(Inspect-NativeExecutable $Source)
+            # --help exits before opening a database or starting any listener.
+            Invoke-Checked $Source @('--help')
+            $Destination = Join-Path $Payload $Name
+            Copy-Item -LiteralPath $Source -Destination $Destination
+            Sign-OwnFile $Destination
+            $BinaryRecords[$Name] = @{sha256 = (Get-Hash $Destination); linked_libraries = $Dependencies}
+        }
+        Copy-Item -LiteralPath $WinSw.path -Destination (Join-Path $Payload 'BirdeskService.exe')
+        # Do not re-sign third-party WinSW: the exact official SHA is checked at installation.
+        Copy-Item -LiteralPath $WinSw.license_path -Destination (Join-Path $Payload 'WinSW.LICENSE.txt')
+        Copy-Item -LiteralPath $Sodium.license_path -Destination (Join-Path $Payload 'libsodium.LICENSE')
+        foreach ($Name in @('LICENSE','NOTICE')) { Copy-Item -LiteralPath (Join-Path $Repo $Name) -Destination (Join-Path $Payload $Name) }
+        Copy-Item -LiteralPath (Join-Path $Repo 'licenses/MIT.txt') -Destination (Join-Path $Payload 'MIT.txt')
+        foreach ($Name in @('native-common.ps1','manage-native.ps1','open-workspace.ps1','README.md')) {
+            $Destination = Join-Path $Payload $Name
+            Copy-Item -LiteralPath (Join-Path $Repo "infra/deploy/windows/$Name") -Destination $Destination
+            if ($Name.EndsWith('.ps1')) { Sign-OwnFile $Destination }
+        }
+        $Inventory = @{}
+        foreach ($File in Get-ChildItem -LiteralPath $Payload -File) { $Inventory[$File.Name] = Get-Hash $File.FullName }
+        $Manifest = @{schema = 1; type = 'birdesk-windows-runtime'; source_version = $Version; product = $Item; architecture = 'x86_64';
+            built_at = [DateTime]::UtcNow.ToString('o'); rust = $Rust; target = $Target; node = $Node; crt = 'MT_StaticRelease';
+            dependencies = $BuildDependencies; binaries = $BinaryRecords; files = $Inventory; build_inputs = $LockHashes;
+            authenticode = ($Mode -eq 'Production'); windows_acceptance = 'pending'; production_released = $false}
+        $Manifest.data_included = $false
+        $Manifest.database_initialization = 'first-start'
+        [IO.File]::WriteAllText((Join-Path $Payload 'runtime-manifest.json'), ($Manifest | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
+        $InstallerSource = Join-Path $Repo "infra/deploy/windows/$Item.iss"
+        Invoke-Checked $Inno @("/DPayloadDir=$Payload", "/DSourceVersion=$Version", "/DOutputPath=$Staging", "/DBuildSuffix=$Suffix", $InstallerSource)
+        $ProductName = if ($Item -eq 'store') { 'SmartAssist' } else { 'BirdeskServer' }
+        $SetupName = "$ProductName-Setup-$Version-windows-x64$Suffix.exe"
+        $Setup = Join-Path $Staging $SetupName
+        if (-not (Test-Path -LiteralPath $Setup)) { throw 'Inno Setup did not produce the expected installer.' }
+        Sign-OwnFile $Setup
+        $Artifacts += @{file = $SetupName; sha256 = (Get-Hash $Setup); product = $Item; signed = ($Mode -eq 'Production'); data_included = $false; database_initialization = 'first-start'; windows_acceptance = 'pending'; production_released = $false}
+    }
+    $StagedRecord = Join-Path $Staging 'artifacts.json'
+    [IO.File]::WriteAllText($StagedRecord, (@{source_version = $Version; artifacts = $Artifacts; dependencies = $BuildDependencies} | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+    if (Test-Path -LiteralPath $RecordPath) { throw 'Artifact record appeared during build; nothing was overwritten.' }
+    foreach ($Artifact in $Artifacts) {
+        [IO.File]::Move((Join-Path $Staging $Artifact.file), (Join-Path $Output $Artifact.file))
+        $RuntimeName = "runtime-$($Artifact.product)-$Version-windows-x64$Suffix"
+        [IO.Directory]::Move((Join-Path $Staging $Artifact.product), (Join-Path $Output $RuntimeName))
+    }
+    [IO.File]::Move($StagedRecord, $RecordPath)
+    Write-Output "Built $($Artifacts.Count) installer(s) in $Output. Accept each exact SHA-256 on Windows before production release."
+} finally {
+    foreach ($Name in $ChangedVariables) {
+        $Previous = if ($OriginalEnvironment.Contains($Name)) { $OriginalEnvironment[$Name] } else { $null }
+        [Environment]::SetEnvironmentVariable($Name, $Previous, 'Process')
+    }
+    if ($null -ne $Certificate) { $Certificate.Dispose() }
+    if ($null -ne $BuildLock) { $BuildLock.Dispose() }
+    if ($null -ne $OutputLock) { $OutputLock.Dispose() }
+    if ($Staging -and (Test-Path -LiteralPath $Staging)) { Remove-Item -LiteralPath $Staging -Recurse -Force }
+}

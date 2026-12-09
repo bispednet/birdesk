@@ -13,6 +13,8 @@ output="$repo/dist/native/${edition,,}/$platform"
 mkdir -p "$output"
 python3 "$repo/clients/policy/prepare.py" --edition "$edition" --record "$output/deployment.json"
 export BIRDESK_EDITION=${edition,,}
+privacy_url=https://bisped.net
+if [[ -n "${BIRDESK_API_URL:-}" ]]; then privacy_url="${BIRDESK_API_URL%/}/privacy"; fi
 features=flutter,hwcodec
 if [[ "$edition" == Lite ]]; then features+=,birdesk-lite; fi
 if [[ ! -f "$client/src/bridge_generated.rs" || ! -f "$client/flutter/lib/generated_bridge.dart" ]]; then
@@ -24,7 +26,7 @@ cp res/icon.png flutter/assets/icon.png
 if [[ "$platform" == linux ]]; then
   pkg-config --exists gtk+-3.0 webkit2gtk-4.1 libsoup-3.0
   cargo build --locked --release --lib --features "$features"
-  (cd flutter && flutter pub get && flutter build linux --release "--dart-define=BIRDESK_PRIVACY_URL=$BIRDESK_API_URL/privacy")
+  (cd flutter && flutter pub get && flutter build linux --release "--dart-define=BIRDESK_PRIVACY_URL=$privacy_url")
   bundle="$client/flutter/build/linux/x64/release/bundle"
   test -x "$bundle/birdesk"
   mkdir -p "$bundle/share/applications" "$bundle/share/icons/hicolor/256x256/apps"
@@ -48,7 +50,7 @@ else
   flutter_mode=debug
   suffix=DEBUG-SIGNED-DEVELOPMENT
   if [[ "$mode" == Production ]]; then flutter_mode=release; suffix=release-candidate; fi
-  (cd flutter && flutter pub get && dart run flutter_launcher_icons && flutter build apk "--$flutter_mode" --target-platform android-arm64 --split-per-abi "--dart-define=BIRDESK_PRIVACY_URL=$BIRDESK_API_URL/privacy")
+  (cd flutter && flutter pub get && dart run flutter_launcher_icons && flutter build apk "--$flutter_mode" --target-platform android-arm64 --split-per-abi "--dart-define=BIRDESK_PRIVACY_URL=$privacy_url")
   artifact="$output/birdesk-$edition-android-arm64-$suffix.apk"
   cp "flutter/build/app/outputs/flutter-apk/app-arm64-v8a-$flutter_mode.apk" "$artifact"
 fi

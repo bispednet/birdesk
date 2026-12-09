@@ -1,6 +1,6 @@
 # File pate on macOS
 
-MacOS cannot use `fuse` because of [macfuse is not supported by default](https://github.com/macfuse/macfuse/wiki/Getting-Started#enabling-support-for-third-party-kernel-extensions-apple-silicon-macs).
+MacOS cannot use `fuse` because of macfuse is not supported by default.
 
 1. Use a temporary file `/tmp/rustdesk_<uuid>` as a placeholder in the pasteboard.
 2. Uses `fsevent` to observe files paste operation. Then perform pasting files.

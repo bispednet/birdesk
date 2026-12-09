@@ -9,7 +9,18 @@ members = [
     "infra/relay-engine/libs/hbb_common",
     "infra/relay-engine/crates/*",
 ]
-exclude = ["clients/native"]
+exclude = ["clients/native", "vendor/webrtc-dtls"]
+
+# Keep the rendezvous/native WebRTC transport on the same reviewed fork.
+# DTLS has a narrow security backport documented in vendor/webrtc-dtls/BIRDESK_PATCHES.md.
+[patch.crates-io]
+webrtc = { git = "https://github.com/rustdesk-org/webrtc", rev = "49c89bd8d30e6e62e4c1a96cee38fdc11f79ef63" }
+webrtc-util = { git = "https://github.com/rustdesk-org/webrtc", rev = "49c89bd8d30e6e62e4c1a96cee38fdc11f79ef63" }
+webrtc-sctp = { git = "https://github.com/rustdesk-org/webrtc", rev = "49c89bd8d30e6e62e4c1a96cee38fdc11f79ef63" }
+webrtc-dtls = { path = "vendor/webrtc-dtls" }
+
+[patch."https://github.com/rustdesk-org/webrtc"]
+webrtc-dtls = { path = "vendor/webrtc-dtls" }
 
 [profile.release]
 lto = "thin"

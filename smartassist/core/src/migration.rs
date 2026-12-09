@@ -54,10 +54,8 @@ impl SmartAssist {
                 .await?;
             private_file(&backup)?;
         }
-        sqlx::raw_sql(include_str!("../schema/schema.sql"))
-            .execute(&self.pool)
-            .await?;
-        // Earlier SmartAssist builds added these columns at startup. Never alter other columns.
+        // Add legacy columns before creating indexes that depend on them. A new database
+        // has no legacy tables yet and is created from schema.sql below.
         for (table, column, definition) in [
             ("customers", "customer_type", "TEXT DEFAULT 'Privato'"),
             ("customers", "email", "TEXT"),
@@ -69,7 +67,7 @@ impl SmartAssist {
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
                 .fetch_all(&self.pool)
                 .await?;
-            if !rows.iter().any(|r| s(r, "name") == column) {
+            if !rows.is_empty() && !rows.iter().any(|r| s(r, "name") == column) {
                 sqlx::query(sqlx::AssertSqlSafe(format!(
                     "ALTER TABLE {table} ADD COLUMN {column} {definition}"
                 )))
@@ -77,6 +75,9 @@ impl SmartAssist {
                 .await?;
             }
         }
+        sqlx::raw_sql(include_str!("../schema/schema.sql"))
+            .execute(&self.pool)
+            .await?;
         let mut tx = self.pool.begin().await?;
         let rows = sqlx::query("SELECT id,pin FROM repairs WHERE COALESCE(pin,'')<>''")
             .fetch_all(&mut *tx)
@@ -96,6 +97,7 @@ impl SmartAssist {
                     .await?;
             }
         }
+        verify_raw_secrets(&mut tx, &self.secrets).await?;
         sqlx::query("INSERT OR IGNORE INTO birdesk_schema(version,migrated_at) VALUES(1,?)")
             .bind(now())
             .execute(&mut *tx)
@@ -150,8 +152,9 @@ impl SmartAssist {
                 .await?;
             count += 1;
         }
+        let raw_count = rekey_raw_records(&mut tx, &old_secrets, &self.secrets).await?;
         tx.commit().await?;
-        if count > 0 {
+        if count > 0 || raw_count > 0 {
             sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
                 .execute(&self.pool)
                 .await?;
@@ -338,7 +341,9 @@ pub async fn import_legacy(
     private_file(&temp)?;
     let app = SmartAssist::open(&temp, key).await?;
     verify_integrity(&app.pool).await?;
-    let copied = app.data_proof().await?;
+    // Compare the exact original column set. Legacy schema completion may add fields;
+    // those additions must not make an otherwise lossless migration fail verification.
+    let copied = proof_with_columns(&app.pool, Some(&app.secrets), Some(&original)).await?;
     let same = original.iter().all(|(name, old)| {
         copied.get(name).is_some_and(|new| {
             old.rows == new.rows && old.sha256 == new.sha256 && old.columns == new.columns
@@ -382,6 +387,13 @@ async fn proof(
     pool: &SqlitePool,
     secrets: Option<&crate::crypto::Secrets>,
 ) -> Result<BTreeMap<String, TableProof>> {
+    proof_with_columns(pool, secrets, None).await
+}
+async fn proof_with_columns(
+    pool: &SqlitePool,
+    secrets: Option<&crate::crypto::Secrets>,
+    original: Option<&BTreeMap<String, TableProof>>,
+) -> Result<BTreeMap<String, TableProof>> {
     let mut out = BTreeMap::new();
     for table in ["customers", "repairs", "shop_config"] {
         let fields = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
@@ -392,11 +404,19 @@ async fn proof(
                 "Tabella obbligatoria assente: {table}"
             )));
         }
-        let columns: Vec<String> = fields.iter().map(|r| s(r, "name")).collect();
+        let columns: Vec<String> = original
+            .and_then(|tables| tables.get(table))
+            .map(|table| table.columns.clone())
+            .unwrap_or_else(|| fields.iter().map(|r| s(r, "name")).collect());
+        let projection = columns
+            .iter()
+            .map(|name| format!("\"{}\"", name.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(",");
         let mut h = Sha256::new();
         h.update(serde_json::to_vec(&columns)?);
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {table} ORDER BY id"
+            "SELECT {projection} FROM {table} ORDER BY id"
         )))
         .fetch_all(pool)
         .await?;
@@ -489,8 +509,33 @@ pub(crate) fn private_file(path: &Path) -> Result<()> {
     Ok(())
 }
 pub(crate) async fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    tokio::fs::write(path, bytes).await?;
-    private_file(path)
+    use std::io::Write;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let temporary = parent.join(format!(".birdesk-write-{}", uuid::Uuid::new_v4().simple()));
+    let result = (|| -> Result<()> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, path)?;
+        #[cfg(unix)]
+        std::fs::File::open(parent)?.sync_all()?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
 }
 
 /// Re-encrypt all stored repair PINs inside an unmounted SQLite file from `old_key` to `new_key`.
@@ -499,6 +544,9 @@ pub async fn rekey_database_file(
     old_key: [u8; 32],
     new_key: [u8; 32],
 ) -> Result<i64> {
+    if old_key.iter().all(|v| *v == 0) || new_key.iter().all(|v| *v == 0) {
+        return Err(Error::Crypto);
+    }
     if old_key == new_key {
         return Ok(0);
     }
@@ -538,12 +586,105 @@ pub async fn rekey_database_file(
             .await?;
         count += 1;
     }
+    let raw_count = rekey_raw_records(&mut tx, &old_secrets, &new_secrets).await?;
     tx.commit().await?;
-    if count > 0 {
+    if count > 0 || raw_count > 0 {
         sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
             .execute(&pool)
             .await?;
     }
     pool.close().await;
     Ok(count)
+}
+
+async fn raw_records(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+) -> Result<Vec<sqlx::sqlite::SqliteRow>> {
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='legacy_raw_records'",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if exists == 0 {
+        return Ok(Vec::new());
+    }
+    Ok(
+        sqlx::query("SELECT source,position,encrypted_json FROM legacy_raw_records")
+            .fetch_all(&mut **tx)
+            .await?,
+    )
+}
+async fn verify_raw_secrets(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    secrets: &Secrets,
+) -> Result<()> {
+    for row in raw_records(tx).await? {
+        secrets.open(
+            &format!("legacy:{}:{}", s(&row, "source"), n(&row, "position")),
+            &s(&row, "encrypted_json"),
+        )?;
+    }
+    Ok(())
+}
+async fn rekey_raw_records(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    old: &Secrets,
+    new: &Secrets,
+) -> Result<usize> {
+    let rows = raw_records(tx).await?;
+    for row in &rows {
+        let source = s(row, "source");
+        let position = n(row, "position");
+        let aad = format!("legacy:{source}:{position}");
+        let encrypted = s(row, "encrypted_json");
+        let plain = match new.open(&aad, &encrypted) {
+            Ok(value) => value,
+            Err(_) => old.open(&aad, &encrypted)?,
+        };
+        sqlx::query("UPDATE legacy_raw_records SET encrypted_json=? WHERE source=? AND position=?")
+            .bind(new.seal(&aad, &plain)?)
+            .bind(source)
+            .bind(position)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(rows.len())
+}
+
+#[cfg(test)]
+mod rekey_tests {
+    use super::*;
+    #[tokio::test]
+    async fn cross_store_rekey_preserves_encrypted_legacy_source_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fixture.db");
+        let app = SmartAssist::open(&path, [21; 32]).await.unwrap();
+        sqlx::query("CREATE TABLE legacy_raw_records(source TEXT,position INTEGER,encrypted_json TEXT,PRIMARY KEY(source,position))").execute(app.pool()).await.unwrap();
+        let plain = r#"{"fixture":"source field preserved"}"#;
+        let encrypted = app.secrets.seal("legacy:repairs:0", plain).unwrap();
+        sqlx::query("INSERT INTO legacy_raw_records VALUES('repairs',0,?)")
+            .bind(encrypted)
+            .execute(app.pool())
+            .await
+            .unwrap();
+        app.close().await;
+        assert_eq!(
+            rekey_database_file(&path, [21; 32], [88; 32])
+                .await
+                .unwrap(),
+            0
+        );
+        let migrated = SmartAssist::open(&path, [88; 32]).await.unwrap();
+        let raw: String = sqlx::query_scalar("SELECT encrypted_json FROM legacy_raw_records")
+            .fetch_one(migrated.pool())
+            .await
+            .unwrap();
+        assert_eq!(
+            migrated.secrets.open("legacy:repairs:0", &raw).unwrap(),
+            plain
+        );
+        assert!(Secrets::new(&[21; 32])
+            .open("legacy:repairs:0", &raw)
+            .is_err());
+    }
 }

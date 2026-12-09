@@ -2,7 +2,7 @@ use super::{create_audio_resampler, AudioDecoder, AudioFormat, AudioFrame, Audio
 use cpal::traits::StreamTrait;
 use hbb_common::{anyhow::anyhow, ResultType};
 use magnum_opus::{Application::LowDelay, Encoder};
-use ringbuf::Rb;
+use ringbuf::traits::Consumer;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -102,7 +102,7 @@ fn identical_format_failure_preserves_playback_and_resampler_history() {
     retained_decoder.handle_frame(audio_frame());
     handler.handle_frame(audio_frame());
     reference.handle_frame(audio_frame());
-    let buffer = handler.audio_buffer.0.clone();
+    let buffer = handler.audio_buffer.samples.clone();
     let status = handler.playback_status.clone();
 
     handler.handle_format_with_start(format(INPUT_RATE, CHANNELS), failed_output);
@@ -111,7 +111,7 @@ fn identical_format_failure_preserves_playback_and_resampler_history() {
     reference.handle_frame(audio_frame());
 
     assert!(!dropped.load(Ordering::SeqCst));
-    assert!(Arc::ptr_eq(&buffer, &handler.audio_buffer.0));
+    assert!(Arc::ptr_eq(&buffer, &handler.audio_buffer.samples));
     assert!(Arc::ptr_eq(&status, &handler.playback_status));
     assert_eq!(handler.sample_rate, (INPUT_RATE, OUTPUT_RATE));
     assert_eq!(handler.device_channel, CHANNELS);
@@ -124,5 +124,11 @@ fn identical_format_failure_preserves_playback_and_resampler_history() {
 }
 
 fn drain_audio(handler: &AudioHandler) -> Vec<f32> {
-    handler.audio_buffer.0.lock().unwrap().pop_iter().collect()
+    handler
+        .audio_buffer
+        .samples
+        .lock()
+        .unwrap()
+        .pop_iter()
+        .collect()
 }

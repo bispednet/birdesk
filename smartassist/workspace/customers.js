@@ -5,6 +5,7 @@ window.BirdeskCustomers = (function () {
   const api = (path, method, body) => BirdeskAuth.request('/smartassist/api' + path, method, body);
   const tr = (key, fb, vars) => (typeof window !== 'undefined' && window.BirdeskI18n?.t?.(key, vars)) || fb;
   let original = null;
+  let version = 0;
 
   function init() {
     const heading = id('customersView').querySelector('.table-card>div');
@@ -33,8 +34,11 @@ window.BirdeskCustomers = (function () {
   const fields = { customerType: 'customer_type', customerName: 'name', customerMobile: 'mobile', customerPhone: 'phone', customerEmail: 'email', customerCity: 'city', customerAddress: 'address', customerFiscalCode: 'fiscal_code', customerVat: 'vat_no', customerNotes: 'notes' };
 
   async function open(customerId) {
+    const requestVersion = ++version;
     try {
-      original = customerId ? await api('/customers/' + encodeURIComponent(customerId)) : null;
+      const data = customerId ? await api('/customers/' + encodeURIComponent(customerId)) : null;
+      if (requestVersion !== version || !BirdeskAuth.authenticated) return;
+      original = data;
       id('customerEditForm').reset();
       id('customerEditError').textContent = '';
       id('customerId').value = original?.id || '';
@@ -52,6 +56,7 @@ window.BirdeskCustomers = (function () {
 
   async function save(e) {
     e.preventDefault();
+    const finish = BirdeskCore.beginSubmission(id('customerEditForm')); if (!finish) return;
     id('customerSave').disabled = true;
     id('customerEditError').textContent = '';
     try {
@@ -74,8 +79,9 @@ window.BirdeskCustomers = (function () {
       BirdeskWorkspace.notify(note);
       await loadCustomers();
     } catch (error) { id('customerEditError').textContent = error.message; }
-    finally { id('customerSave').disabled = false; }
+    finally { finish(); id('customerSave').disabled = false; }
   }
 
-  return { init, open };
+  function suspend() { original = null; version++; }
+  return { init, open, suspend };
 })();

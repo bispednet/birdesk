@@ -1,0 +1,22 @@
+[package]
+name = "birdesk-audio-contract-check"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+# Build the actual PCM modules without OS playback/capture backends.
+[workspace]
+
+[features]
+use_samplerate = ["dep:samplerate", "dep:libsamplerate-sys"]
+use_dasp = []
+
+[dependencies]
+ringbuf = "0.5.2"
+# cpal 0.15 reexports these exact traits; no audio-device backend is emulated.
+cpal = { package = "dasp_sample", version = "0.11" }
+log = "0.4"
+thiserror = "1"
+samplerate = { version = "0.2", optional = true }
+libsamplerate-sys = { version = "0.1.12", optional = true }

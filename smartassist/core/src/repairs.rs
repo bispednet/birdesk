@@ -84,7 +84,7 @@ impl SmartAssist {
             .with_timezone(&chrono_tz::Europe::Rome)
             .format("%Y-%m")
             .to_string();
-        let row=sqlx::query("SELECT COUNT(*) total_repairs,COALESCE(SUM(state_id IN (100,200,300,500)),0) open_repairs,COALESCE(SUM(state_id=400),0) waiting_parts,COALESCE(SUM(state_id=600),0) ready_to_pickup,COALESCE(SUM(state_id=700 AND substr(created_at,1,7)=?),0) closed_month,COALESCE(SUM(CASE WHEN state_id=700 AND substr(created_at,1,7)=? THEN total_amount ELSE 0 END),0) month_revenue,(SELECT COUNT(*) FROM customers) total_custs FROM repairs")
+        let row=sqlx::query("SELECT COUNT(*) total_repairs,COALESCE(SUM(state_id IN (100,200,300,500)),0) open_repairs,COALESCE(SUM(state_id=400),0) waiting_parts,COALESCE(SUM(state_id=600),0) ready_to_pickup,COALESCE(SUM(state_id=700 AND substr(COALESCE((SELECT closed_at FROM repair_lifecycle WHERE repair_id=repairs.id),updated_at,created_at),1,7)=?),0) closed_month,COALESCE(SUM(CASE WHEN state_id=700 AND substr(COALESCE((SELECT closed_at FROM repair_lifecycle WHERE repair_id=repairs.id),updated_at,created_at),1,7)=? THEN total_amount ELSE 0 END),0) month_revenue,(SELECT COUNT(*) FROM customers) total_custs FROM repairs")
    .bind(&month).bind(&month).fetch_one(&self.pool).await?;
         Ok(Stats {
             total_repairs: n(&row, "total_repairs"),
@@ -105,7 +105,11 @@ impl SmartAssist {
         let filter = RepairFilter {
             q: query.to_owned(),
             state: state.map(|s| s.to_string()),
-            limit: Some(if (1..=500).contains(&limit) { limit } else { 150 }),
+            limit: Some(if (1..=500).contains(&limit) {
+                limit
+            } else {
+                150
+            }),
             ..Default::default()
         };
         Ok(self.list_repairs_page(&filter).await?.0)
@@ -396,6 +400,9 @@ impl SmartAssist {
         let pin = self.secrets.seal(&r.id, &r.pin)?;
         sqlx::query("INSERT INTO repairs(id,year,number,created_at,updated_at,state_id,customer_id,customer_name,customer_type,mobile,phone,email,device_category,brand,model,serial,accessories,pin,defect,backup_data,resolution,return_notes,quote_amount,advance_amount,total_amount,tracking_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
    .bind(&r.id).bind(r.year).bind(r.number).bind(&r.created_at).bind(&r.updated_at).bind(r.state_id).bind(&r.customer_id).bind(&r.customer_name).bind(&r.customer_type).bind(&r.mobile).bind(&r.phone).bind(&r.email).bind(&r.device_category).bind(&r.brand).bind(&r.model).bind(&r.serial).bind(&r.accessories).bind(pin).bind(&r.defect).bind(&r.backup_data).bind(&r.resolution).bind(&r.return_notes).bind(r.quote_amount).bind(r.advance_amount).bind(r.total_amount).bind(&r.tracking_code).execute(&mut *tx).await?;
+        if r.state_id == 700 {
+            record_closure(&mut tx, &r.id, Some(&r.updated_at)).await?;
+        }
         self.audit(&mut tx, &p.id, "create", "repair", &r.id)
             .await?;
         tx.commit().await?;
@@ -404,6 +411,13 @@ impl SmartAssist {
     pub async fn update_repair(&self, p: &Principal, id: &str, patch: Value) -> Result<Repair> {
         let _guard = self.writes.lock().await;
         let old = self.get_repair(id).await?;
+        if let Some(expected) = patch.get("updated_at") {
+            if expected.as_str() != Some(old.updated_at.as_str()) {
+                return Err(Error::Conflict(
+                    "La scheda è stata modificata da un altro operatore. Ricaricare prima di salvare.".into(),
+                ));
+            }
+        }
         let r: Repair = merge_fields(
             &old,
             patch.clone(),
@@ -454,7 +468,8 @@ impl SmartAssist {
             "total_amount",
         ];
         let mut q = QueryBuilder::<Sqlite>::new("UPDATE repairs SET updated_at=");
-        q.push_bind(local_now());
+        let updated_at = local_now();
+        q.push_bind(updated_at.clone());
         for field in fields {
             if patch.get(field).is_none() {
                 continue;
@@ -479,7 +494,25 @@ impl SmartAssist {
             }
         }
         q.push(" WHERE id=").push_bind(id.to_owned());
-        q.build().execute(&mut *tx).await?;
+        q.push(" AND updated_at=").push_bind(old.updated_at.clone());
+        if q.build().execute(&mut *tx).await?.rows_affected() != 1 {
+            return Err(Error::Conflict(
+                "La scheda è stata modificata da un altro operatore. Ricaricare prima di salvare."
+                    .into(),
+            ));
+        }
+        if r.state_id != old.state_id {
+            record_closure(
+                &mut tx,
+                id,
+                if r.state_id == 700 {
+                    Some(&updated_at)
+                } else {
+                    None
+                },
+            )
+            .await?;
+        }
         self.audit(&mut tx, &p.id, "update", "repair", id).await?;
         tx.commit().await?;
         self.get_repair(id).await
@@ -490,14 +523,25 @@ impl SmartAssist {
         }
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
+        let stamp = local_now();
+        // Read the previous state within the same write transaction. Repeating a closed
+        // status must not move historical revenue into the current month.
+        let previous: i64 = sqlx::query_scalar("SELECT state_id FROM repairs WHERE id=?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(Error::NotFound)?;
         let result = sqlx::query("UPDATE repairs SET state_id=?,updated_at=? WHERE id=?")
             .bind(state)
-            .bind(local_now())
+            .bind(&stamp)
             .bind(id)
             .execute(&mut *tx)
             .await?;
         if result.rows_affected() == 0 {
             return Err(Error::NotFound);
+        }
+        if previous != state {
+            record_closure(&mut tx, id, if state == 700 { Some(&stamp) } else { None }).await?;
         }
         self.audit(&mut tx, &p.id, "status", "repair", id).await?;
         tx.commit().await?;
@@ -576,6 +620,15 @@ impl SmartAssist {
         )
     }
 }
+async fn record_closure(
+    tx: &mut sqlx::Transaction<'_, Sqlite>,
+    id: &str,
+    closed_at: Option<&str>,
+) -> Result<()> {
+    sqlx::query("INSERT INTO repair_lifecycle(repair_id,closed_at) VALUES(?,?) ON CONFLICT(repair_id) DO UPDATE SET closed_at=excluded.closed_at")
+        .bind(id).bind(closed_at).execute(&mut **tx).await?;
+    Ok(())
+}
 async fn insert_customer(tx: &mut sqlx::Transaction<'_, Sqlite>, c: &Customer) -> Result<()> {
     sqlx::query("INSERT INTO customers(id,name,customer_type,mobile,phone,email,city,address,fiscal_code,vat_no,notes,merged_ids,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
  .bind(&c.id).bind(&c.name).bind(&c.customer_type).bind(&c.mobile).bind(&c.phone).bind(&c.email).bind(&c.city).bind(&c.address).bind(&c.fiscal_code).bind(&c.vat_no).bind(&c.notes).bind(&c.merged_ids).bind(&c.created_at).execute(&mut **tx).await?;
@@ -630,7 +683,8 @@ pub(crate) fn merge_fields<T: serde::Serialize + serde::de::DeserializeOwned>(
             all[*key] = value.clone();
         }
     }
-    Ok(serde_json::from_value(all)?)
+    serde_json::from_value(all)
+        .map_err(|_| Error::Validation("Tipo o formato dei campi non valido".into()))
 }
 fn normalize_phone(raw: &str) -> String {
     let mut digits: String = raw.chars().filter(char::is_ascii_digit).collect();
@@ -725,7 +779,12 @@ fn push_repair_filters(q: &mut QueryBuilder<Sqlite>, filter: &RepairFilter) -> R
         q.push(" AND substr(created_at,1,10)<=")
             .push_bind(to.to_owned());
     }
-    if let Some(state) = filter.state.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(state) = filter
+        .state
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         if state.eq_ignore_ascii_case("active") {
             q.push(" AND state_id NOT IN (700,900)");
         } else if let Ok(id) = state.parse::<i64>() {

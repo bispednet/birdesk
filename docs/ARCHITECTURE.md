@@ -1,16 +1,13 @@
 # Architettura birdesk
 
-> Per l'architettura separata **VPS Relay minimale + SmartAssist Store locale (`Standalone` / `Rete LAN`)** oltre al monolite classico, consultare [MANUAL.md](MANUAL.md), [SECURITY.md](SECURITY.md) e [smartassist/store/README.md](../smartassist/store/README.md).
+> Per distribuzione e criteri di rilascio rc.3 consultare [INSTALLAZIONE.md](INSTALLAZIONE.md). [MANUALE.md](MANUALE.md) e [MANUTENZIONE.md](MANUTENZIONE.md) descrivono uso e limiti dei profili.
 
-## Un unico processo Rust (`birdesk-server`) & Profilo Separato (`relay` + `smartassist-store`)
+## Monolite integrato (`birdesk-server`)
 
 `infra/server` collega staticamente `birdesk-control`, `smartassist-core`, `birdesk-relay-engine` (rendezvous/relay) e `birdesk-identity-api` (loopback). Nel processo vivono quattro grandi blocchi applicativi: HTTP/gestionale Axum, identità nativa Rocket (solo 127.0.0.1), rendezvous e relay. Gli ultimi componenti usano runtime Rust in thread dedicati; non vengono lanciati processi esterni, Python o Go come sottoprocessi. Un arresto inatteso del componente nativo termina il servizio intero, consentendo al supervisore di riavviarlo.
 
-<div align="center">
-  <img src="assets/architecture-overview.svg" alt="Topologie operative birdesk" width="840" />
-</div>
 
-Il server conserva in una directory privata:
+Il monolite conserva in una directory privata:
 
 - `smartassist.sqlite3`: anagrafiche e interventi originali, rubrica, sessioni, contabilità ed esportazioni.
 - `db_v2.sqlite3`: identità native, registrazioni dispositivi e configurazione del motore.
@@ -20,7 +17,7 @@ Il server conserva in una directory privata:
 
 I database sono separati per dominio, nello stesso processo e nello stesso volume. Le anagrafiche clienti hanno un'unica fonte: le tabelle SmartAssist. Gli ID originali non vengono convertiti in UUID.
 
-## Flusso tecnico
+## Flusso tecnico del monolite
 
 1. Il tecnico accede con account nativo e MFA. Il broker Rust registra solo il token che ha superato i fattori richiesti; un token ottenuto direttamente dall'API nativa interna non può attraversare il gate remoto.
 2. La WebView scambia il bearer con un cookie tramite `GET /birdesk/v1/auth/native-session`, ricevendo un redirect locale senza segreti nell'URL. In browser ordinario viene usato il login web.
@@ -40,11 +37,27 @@ L'ID nativo e la chiave privata persistono nella configurazione protetta; il ser
 
 ## Sicurezza delle interfacce
 
-Cookie HttpOnly/SameSite, Secure su HTTPS, CSRF sulle mutazioni con cookie, controllo dell'origine, MFA TOTP e recovery monouso, rivalidazione dello stato dell'utente presso l'autorità nativa ad ogni richiesta. I segreti MFA/token sono cifrati e i PIN delle riparazioni sono cifrati nella copia migrata. L'elenco riparazioni restituisce solo `pin_present`, il dettaglio autenticato consente la visualizzazione esplicita.
+Cookie HttpOnly/SameSite, Secure su HTTPS, CSRF sulle mutazioni con cookie, controllo dell’origine, MFA TOTP e recovery monouso. Nel monolite il broker rivalida lo stato dell’utente presso l’autorità nativa; Store verifica il proprio archivio locale. Le password Store usano Argon2id, quelle del servizio identità nativo/control bcrypt.
+
+I segreti MFA e il campo PIN strutturato sono cifrati. Il database SQLite intero non lo è: copie originali in colonne legacy, JSON `data` o note possono conservare credenziali in chiaro. Gli elenchi omettono il PIN e restituiscono `pin_present`; il dettaglio autenticato ne consente l’uso esplicito. Proteggere storage e backup.
 
 I tecnici interni Bisped possono consultare le anagrafiche del laboratorio e avviare assistenza occasionale. Solo amministratori gestiscono gli account e confermano/esportano addebiti. Non è un portale multitenant per clienti che accedono alla console tecnica.
 
 I codici di tracciamento nuovi sono casuali. Quelli storici già stampati richiedono una verifica aggiuntiva del recapito. Endpoint pubblici e risposte non espongono i PIN o l'anagrafica completa.
+
+## Store autonomo e relay separato
+
+`smartassist-store` gestisce archivio, operatori locali, MFA e migrazione `.bsa`.
+Lo Store non implementa enrollment dei dispositivi, ricezione della telemetria
+nativa firmata o autorità di ammissione relay. Le API di dominio `/birdesk/v2`
+riutilizzate per dati e contabilità non aggiungono quel collegamento. I metadati
+VPS delle opzioni Store non sostituiscono il broker del monolite.
+
+Nel profilo separato il CRM resta sul server locale scelto dal negozio; nel
+monolite risiede sul server applicativo, che può essere esterno al negozio.
+Il relay tratta identità, indirizzi e metadati operativi anche se il contenuto
+remoto è cifrato. Il profilo LAN generato usa HTTPS 8443, HTTP dell’host su
+loopback e MFA obbligatoria; SQLite rimane su disco locale, non condiviso via SMB.
 
 ## Confini deliberati
 

@@ -1,3 +1,4 @@
+mod birdesk_build_policy;
 #[cfg(windows)]
 fn build_windows() {
     let file = "src/platform/windows.cc";
@@ -115,10 +116,14 @@ fn main() {
             "Birdesk deployment is unconfigured: run scripts/build-client.ps1 with the BIRDESK deployment environment"
         );
     }
-    let api_url = std::env::var("BIRDESK_API_URL").unwrap_or_default();
-    if !api_url.is_empty() || !relay_only {
-        assert!(api_url.starts_with("https://"), "Birdesk requires HTTPS API");
-    }
+    birdesk_build_policy::validate_deployment(
+        &std::env::var("BIRDESK_RENDEZVOUS_SERVER").unwrap_or_default(),
+        &std::env::var("BIRDESK_RELAY_SERVER").unwrap_or_default(),
+        &std::env::var("BIRDESK_API_URL").unwrap_or_default(),
+        &std::env::var("BIRDESK_PUBLIC_KEY").unwrap_or_default(),
+        relay_only,
+    ).unwrap_or_else(|reason| panic!("Invalid birdesk deployment: {reason}"));
+    println!("cargo:rerun-if-changed=birdesk_build_policy.rs");
 
     hbb_common::gen_version();
     install_android_deps();

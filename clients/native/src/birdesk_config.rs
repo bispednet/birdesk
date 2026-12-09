@@ -9,6 +9,11 @@ pub const RENDEZVOUS_SERVER: &str = env!("BIRDESK_RENDEZVOUS_SERVER");
 pub const RELAY_SERVER: &str = env!("BIRDESK_RELAY_SERVER");
 pub const PUBLIC_KEY: &str = env!("BIRDESK_PUBLIC_KEY");
 
+pub const TRANSPORT: &str = match option_env!("BIRDESK_TRANSPORT") {
+    Some(value) => value,
+    None => "native",
+};
+
 pub fn apply() {
     *config::APP_NAME.write().unwrap() = "birdesk".to_owned();
     let mut settings = config::OVERWRITE_SETTINGS.write().unwrap();
@@ -21,7 +26,7 @@ pub fn apply() {
         ("enable-lan-discovery", "N"),
         ("allow-auto-update", "N"),
         ("allow-insecure-tls-fallback", "N"),
-        ("allow-websocket", "N"),
+        ("allow-websocket", if TRANSPORT == "wss" { "Y" } else { "N" }),
     ] {
         settings.insert(name.to_owned(), value.to_owned());
     }

@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=birdesk monolith native service
+After=network-online.target
+Wants=network-online.target
+Conflicts=birdesk-relay.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=birdesk-monolith
+Group=birdesk-monolith
+EnvironmentFile=/etc/birdesk/monolith.env
+WorkingDirectory=/var/lib/birdesk/monolith
+ExecStartPre=/usr/local/lib/birdesk/install_native.py guard-start --profile monolith
+ExecStart=/opt/birdesk/monolith/current/birdesk-server
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillSignal=SIGTERM
+UMask=0077
+StateDirectory=birdesk/monolith
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+ReadWritePaths=/var/lib/birdesk/monolith
+LimitNOFILE=65536
+TasksMax=512
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=birdesk-monolith
+
+[Install]
+WantedBy=multi-user.target

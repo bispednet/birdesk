@@ -20,7 +20,7 @@ use hbb_common::{
         box_, box_::PublicKey, box_::SecretKey, secretbox, secretbox::Key, secretbox::Nonce, sign,
     },
     sodiumoxide::hex,
-    tcp::{listen_any, Encrypt, FramedStream, KxTranscript, KX_PARAMS_DOMAIN, KX_VERSION_LATEST},
+    tcp::{Encrypt, FramedStream, KxTranscript, KX_PARAMS_DOMAIN, KX_VERSION_LATEST},
     timeout,
     tokio::{
         self,
@@ -86,6 +86,8 @@ struct BirdeskPending {
 }
 static BIRDESK_PENDING: Lazy<TokioMutex<HashMap<SocketAddr, BirdeskPending>>> =
     Lazy::new(|| TokioMutex::new(HashMap::new()));
+static BIRDESK_CONNECTIONS: Lazy<Arc<tokio::sync::Semaphore>> =
+    Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(1024)));
 
 
 #[derive(Clone)]
@@ -924,8 +926,9 @@ impl RendezvousServer {
                 });
             }
 
-            // record punch hole request (from addr -> peer id/peer_addr)
-            {
+            // Debug history is opt-in and bounded; production must not retain an
+            // unbounded in-memory history of every remote connection.
+            if std::env::var("BIRDESK_ENABLE_LEGACY_RELAY_CONSOLE").as_deref() == Ok("1") {
                 let from_ip = try_into_v4(addr).ip().to_string();
                 let to_ip = try_into_v4(peer_addr).ip().to_string();
                 let to_id_clone = id.clone();
@@ -937,7 +940,10 @@ impl RendezvousServer {
                         break;
                     }
                 }
-                if !dup { lock.push(PunchReqEntry { tm: Instant::now(), from_ip, to_ip, to_id: to_id_clone }); }
+                if !dup {
+                    if lock.len() >= 4096 { lock.drain(..2048); }
+                    lock.push(PunchReqEntry { tm: Instant::now(), from_ip, to_ip, to_id: to_id_clone });
+                }
             }
 
             let mut msg_out = RendezvousMessage::new();
@@ -1311,10 +1317,12 @@ impl RendezvousServer {
     }
 
     async fn handle_listener2(&self, stream: TcpStream, addr: SocketAddr) {
+        let Ok(permit) = BIRDESK_CONNECTIONS.clone().try_acquire_owned() else { return; };
         let mut rs = self.clone();
         let ip = try_into_v4(addr).ip();
-        if ip.is_loopback() {
+        if ip.is_loopback() && std::env::var("BIRDESK_ENABLE_LEGACY_RELAY_CONSOLE").as_deref() == Ok("1") {
             tokio::spawn(async move {
+                let _permit = permit;
                 let mut stream = stream;
                 let mut buffer = [0; 1024];
                 if let Ok(Ok(n)) = timeout(1000, stream.read(&mut buffer[..])).await {
@@ -1326,8 +1334,10 @@ impl RendezvousServer {
             });
             return;
         }
-        let stream = FramedStream::from(stream, addr);
+        let mut stream = FramedStream::from(stream, addr);
+        stream.0.codec_mut().set_max_packet_length(1024 * 1024);
         tokio::spawn(async move {
+            let _permit = permit;
             let mut stream = stream;
             if let Some(Ok(bytes)) = stream.next_timeout(30_000).await {
                 if let Ok(msg_in) = RendezvousMessage::parse_from_bytes(&bytes) {
@@ -1351,10 +1361,12 @@ impl RendezvousServer {
     }
 
     async fn handle_listener(&self, stream: TcpStream, addr: SocketAddr, key: &str, ws: bool) {
+        let Ok(permit) = BIRDESK_CONNECTIONS.clone().try_acquire_owned() else { return; };
         log::debug!("Tcp connection from {:?}, ws: {}", addr, ws);
         let mut rs = self.clone();
         let key = key.to_owned();
         tokio::spawn(async move {
+            let _permit = permit;
             allow_err!(rs.handle_listener_inner(stream, addr, &key, ws).await);
         });
     }
@@ -1370,7 +1382,13 @@ impl RendezvousServer {
         let mut sink;
         if ws {
             // Forwarded IP headers supplied on the public WS port are untrusted.
-            let ws_stream = tokio_tungstenite::accept_async(stream).await?;
+            let config = tungstenite::protocol::WebSocketConfig {
+                max_message_size: Some(1024 * 1024),
+                max_frame_size: Some(1024 * 1024),
+                ..Default::default()
+            };
+            let ws_stream = timeout(10_000,
+                tokio_tungstenite::accept_async_with_config(stream, Some(config))).await??;
             let (a, mut b) = ws_stream.split();
             sink = Some(Sink {
                 tx: SinkType::Ws(a),
@@ -1384,7 +1402,9 @@ impl RendezvousServer {
                 }
             }
         } else {
-            let (a, mut b) = Framed::new(stream, BytesCodec::new()).split();
+            let mut codec = BytesCodec::new();
+            codec.set_max_packet_length(1024 * 1024);
+            let (a, mut b) = Framed::new(stream, codec).split();
             let enc = Arc::new(Mutex::new(None));
             sink = Some(Sink {
                 tx: SinkType::TcpStream(a),
@@ -1594,6 +1614,9 @@ async fn test_hbbs(addr: SocketAddr) -> ResultType<()> {
 }
 
 async fn create_udp_listener(port: i32, rmem: usize) -> ResultType<FramedSocket> {
+    if let Some(ip) = native_bind_ip()? {
+        return FramedSocket::new_reuse(&SocketAddr::new(ip, port as _), true, rmem).await;
+    }
     let addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), port as _);
     if let Ok(s) = FramedSocket::new_reuse(&addr, true, rmem).await {
         log::debug!("listen on udp {:?}", s.local_addr());
@@ -1607,7 +1630,7 @@ async fn create_udp_listener(port: i32, rmem: usize) -> ResultType<FramedSocket>
 
 #[inline]
 async fn create_tcp_listener(port: i32) -> ResultType<TcpListener> {
-    let s = listen_any(port as _).await?;
+    let s = listen_native(port as _).await?;
     log::debug!("listen on tcp {:?}", s.local_addr());
     Ok(s)
 }

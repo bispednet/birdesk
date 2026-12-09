@@ -19,8 +19,32 @@ let repairsPageSize = 25;
 let repairsTotal = 0;
 let repairsQueryVersion = 0;
 let lastRepairFilterKey = '';
+let detailsVersion = 0;
+let customerListVersion = 0;
+let receiptVersion = 0;
+let historyVersion = 0;
 
 let langListenerBound = false;
+
+function suspendSmartAssist() {
+  clearTimeout(debounceTimer); clearTimeout(checkCustomerTimer); clearTimeout(nameSearchTimer);
+  customerLookupVersion++; repairsQueryVersion++; detailsVersion++; customerListVersion++; receiptVersion++; historyVersion++;
+  allRepairs = []; currentRepair = null; meta = { shop: {}, states: [], suggestions: {} };
+  resetRepairsPagination();
+}
+
+function repairAmounts(fields) {
+  const amounts = {};
+  for (const [key, id] of Object.entries(fields)) {
+    const raw = document.getElementById(id).value.trim();
+    const value = raw === '' ? 0 : Number(raw);
+    if (!Number.isFinite(value) || value < 0 || value > 9999999.99) throw new Error(saIsEn() ? 'Enter a valid, non-negative amount with at most two decimals.' : 'Inserisci un importo valido, non negativo, con al massimo due decimali.');
+    const cents = Math.round(value * 100);
+    if (Math.abs(value * 100 - cents) > 0.000001) throw new Error(saIsEn() ? 'Amounts can have at most two decimals.' : 'Gli importi possono avere al massimo due decimali.');
+    amounts[key] = cents / 100;
+  }
+  return amounts;
+}
 
 async function initializeSmartAssist() {
   const prefSize = typeof window !== 'undefined' && window.BirdeskI18n?.getDefaultPageSize
@@ -36,6 +60,7 @@ async function initializeSmartAssist() {
   if (!langListenerBound && typeof window !== 'undefined' && window.addEventListener) {
     langListenerBound = true;
     window.addEventListener('birdesk:langchange', () => {
+      if (!BirdeskAuth.authenticated || BirdeskAuth.capabilities?.mfa_enrollment_required) return;
       populateRepairStates();
       if (meta.shop?.name) {
         document.getElementById('shopTaglineHeader').textContent =
@@ -469,7 +494,7 @@ function renderRepairsTable(list) {
   }
 
   tbody.innerHTML = list.map(r => {
-    const dateFormatted = r.created_at ? r.created_at.substring(0, 10) : '';
+    const dateFormatted = escapeHtml(r.created_at ? r.created_at.substring(0, 10) : '');
     const pinTitle = saIsEn() ? 'Open ticket to view unlock PIN' : 'Apri la scheda per visualizzare il PIN';
     const pinBadge = (r.pin_present || r.pin) ? `<button type="button" class="pin-tag" title="${escapeHtml(pinTitle)}" data-action="edit" data-id="${escapeHtml(r.id)}">${escapeHtml(saIsEn() ? '🔒 Present' : '🔒 Presente')}</button>` : '<span style="color:var(--text-muted); font-size:0.75rem;">-</span>';
     const backupTitle = (saIsEn() ? 'Backup data: ' : 'Dati da salvare: ') + (r.backup_data || '');
@@ -530,6 +555,8 @@ function renderRepairsTable(list) {
 // WIZARD ACCETTAZIONE RAPIDA (INGRESSO APPARATO)
 // =====================================================================
 function openWizard() {
+  customerLookupVersion++;
+  clearTimeout(checkCustomerTimer); clearTimeout(nameSearchTimer);
   document.getElementById('wizardForm').reset();
   document.getElementById('wzPin').type='password';
   document.querySelectorAll('[data-action="reveal-pin"]').forEach(button=>{button.textContent=saTr('pin_show','Mostra');button.setAttribute('aria-pressed','false');});
@@ -597,7 +624,7 @@ async function checkCustomer(mob, name) {
               <div>
                 <span>${icon}</span> <strong style="color:var(--text-primary);">${escapeHtml(h.model)}</strong>
                 ${h.brand ? `<span style="color:var(--text-secondary); margin-left:4px;">(${escapeHtml(h.brand)})</span>` : ''}
-                <small style="color:var(--text-muted); margin-left:6px;">#${h.number}/${h.year} • ${h.date ? h.date.substring(0,10) : ''}</small>
+                <small style="color:var(--text-muted); margin-left:6px;">#${h.number}/${h.year} • ${escapeHtml(h.date ? h.date.substring(0,10) : '')}</small>
                 <br><small style="color:var(--text-secondary);">${escapeHtml((h.defect || '').substring(0, 60))}</small>
               </div>
               <button type="button" class="btn btn-secondary btn-sm" data-action="past-device" data-category="${escapeHtml(h.device_category || 'Computer')}" data-brand="${escapeHtml(h.brand)}" data-model="${escapeHtml(h.model)}">
@@ -649,6 +676,11 @@ async function submitWizard(e) {
     return;
   }
 
+  let amounts;
+  try { amounts = repairAmounts({ quote_amount: 'wzQuote', advance_amount: 'wzAdvance' }); }
+  catch (error) { alert(error.message); return; }
+  const finish = BirdeskCore.beginSubmission(document.getElementById('wizardForm'));
+  if (!finish) return;
   const payload = {
     customer_name: name,
     customer_id: document.getElementById('wzCustomerId').value || undefined,
@@ -666,9 +698,8 @@ async function submitWizard(e) {
     pin: document.getElementById('wzPin').value.trim(),
     defect: defect,
     backup_data: document.getElementById('wzBackup').value.trim(),
-    quote_amount: parseFloat(document.getElementById('wzQuote').value) || 0.0,
-    advance_amount: parseFloat(document.getElementById('wzAdvance').value) || 0.0,
-    total_amount: parseFloat(document.getElementById('wzQuote').value) || 0.0,
+    ...amounts,
+    total_amount: amounts.quote_amount,
     state_id: 100
   };
 
@@ -695,22 +726,24 @@ async function submitWizard(e) {
 
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
-    alert(saTr('err_server', 'Errore di connessione al server.'));
-  }
+    alert(e.message || saTr('err_server', 'Errore di connessione al server.'));
+  } finally { finish(); }
 }
 
 // =====================================================================
 // DOUBLE RECEIPT A4 PRINTING (RICEVUTA CLIENTE + COPIA LAB DIVISO 2)
 // =====================================================================
 async function openDoubleReceipt(repairId) {
+  const version = ++receiptVersion;
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(repairId));
     if (!res.ok) return;
     const r = await res.json();
+    if (version !== receiptVersion) return;
     const shop = meta.shop || {};
     const due = (r.total_amount - r.advance_amount).toFixed(2);
     const barcodeSVG = generateBarcodeSVG(r.tracking_code || `SA-${r.number}`);
-    const dateFormatted = r.created_at ? r.created_at.substring(0, 10) : '';
+    const dateFormatted = escapeHtml(r.created_at ? r.created_at.substring(0, 10) : '');
     const catLabel = escapeHtml(r.device_category || 'Computer');
     const en = saIsEn();
     const custTypeLabel = r.customer_type === 'Azienda'
@@ -864,10 +897,12 @@ function generateBarcodeSVG(text) { return BirdeskCore.code39SVG(text); }
 // GESTIONE SCHEDA (EDIT MODAL)
 // =====================================================================
 async function openEditModal(id) {
+  const version = ++detailsVersion;
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(id));
     if (!res.ok) return;
     const r = await res.json();
+    if (version !== detailsVersion) return;
     currentRepair = r;
 
     document.getElementById('editTitle').textContent = saTr('ed_title_item', `⚙️ Scheda #${r.number}/${r.year} - ${r.customer_name}`, { num: r.number, year: r.year, name: r.customer_name });
@@ -909,6 +944,11 @@ async function submitEdit(e) {
   e.preventDefault();
   const id = document.getElementById('edId').value;
   const r = currentRepair || {};
+  let amounts;
+  try { amounts = repairAmounts({ quote_amount: 'edQuote', total_amount: 'edTotal', advance_amount: 'edAdvance' }); }
+  catch (error) { alert(error.message); return; }
+  const finish = BirdeskCore.beginSubmission(document.getElementById('editForm'));
+  if (!finish) return;
 
   const payload = {
     ...r,
@@ -921,7 +961,6 @@ async function submitEdit(e) {
     serial: document.getElementById('edSerial').value.trim(),
     accessories: document.getElementById('edAccessories').value.trim(),
     return_notes: document.getElementById('edReturnNotes').value.trim(),
-    quote_amount: parseFloat(document.getElementById('edQuote').value) || 0,
     device_category: document.getElementById('edDeviceCategory').value,
     brand: document.getElementById('edBrand').value.trim(),
     model: document.getElementById('edModel').value.trim(),
@@ -929,8 +968,7 @@ async function submitEdit(e) {
     backup_data: document.getElementById('edBackup').value.trim(),
     defect: document.getElementById('edDefect').value.trim(),
     resolution: document.getElementById('edResolution').value.trim(),
-    total_amount: parseFloat(document.getElementById('edTotal').value) || 0.0,
-    advance_amount: parseFloat(document.getElementById('edAdvance').value) || 0.0
+    ...amounts
   };
 
   try {
@@ -946,12 +984,15 @@ async function submitEdit(e) {
     }
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
-  }
+    if (e.status === 409) alert(saIsEn() ? 'Another operator changed this ticket. Your draft is still open; copy your changes, then reopen the ticket to compare before saving.' : 'Un altro operatore ha modificato la scheda. La tua bozza è ancora aperta: copia le modifiche, poi riapri la scheda per confrontarle prima di salvare.');
+  } finally { finish(); }
 }
 
 async function deleteCurrentRepair() {
   const id = document.getElementById('edId').value;
   if (!confirm(saTr('confirm_delete_repair', 'Eliminare definitivamente questa scheda di riparazione?'))) return;
+  const finish = BirdeskCore.beginSubmission(document.getElementById('editForm'));
+  if (!finish) return;
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(id), { method: 'DELETE' });
     if (res.ok) {
@@ -961,16 +1002,18 @@ async function deleteCurrentRepair() {
     }
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
-  }
+  } finally { finish(); }
 }
 
 // =====================================================================
 // STORICO APPARATI PER CLIENTE
 // =====================================================================
 async function openCustomerHistoryModal(customerId, customerName) {
+  const version = ++historyVersion;
   try {
     const res = await BirdeskAuth.fetch(`/smartassist/api/customers/${encodeURIComponent(customerId)}/repairs`);
     const history = await res.json();
+    if (version !== historyVersion) return;
 
     document.getElementById('custHistoryTitle').textContent = saTr('hist_title_for', `📜 Storico Apparati di ${customerName}`, { name: customerName });
     const container = document.getElementById('custHistoryContent');
@@ -1002,7 +1045,7 @@ async function openCustomerHistoryModal(customerId, customerName) {
                 return `
                   <tr>
                     <td><strong>#${h.number}/${h.year}</strong></td>
-                    <td style="white-space:nowrap; color:var(--text-secondary);">${h.date ? h.date.substring(0,10) : ''}</td>
+                    <td style="white-space:nowrap; color:var(--text-secondary);">${escapeHtml(h.date ? h.date.substring(0,10) : '')}</td>
                     <td><span>${icon}</span> <small>${escapeHtml(h.device_category || 'Computer')}</small></td>
                     <td><strong>${escapeHtml(h.model)}</strong> <small style="color:var(--text-secondary);">${escapeHtml(h.brand || '')}</small></td>
                     <td style="font-size:0.8rem; color:var(--text-secondary); max-width:230px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(h.defect)}</td>
@@ -1030,11 +1073,12 @@ async function openCustomerHistoryModal(customerId, customerName) {
 // ANAGRAFICA CLIENTI
 // =====================================================================
 async function loadCustomers() {
+  const version = ++customerListVersion;
   const q = document.getElementById('custSearchInput').value.trim();
   try {
     const res = await BirdeskAuth.fetch(`/smartassist/api/customers?q=${encodeURIComponent(q)}`);
     const custs = await res.json();
-    if (q !== document.getElementById('custSearchInput').value.trim()) return;
+    if (version !== customerListVersion || q !== document.getElementById('custSearchInput').value.trim()) return;
     document.getElementById('custCountLabel').textContent = saTr('cust_found_count', `${custs.length} clienti trovati`, { count: custs.length });
 
     const tbody = document.getElementById('customersTableBody');
@@ -1153,6 +1197,8 @@ function openShopModal() {
 
 async function saveShop(e) {
   e.preventDefault();
+  const finish = BirdeskCore.beginSubmission(document.getElementById('shopForm'));
+  if (!finish) return;
   const payload = {
     name: document.getElementById('shName').value.trim(),
     tagline: document.getElementById('shTag').value.trim(),
@@ -1176,7 +1222,7 @@ async function saveShop(e) {
     }
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
-  }
+  } finally { finish(); }
 }
 
 // Modal helpers

@@ -1,13 +1,11 @@
 # desktop_webview_window
 
-[![Pub](https://img.shields.io/pub/v/desktop_webview_window.svg)](https://pub.dev/packages/desktop_webview_window)
-
 Show a webview window on your flutter desktop application.
 
 |          |       |     |
 | -------- | ------- | ---- |
-| Windows  | ✅     | [Webview2](https://www.nuget.org/packages/Microsoft.Web.WebView2) 1.0.992.28 |
-| Linux    | ✅    |  [WebKitGTK-4.1](https://webkitgtk.org/reference/webkit2gtk/stable/index.html) or [WebKitGTK-4.0](https://webkitgtk.org/reference/webkit2gtk/2.5.1/) |
+| Windows  | ✅     | Webview2 1.0.992.28 |
+| Linux    | ✅    |  WebKitGTK-4.1 or WebKitGTK-4.0 |
 | macOS    | ✅     |  WKWebview |
 
 ## Getting Started
@@ -55,7 +53,7 @@ sudo dnf install webkit2gtk4.1 webkit2gtk4.1-devel libsoup3 libsoup3-devel
 
 The backend of desktop_webview_window on Windows is WebView2, which requires **WebView2 Runtime** installed.
 
-[WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2) is ship in box with Windows11, but
+WebView2 Runtime is ship in box with Windows11, but
 it may not installed on Windows10 devices. So you need consider how to distribute the runtime to your users.
 
 See more: https://docs.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution

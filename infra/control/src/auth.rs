@@ -1,5 +1,8 @@
 use super::*;
-use axum::{extract::Path, Extension};
+use axum::{
+    extract::{Path, Query},
+    Extension,
+};
 
 pub(crate) async fn authenticate(c: &Control, h: &HeaderMap, method: &str) -> ApiResult<Session> {
     let (token, csrf, cookie_hash) = if let Some(token) = bearer(h) {
@@ -54,12 +57,13 @@ pub(crate) async fn authenticate(c: &Control, h: &HeaderMap, method: &str) -> Ap
         csrf,
         cookie_hash,
         native_id: row.get("native_id"),
+        mfa_enrollment_required: c.config.require_mfa && enabled != Some(1),
     })
 }
 async fn issue(
     c: &Control,
     h: &HeaderMap,
-    payload: Value,
+    mut payload: Value,
     native_id: &str,
     mfa: bool,
     desktop: bool,
@@ -74,6 +78,7 @@ async fn issue(
     c.audit(&user.id, "login", if desktop { "native" } else { "web" })
         .await?;
     if desktop {
+        payload["mfa_enrollment_required"] = json!(c.config.require_mfa && !mfa);
         return Ok(Json(payload).into_response());
     }
     if let Some(old) = cookie(h) {
@@ -92,7 +97,7 @@ async fn issue(
         .bind(now() + c.config.session_seconds)
         .execute(&c.db)
         .await?;
-    let mut r=Json(json!({"user":user,"csrf_token":csrf,"capabilities":{"mfa":true,"smartassist":true,"parallel_sessions":true}})).into_response();
+    let mut r=Json(json!({"user":user,"csrf_token":csrf,"mfa_enrollment_required":c.config.require_mfa && !mfa,"capabilities":{"mfa":true,"smartassist":true,"parallel_sessions":true}})).into_response();
     r.headers_mut().insert(
         "set-cookie",
         format!(
@@ -211,7 +216,7 @@ pub async fn desktop_login(
 }
 pub async fn me(Extension(s): Extension<Session>) -> Json<Value> {
     Json(
-        json!({"user":s.user,"csrf_token":s.csrf,"capabilities":{"mfa":true,"smartassist":true,"parallel_sessions":true}}),
+        json!({"user":s.user,"csrf_token":s.csrf,"mfa_enrollment_required":s.mfa_enrollment_required,"capabilities":{"mfa":true,"smartassist":true,"parallel_sessions":true}}),
     )
 }
 pub async fn logout(
@@ -245,25 +250,107 @@ pub async fn logout(
     );
     Ok(r)
 }
+
+pub(crate) async fn revoke_user(c: &Control, id: &str) -> ApiResult<()> {
+    let mut tx = c.db.begin().await?;
+    for statement in [
+        "DELETE FROM tokens WHERE user_id=?",
+        "DELETE FROM sessions WHERE user_id=?",
+        "DELETE FROM challenges WHERE user_id=?",
+    ] {
+        sqlx::query(statement).bind(id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(crate) fn validate_new_password(value: &Value) -> ApiResult<&str> {
+    let password = value.as_str().ok_or_else(|| bad("password_minimum_14"))?;
+    if password.chars().count() < 14 {
+        return Err(bad("password_minimum_14"));
+    }
+    // The existing native authority uses bcrypt. Its input limit is bytes,
+    // including multibyte UTF-8 characters, and must never be silently truncated.
+    if password.len() > 72 {
+        return Err(bad("password_maximum_72_bytes"));
+    }
+    Ok(password)
+}
+
+pub async fn change_password(
+    State(c): State<Arc<Control>>,
+    Extension(s): Extension<Session>,
+    Json(v): Json<Value>,
+) -> ApiResult<Response> {
+    let current = v["current_password"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 1024)
+        .ok_or_else(|| bad("invalid_current_password"))?;
+    let password = validate_new_password(&v["new_password"])?;
+    c.limit(&format!("password-change:{}", s.user.id), 5, 300)
+        .await?;
+    c.native(
+        reqwest::Method::PUT,
+        "/api/user/password",
+        Some(&s.token),
+        Some(json!({"current_password":current,"new_password":password})),
+    )
+    .await
+    .map_err(|error| {
+        if error.0 == StatusCode::UNAUTHORIZED {
+            ApiError(StatusCode::FORBIDDEN, "invalid_current_password")
+        } else {
+            error
+        }
+    })?;
+    // The native authority revokes its sessions in the password transaction.
+    // Removing broker state also invalidates pending MFA login challenges.
+    revoke_user(&c, &s.user.id).await?;
+    c.audit(&s.user.id, "password.changed", &s.user.id).await?;
+    let mut response = Json(json!({"ok":true,"reauthenticate":true})).into_response();
+    response.headers_mut().insert(
+        "set-cookie",
+        http::HeaderValue::from_static(
+            "birdesk_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+        ),
+    );
+    Ok(response)
+}
+
+pub(crate) fn proxy_route_allowed(path: &str) -> bool {
+    if path.contains("..") || path.contains('%') || path.contains('\\') || path.contains("//") {
+        return false;
+    }
+    let path = path.trim_end_matches('/');
+    if path == "/api/user" {
+        return false;
+    }
+    ![
+        "/api/backup",
+        "/api/restore",
+        "/api/oauth",
+        "/api/oidc",
+        "/api/tfa",
+        "/api/two-factor",
+        "/api/server-config",
+        "/api/settings/config",
+        "/api/software",
+        "/api/enable-users",
+        "/api/user/password",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix))
+}
+
 pub async fn proxy(State(c): State<Arc<Control>>, r: Request) -> ApiResult<Response> {
     let path = r.uri().path().to_owned();
-    if path.contains("..")
-        || path.contains('%')
-        || [
-            "/api/backup",
-            "/api/restore",
-            "/api/oauth",
-            "/api/oidc",
-            "/api/tfa",
-            "/api/two-factor",
-            "/api/server-config",
-        ]
-        .iter()
-        .any(|p| path.starts_with(p))
-    {
+    if !proxy_route_allowed(&path) {
         return Err(ApiError(StatusCode::FORBIDDEN, "route_disabled"));
     }
     let s = authenticate(&c, r.headers(), r.method().as_str()).await?;
+    if s.mfa_enrollment_required {
+        return Err(ApiError(StatusCode::FORBIDDEN, "mfa_enrollment_required"));
+    }
     // The management console owns customer data. Native inventory is admin-only;
     // native address books and tags keep their own per-user authorization.
     if [
@@ -275,6 +362,7 @@ pub async fn proxy(State(c): State<Arc<Control>>, r: Request) -> ApiResult<Respo
     ]
     .iter()
     .any(|p| path.starts_with(p))
+        && path != "/api/user/profile"
         && !s.user.is_admin
     {
         return Err(ApiError(StatusCode::FORBIDDEN, "administrator_required"));
@@ -304,10 +392,7 @@ pub async fn proxy(State(c): State<Arc<Control>>, r: Request) -> ApiResult<Respo
         .await
         .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE, "native_unavailable"))?;
     let status = StatusCode::from_u16(res.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-    let bytes = res
-        .bytes()
-        .await
-        .map_err(|_| ApiError(StatusCode::BAD_GATEWAY, "native_invalid_response"))?;
+    let bytes = bounded_response(res, 8 * 1024 * 1024).await?;
     Ok((status, [("content-type", "application/json")], bytes).into_response())
 }
 pub async fn users(
@@ -354,10 +439,7 @@ pub async fn create_user(
         .as_str()
         .filter(|s| s.len() >= 3 && s.len() <= 100)
         .ok_or_else(|| bad("invalid_name"))?;
-    let password = v["password"]
-        .as_str()
-        .filter(|s| s.len() >= 14 && s.len() <= 128)
-        .ok_or_else(|| bad("password_minimum_14"))?;
+    let password = validate_new_password(&v["password"])?;
     let res=c.native(reqwest::Method::POST,"/api/user",Some(&s.token),Some(json!({"name":name,"password":password,"confirm-password":password,"email":v["email"].as_str().unwrap_or_default(),"is_admin":v["is_admin"].as_bool().unwrap_or(false),"group_name":"Default"}))).await?;
     c.audit(&s.user.id, "user.created", name).await?;
     Ok(Json(res))
@@ -371,6 +453,15 @@ pub async fn update_user(
     if !s.user.is_admin {
         return Err(ApiError(StatusCode::FORBIDDEN, "administrator_required"));
     }
+    let id = uuid::Uuid::parse_str(&id)
+        .map_err(|_| bad("invalid_user_id"))?
+        .to_string();
+    if v.get("status")
+        .is_some_and(|s| s.as_i64().is_none_or(|n| ![0, 1].contains(&n)))
+        || v.get("is_admin").is_some_and(|s| !s.is_boolean())
+    {
+        return Err(bad("invalid_user_fields"));
+    }
     if id == s.user.id && (v["status"] == 0 || v["is_admin"] == false) {
         return Err(bad("cannot_disable_own_admin"));
     }
@@ -383,30 +474,31 @@ pub async fn update_user(
     let res = c
         .native(reqwest::Method::PUT, "/api/user", Some(&s.token), Some(p))
         .await?;
-    sqlx::query("DELETE FROM tokens WHERE user_id=?")
-        .bind(&id)
-        .execute(&c.db)
-        .await?;
-    sqlx::query("DELETE FROM sessions WHERE user_id=?")
-        .bind(&id)
-        .execute(&c.db)
-        .await?;
+    revoke_user(&c, &id).await?;
     c.audit(&s.user.id, "user.updated", &id).await?;
     Ok(Json(res))
 }
 pub async fn audit_list(
     State(c): State<Arc<Control>>,
     Extension(s): Extension<Session>,
+    Query(page): Query<public::Page>,
 ) -> ApiResult<Json<Value>> {
     if !s.user.is_admin {
         return Err(ApiError(StatusCode::FORBIDDEN, "administrator_required"));
     }
-    let rows =
-        sqlx::query("SELECT id,at,actor,event,subject FROM audit ORDER BY at DESC LIMIT 500")
-            .fetch_all(&c.db)
-            .await?;
+    let (limit, offset) = page.bounds()?;
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM audit")
+        .fetch_one(&c.db)
+        .await?;
+    let rows = sqlx::query(
+        "SELECT id,at,actor,event,subject FROM audit ORDER BY at DESC,id DESC LIMIT ? OFFSET ?",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&c.db)
+    .await?;
     Ok(Json(
-        json!({"items":rows.iter().map(|r|json!({"id":r.get::<String,_>("id"),"at":r.get::<i64,_>("at"),"actor":r.get::<String,_>("actor"),"event":r.get::<String,_>("event"),"subject":r.get::<String,_>("subject")})).collect::<Vec<_>>()}),
+        json!({"items":rows.iter().map(|r|json!({"id":r.get::<String,_>("id"),"at":r.get::<i64,_>("at"),"actor":r.get::<String,_>("actor"),"event":r.get::<String,_>("event"),"subject":r.get::<String,_>("subject")})).collect::<Vec<_>>(),"total":total,"limit":limit,"offset":offset,"has_more":(offset+rows.len() as i64)<total}),
     ))
 }
 

@@ -1,0 +1,31 @@
+Lavora su questo progetto Birdesk + SmartAssist e compila davvero tutti e tre i prodotti Windows x64: Birdesk Lite, Birdesk Technician e il setup SmartAssist. Prepara un unico ZIP finale da riportare sul server Ubuntu per pubblicare i download su https://rd.bisped.net.
+
+Il kit è Birdesk-Windows-Build-2.0.0-rc.3.zip. Se non è ancora estratto, estrailo in una cartella dedicata con percorso breve, fuori da OneDrive, e lavora nella cartella birdesk contenuta nello ZIP. Non creare birdesk/birdesk. Leggi AGENTS.md, docs/BUILD.md e docs/WINDOWS-BUILD-KIT.txt. Continua fino alla compilazione dei tre prodotti, risolvendo dipendenze ed eventuali errori reali; il solo preflight non completa il lavoro.
+
+Usa le procedure del repository. Il punto di ingresso unico è:
+
+  powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-downloads.ps1 -Mode Development -Jobs 4 -Check
+  powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-downloads.ps1 -Mode Development -Jobs 4
+
+Esegui le build come utente standard, nell'ambiente C++ x64 di Visual Studio 2022. Lo script può importare automaticamente Developer PowerShell se Visual Studio è installato. Installa i prerequisiti mancanti, elevando soltanto i loro installer quando necessario: Visual Studio 2022 Build Tools con MSVC v143 Desktop C++ e Windows SDK, Git, Rust 1.100.1 MSVC x64 con rustfmt, Node 24, Python 3.11+ (preferibilmente 3.12), CMake, LLVM 15.0.6 con clang/libclang, Flutter esattamente 3.24.5 e Inno Setup 6.3+ con lingua italiana. Riutilizza strumenti compatibili già presenti. Metti gli strumenti portatili nuovi e le cache in birdesk/runtime; usa i percorsi standard per gli installer di sistema. Per nuove installazioni Rust imposta CARGO_HOME e RUSTUP_HOME sotto runtime/toolchains prima di installare. Mantieni disponibile il PATH degli strumenti durante tutta la build. Una connessione Internet è necessaria per le dipendenze.
+
+Lo script prepara vcpkg al commit fissato e genera il bridge Flutter/Rust; non sostituire i pin per comodità. Tutti gli output devono restare in runtime/ oppure nelle cartelle target di Cargo.
+
+La configurazione pubblica del server è già in build-support/windows-deployment.json: hostname rd.bisped.net, chiave PUBBLICA del relay, modalità relay-only e trasporto WSS su HTTPS 443. Caricala attraverso lo script e conserva questi parametri. L'API è volutamente vuota: il gestionale è locale o LAN. Nessun IP pubblico, token Cloudflare, certificato PEM o password del server serve per compilare. Il profilo WSS sul server è stato verificato a livello di trasporto; la sessione desktop completa richiederà il collaudo con questi client.
+
+Per la firma: usa Development se non c'è già un certificato Authenticode dell'editore disponibile. Questi file restano marcati UNSIGNED-DEVELOPMENT e non vanno descritti come firmati. Se il certificato dell'editore è già disponibile e autorizzato per questa build, usa Production e le variabili BIRDESK_SIGNING_PFX_BASE64 e BIRDESK_SIGNING_PFX_PASSWORD nel solo processo; non salvare segreti nei file o nello ZIP. I PEM Cloudflare/TLS non sono certificati Authenticode. Anche una build firmata resta una release candidate finché non è collaudata su Windows.
+
+SmartAssist deve essere compilato con -Product Store e distribuito SENZA dati clienti/interventi. Il setup deve inizializzare un database nuovo alla prima installazione, con credenziali iniziali generate localmente. Non importare archivi dati, non copiare database, backup, chiavi o credenziali nei payload. Conserva la fixture SQLx sintetica già presente nei sorgenti: serve alla compilazione, è verificata dal builder e non è il database del negozio.
+
+Mantieni le due edizioni distinte: Lite deve avere la feature birdesk-lite e consentire soltanto assistenza in ingresso; Technician deve conservare gli strumenti operatore e SmartAssist. Mantieni la verifica TLS, i controlli di integrità, il controllo dei dati esclusi e le licenze. Correggi eventuali difetti di build senza sostituire i prodotti con stub o saltare controlli necessari.
+
+Esegui scripts/tests/test_windows_downloads.ps1 e scripts/tests/test_windows_installer.ps1; prova anche PowerShell 5.1 e 7 se entrambi disponibili. Il builder esegue --help sui binari SmartAssist senza aprire database. Non avviare gli installer o installare i prodotti come parte della compilazione. Distingui sempre i test realmente eseguiti dai collaudi ancora da fare: installazione/UAC, sessione Lite-Technician, riconnessione, file e audio richiedono un test separato.
+
+Al termine lo script deve creare in runtime/packages:
+
+  Birdesk-Download-Windows-2.0.0-rc.3-<data-id>.zip
+  Birdesk-Download-Windows-2.0.0-rc.3-<data-id>.zip.sha256
+
+Lo ZIP deve contenere ESATTAMENTE i tre .exe richiesti, build-results.json, SHA256SUMS e l'archivio dei sorgenti corrispondenti generato da scripts/package_source.py. Controlla che i digest coincidano con i record di build, che i client siano PE Windows AMD64, che il payload del setup sia x64 e senza database, e che il record di firma sia veritiero. Il bootstrapper Inno Setup può essere x86 pur installando un payload x64: non confonderlo con un gestionale a 32 bit. Se hai modificato sorgenti per correggere errori, il nuovo archivio sorgente deve includere le modifiche effettive.
+
+Restituiscimi il percorso dello ZIP finale e del checksum, l'esito delle tre compilazioni, lo stato della firma e i test eseguiti. Se un errore non è risolvibile nell'ambiente disponibile, riporta il comando e l'errore esatto, senza dichiarare una build riuscita. Non pubblicare su GitHub o su Cloudflare: i file verranno riportati sul server Ubuntu per la pubblicazione.

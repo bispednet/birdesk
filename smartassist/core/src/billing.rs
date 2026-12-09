@@ -69,7 +69,9 @@ impl SmartAssist {
             ));
         }
         let mut tx = self.pool.begin().await?;
-        sqlx::query("UPDATE remote_sessions SET billable_minutes=?,hourly_rate_cents=?,billing_note=?,billing_status='draft',revision=revision+1 WHERE id=?").bind(minutes).bind(rate_cents).bind(note).bind(id).execute(&mut *tx).await?;
+        if sqlx::query("UPDATE remote_sessions SET billable_minutes=?,hourly_rate_cents=?,billing_note=?,billing_status='draft',revision=revision+1 WHERE id=? AND state='closed' AND billing_status<>'confirmed'").bind(minutes).bind(rate_cents).bind(note).bind(id).execute(&mut *tx).await?.rows_affected()!=1 {
+            return Err(Error::Conflict("Consuntivo confermato e non modificabile".into()));
+        }
         self.audit(&mut tx, &p.id, "billing_draft", "remote_session", id)
             .await?;
         tx.commit().await?;

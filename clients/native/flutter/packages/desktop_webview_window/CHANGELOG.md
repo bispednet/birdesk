@@ -8,30 +8,30 @@
 * Replace `addOnUrlRequestCallback` and `removeOnUrlRequestCallback` with `setOnUrlRequestCallback`.
 * Remove the `onError` parameter from `runWebViewTitleBarWidget`.
 
-* Add Swift Package Manager support for macOS [#480](https://github.com/MixinNetwork/flutter-plugins/pull/480)
-  by [jose3ww](https://github.com/jose3ww)
-* Add `bringToForeground` API [#274](https://github.com/MixinNetwork/flutter-plugins/pull/274)
-  by [Iri-Hor](https://github.com/Iri-Hor)
-* Add `moveWebviewWindow` API [#280](https://github.com/MixinNetwork/flutter-plugins/pull/280)
-  by [Iri-Hor](https://github.com/Iri-Hor)
-* Add `maximized` parameter to `bringToForeground` [#282](https://github.com/MixinNetwork/flutter-plugins/pull/282)
-  by [Iri-Hor](https://github.com/Iri-Hor)
-* Add URL request control support [#296](https://github.com/MixinNetwork/flutter-plugins/pull/296)
-  by [Iri-Hor](https://github.com/Iri-Hor)
-* Add `getPositionalParameters` API [#291](https://github.com/MixinNetwork/flutter-plugins/pull/291)
-  by [Iri-Hor](https://github.com/Iri-Hor)
-* Add `getAllCookies` API [#349](https://github.com/MixinNetwork/flutter-plugins/pull/349)
-  by [KRTirtho](https://github.com/KRTirtho)
-* Add Linux support for `registerJavaScriptMessageHandler` and `unregisterJavaScriptMessageHandler` [#452](https://github.com/MixinNetwork/flutter-plugins/pull/452)
-  by [Carapacik](https://github.com/Carapacik)
-* Add backward compatibility with webkit2gtk-4.0 on Linux [#311](https://github.com/MixinNetwork/flutter-plugins/pull/311)
-  by [prateekmedia](https://github.com/prateekmedia)
-* Use deprecated WebKitGTK functions only on versions older than 2.40 [#334](https://github.com/MixinNetwork/flutter-plugins/pull/334)
-  by [prateekmedia](https://github.com/prateekmedia)
-* Add WebView window safety fixes for Windows and macOS [#451](https://github.com/MixinNetwork/flutter-plugins/pull/451)
-  by [paulanatoleclaudot-betclic](https://github.com/paulanatoleclaudot-betclic)
-* Update README [#313](https://github.com/MixinNetwork/flutter-plugins/pull/313)
-  by [tanvirulislam](https://github.com/tanvirulislam)
+* Add Swift Package Manager support for macOS #480
+  by jose3ww
+* Add `bringToForeground` API #274
+  by Iri-Hor
+* Add `moveWebviewWindow` API #280
+  by Iri-Hor
+* Add `maximized` parameter to `bringToForeground` #282
+  by Iri-Hor
+* Add URL request control support #296
+  by Iri-Hor
+* Add `getPositionalParameters` API #291
+  by Iri-Hor
+* Add `getAllCookies` API #349
+  by KRTirtho
+* Add Linux support for `registerJavaScriptMessageHandler` and `unregisterJavaScriptMessageHandler` #452
+  by Carapacik
+* Add backward compatibility with webkit2gtk-4.0 on Linux #311
+  by prateekmedia
+* Use deprecated WebKitGTK functions only on versions older than 2.40 #334
+  by prateekmedia
+* Add WebView window safety fixes for Windows and macOS #451
+  by paulanatoleclaudot-betclic
+* Update README #313
+  by tanvirulislam
 
 ## 0.2.3
 
@@ -40,16 +40,16 @@
 ## 0.2.2
 
 * fix memory leak on macOS after close webview window.
-* Show and Hide Webview window by [@Iri-Hor](https://github.com/Iri-Hor) in [#268](https://github.com/MixinNetwork/flutter-plugins/pull/268)
+* Show and Hide Webview window by @Iri-Hor in #268
 
 ## 0.2.1
 
 * add Windows attentions to readme.
 * fix linux close sub window cause app exited.
 * fix linux webview title bar expanded unexpected.
-* More control over webview position and size under windows. [#206](https://github.com/MixinNetwork/flutter-plugins/pull/206) by [Lukas Heinze](https://github.com/Iri-Hor)
-* fix zone mismatch [#250](https://github.com/MixinNetwork/flutter-plugins/pull/250) by [CD](https://github.com/459217974)
-* fix linux webkit2gtk deprecated error [#246](https://github.com/MixinNetwork/flutter-plugins/pull/246) by [Zhiqiang Zhang](https://github.com/zhangzqs)
+* More control over webview position and size under windows. #206 by Lukas Heinze
+* fix zone mismatch #250 by CD
+* fix linux webkit2gtk deprecated error #246 by Zhiqiang Zhang
 
 ## 0.2.0
 
@@ -94,7 +94,7 @@ NOTE: contains break change. more details see readme.
 
 ## 0.0.6
 
-fix swift definition conflict on macOS.  [flutter-plugins#17](https://github.com/MixinNetwork/flutter-plugins/issues/17)
+fix swift definition conflict on macOS.  flutter-plugins#17
 
 ## 0.0.5
 

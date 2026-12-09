@@ -85,3 +85,12 @@ CREATE TABLE IF NOT EXISTS native_session_links (
  session_id TEXT PRIMARY KEY REFERENCES remote_sessions(id), native_session_id TEXT UNIQUE NOT NULL,
  connection_id TEXT NOT NULL, technician_native_id TEXT NOT NULL
 );
+
+-- Closure timestamps live in a companion table so legacy rows/columns remain unchanged.
+CREATE TABLE IF NOT EXISTS repair_lifecycle (
+ repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,
+ closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_repair_lifecycle_closed ON repair_lifecycle(closed_at);
+INSERT OR IGNORE INTO repair_lifecycle(repair_id,closed_at)
+ SELECT id,COALESCE(updated_at,created_at) FROM repairs WHERE state_id=700;

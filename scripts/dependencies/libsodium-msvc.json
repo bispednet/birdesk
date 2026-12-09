@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "name": "libsodium",
+  "version": "1.0.22",
+  "target": "x86_64-pc-windows-msvc",
+  "crt": "MT_StaticRelease",
+  "toolset": "v143",
+  "url": "https://download.libsodium.org/libsodium/releases/libsodium-1.0.22-msvc.zip",
+  "size_bytes": 17690194,
+  "sha256": "3e03a726fac4bc09cb61d8f29d658ef7a5eca0811de59082130414f7ca2e4279",
+  "library": {
+    "path": "libsodium/x64/Release/v143/static/libsodium.lib",
+    "sha256": "62815491f5ef88e83a14194358d8e9a6cd01b7f43b646fcb59a647bd12c88621",
+    "size_bytes": 3030172
+  },
+  "version_header": {
+    "path": "libsodium/include/sodium/version.h",
+    "sha256": "16577a300403e61fcf58dea4e7ba5b7fd8ddfb5d7fc6c0639c05ed7bb47713cf",
+    "size_bytes": 542
+  },
+  "license": {
+    "path": "libsodium.LICENSE",
+    "sha256": "508a76d186356c0dd807a670ef510964f8724557024796a2c426c6c0e19ab683",
+    "source": "https://raw.githubusercontent.com/jedisct1/libsodium/1.0.22-RELEASE/LICENSE"
+  },
+  "minisign": {
+    "url": "https://download.libsodium.org/libsodium/releases/libsodium-1.0.22-msvc.zip.minisig",
+    "sha256": "3210cf4d985f7b192bb8d5eb2ec7f481e0f47420f144cf1069921f714bfad1d1",
+    "public_key": "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3",
+    "verified_on": "2026-12-05",
+    "verifier": "upstream minisign-verify 0.3.0",
+    "signature_verified": true,
+    "trusted_comment": "timestamp:1775772663\tfile:libsodium-1.0.22-msvc.zip\thashed"
+  },
+  "provenance": "scripts/dependencies/PROVENANCE.md"
+}

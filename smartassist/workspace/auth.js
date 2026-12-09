@@ -8,6 +8,7 @@ window.BirdeskAuth = (function () {
   let challenge = '';
   let authenticated = false;
   let epoch = 0;
+  let loggingOut = false;
 
   const lang = () => (typeof window !== 'undefined' && window.BirdeskI18n?.get?.() === 'en') ? 'en' : 'it';
   const tr = (key, fb) => (typeof window !== 'undefined' && window.BirdeskI18n?.t?.(key)) || fb;
@@ -15,6 +16,11 @@ window.BirdeskAuth = (function () {
   const errorDictionaries = {
     it: {
       invalid_credentials: 'Nome utente o password non corretti.',
+      invalid_current_password: 'La password attuale non è corretta.',
+      authentication_required: 'Verifica la password attuale e riprova.',
+      password_minimum_14: 'La password deve contenere almeno 14 caratteri.',
+      password_maximum_72_bytes: 'La password supera il limite di 72 byte UTF-8. Accorciala, soprattutto se contiene emoji.',
+      mfa_enrollment_required: 'Completa l’attivazione del secondo fattore prima di accedere ai dati del negozio.',
       unauthorized: 'La sessione è scaduta. Accedi nuovamente.',
       forbidden: 'Il tuo account non è autorizzato a questa operazione.',
       rate_limited: 'Troppe richieste ravvicinate. Attendi qualche minuto.',
@@ -39,6 +45,11 @@ window.BirdeskAuth = (function () {
     },
     en: {
       invalid_credentials: 'Incorrect username or password.',
+      invalid_current_password: 'The current password is incorrect.',
+      authentication_required: 'Check the current password and try again.',
+      password_minimum_14: 'Password must be at least 14 characters long.',
+      password_maximum_72_bytes: 'Password exceeds 72 UTF-8 bytes. Shorten it, especially when using emoji.',
+      mfa_enrollment_required: 'Complete two-factor enrollment before accessing shop records.',
       unauthorized: 'Your session has expired. Please sign in again.',
       forbidden: 'Your account is not authorized to perform this action.',
       rate_limited: 'Too many requests in a short time. Wait a few minutes.',
@@ -70,31 +81,52 @@ window.BirdeskAuth = (function () {
   }
 
   async function securedFetch(url, options = {}) {
-    if (!url.startsWith('/') || url.startsWith('//') || url.includes('\\') || /[\u0000-\u0020]/.test(url)) throw new Error(tr('err_same_origin', 'Sono consentite solo richieste allo stesso server.'));
+    if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//') || url.includes('\\') || /[\u0000-\u0020]/.test(url)) throw new Error(tr('err_same_origin', 'Sono consentite solo richieste allo stesso server.'));
     const requestEpoch = epoch, requireSameSession = authenticated;
+    const checkSession = () => {
+      if (requestEpoch !== epoch || (requireSameSession && !authenticated)) throw new Error(tr('err_prev_session', 'Risposta relativa a una sessione precedente.'));
+    };
     const method = (options.method || 'GET').toUpperCase();
     const headers = new Headers(options.headers || {});
     headers.set('Accept', 'application/json');
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrf) headers.set('X-CSRF-Token', csrf);
     let response;
-    try { response = await window.fetch(url, { ...options, method, headers, credentials: 'same-origin', cache: 'no-store' }); }
+    try { response = await window.fetch(url, { ...options, method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' }); }
     catch (e) {
+      checkSession();
       if (e.name === 'AbortError') throw e;
-      const error = new Error(tr('err_conn_lost', 'Connessione al server interrotta. I dati non sono stati salvati.'));
+      const error = new Error(tr('err_conn_lost', 'Connessione interrotta. L’esito dell’operazione non è confermato: verifica i dati prima di riprovare.'));
       window.BirdeskWorkspace?.notify(error.message, 'error');
       throw error;
     }
-    if (requireSameSession && (!authenticated || requestEpoch !== epoch)) throw new Error(tr('err_prev_session', 'Risposta relativa a una sessione precedente.'));
+    checkSession();
     const next = response.headers.get('X-CSRF-Token');
     if (next) csrf = next;
     if (!response.ok) {
       const data = await response.clone().json().catch(() => null);
+      checkSession();
       const error = Object.assign(new Error(message(response.status, data)), { status: response.status, data });
       if (response.status === 401 && authenticated) showLogin(tr('err_session_expired', 'La sessione è scaduta. Accedi nuovamente.'));
+      if (response.status === 403 && (data?.error === 'mfa_enrollment_required' || data?.detail === 'mfa_enrollment_required')) {
+        capabilities.mfa_enrollment_required = true;
+        window.BirdeskWorkspace?.requireMfa?.();
+      }
       if (!url.includes('/auth/')) window.BirdeskWorkspace?.notify(error.message, 'error');
       throw error;
     }
-    return response;
+    // Headers may arrive before the full JSON/body. Guard consumption too, so
+    // delayed responses cannot restore a previous operator's data after logout.
+    const guard = target => new Proxy(target, {
+      get(object, property) {
+        if (property === 'clone') return () => { checkSession(); return guard(object.clone()); };
+        if (['json', 'text', 'blob', 'arrayBuffer', 'formData', 'bytes'].includes(property) && typeof object[property] === 'function') {
+          return async (...args) => { checkSession(); const data = await object[property](...args); checkSession(); return data; };
+        }
+        const value = Reflect.get(object, property, object);
+        return typeof value === 'function' ? value.bind(object) : value;
+      }
+    });
+    return guard(response);
   }
 
   async function request(url, method = 'GET', body) {
@@ -124,6 +156,8 @@ window.BirdeskAuth = (function () {
 
   async function login(event) {
     event.preventDefault();
+    const finish = BirdeskCore.beginSubmission(document.getElementById('loginForm'));
+    if (!finish) return;
     const button = document.getElementById('loginSubmit');
     button.disabled = true;
     document.getElementById('loginError').textContent = '';
@@ -142,8 +176,8 @@ window.BirdeskAuth = (function () {
         document.getElementById('loginReset').hidden = false;
         button.textContent = tr('auth_verify_submit', 'Verifica e accedi');
       } else await establish(result);
-    } catch (e) { document.getElementById('loginError').textContent = e.message; }
-    finally { button.disabled = false; }
+    } catch (e) { const field = document.getElementById('loginError'); if (field) field.textContent = e.message; }
+    finally { finish(); button.disabled = false; }
   }
 
   function showSetup() {
@@ -152,7 +186,7 @@ window.BirdeskAuth = (function () {
     document.getElementById('workspace').hidden = true;
     const screen = document.getElementById('authScreen');
     screen.hidden = false;
-    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><a href="/"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></a><div><span class="eyebrow" data-i18n="setup_story_eyebrow">SMARTASSIST · NEGOZIO LOCALE</span><h1><span data-i18n="setup_story_h1_1">Archivio in negozio.</span><br><span data-i18n="setup_story_h1_2">Zero dipendenze esterne.</span></h1><p data-i18n="setup_story_p">Anagrafiche clienti, schede riparazione e addebiti restano sotto il tuo controllo in modalità PC singolo o Rete LAN.</p><div class="auth-modules"><span data-i18n="setup_mod1">Standalone</span><span data-i18n="setup_mod2">Server di Rete LAN</span><span data-i18n="setup_mod3">Archivio .bsa cifrato</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main">${topControlsHtml()}<div class="auth-form-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow" data-i18n="setup_eyebrow">PRIMA CONFIGURAZIONE</p><h2 data-i18n="setup_h2">Crea amministratore.</h2><p data-i18n="setup_p">Configura il primo account titolare per sbloccare il gestionale SmartAssist.</p><form id="setupForm"><label for="setupUser" data-i18n="setup_user">Nome utente amministratore</label><input id="setupUser" name="username" value="admin" required autocomplete="username"><label for="setupPassword" data-i18n="setup_pw">Password (minimo 8 caratteri)</label><input id="setupPassword" name="password" type="password" minlength="8" required autocomplete="new-password"><label for="setupPasswordConfirm" data-i18n="setup_pw2">Conferma password</label><input id="setupPasswordConfirm" name="confirm" type="password" minlength="8" required autocomplete="new-password"><p id="setupError" class="form-error" role="alert"></p><button class="btn btn-primary" type="submit" id="setupSubmit"><span data-i18n="setup_submit">Attiva gestionale SmartAssist</span> <span aria-hidden="true">→</span></button></form></div></main></div>`;
+    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><a href="/"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></a><div><span class="eyebrow" data-i18n="setup_story_eyebrow">SMARTASSIST · NEGOZIO LOCALE</span><h1><span data-i18n="setup_story_h1_1">Archivio in negozio.</span><br><span data-i18n="setup_story_h1_2">Zero dipendenze esterne.</span></h1><p data-i18n="setup_story_p">Anagrafiche clienti, schede riparazione e addebiti restano sotto il tuo controllo in modalità PC singolo o Rete LAN.</p><div class="auth-modules"><span data-i18n="setup_mod1">Standalone</span><span data-i18n="setup_mod2">Server di Rete LAN</span><span data-i18n="setup_mod3">Archivio .bsa cifrato</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main">${topControlsHtml()}<div class="auth-form-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow" data-i18n="setup_eyebrow">PRIMA CONFIGURAZIONE</p><h2 data-i18n="setup_h2">Crea amministratore.</h2><p data-i18n="setup_p">Configura il primo account titolare per sbloccare il gestionale SmartAssist.</p><form id="setupForm"><label for="setupUser" data-i18n="setup_user">Nome utente amministratore</label><input id="setupUser" name="username" value="admin" required autocomplete="username"><label for="setupPassword" data-i18n="setup_pw">Password (almeno 14 caratteri, massimo 72 byte)</label><input id="setupPassword" name="password" type="password" minlength="14" maxlength="72" required autocomplete="new-password"><label for="setupPasswordConfirm" data-i18n="setup_pw2">Conferma password</label><input id="setupPasswordConfirm" name="confirm" type="password" minlength="14" maxlength="72" required autocomplete="new-password"><p id="setupError" class="form-error" role="alert"></p><button class="btn btn-primary" type="submit" id="setupSubmit"><span data-i18n="setup_submit">Attiva gestionale SmartAssist</span> <span aria-hidden="true">→</span></button></form></div></main></div>`;
     window.BirdeskI18n?.applyDom?.(screen);
     window.BirdeskTheme?.sync?.();
     document.getElementById('setupForm').addEventListener('submit', completeSetup);
@@ -168,6 +202,9 @@ window.BirdeskAuth = (function () {
     const password = document.getElementById('setupPassword').value;
     const confirm = document.getElementById('setupPasswordConfirm').value;
     if (password !== confirm) { errNode.textContent = tr('setup_pw_mismatch', 'Le due password non coincidono.'); return; }
+    if (!BirdeskCore.validPassword(password)) { errNode.textContent = lang() === 'en' ? 'Use at least 14 characters and at most 72 UTF-8 bytes.' : 'Usa almeno 14 caratteri e al massimo 72 byte UTF-8.'; return; }
+    const finish = BirdeskCore.beginSubmission(document.getElementById('setupForm'));
+    if (!finish) return;
     button.disabled = true;
     try {
       const result = await request('/birdesk/v1/auth/setup', 'POST', { username, password });
@@ -175,12 +212,12 @@ window.BirdeskAuth = (function () {
       document.getElementById('setupPasswordConfirm').value = '';
       await establish(result);
     } catch (e) { errNode.textContent = e.message; }
-    finally { button.disabled = false; }
+    finally { finish(); button.disabled = false; }
   }
 
   async function establish(result) {
     if (!result?.user || !result?.csrf_token) throw new Error(tr('err_invalid_login_resp', 'Risposta di accesso non valida.'));
-    epoch++; user = result.user; csrf = result.csrf_token; capabilities = result.capabilities || {}; challenge = ''; authenticated = true;
+    epoch++; user = result.user; csrf = result.csrf_token; capabilities = { ...(result.capabilities || {}), mfa_enrollment_required: Boolean(result.mfa_enrollment_required || result.capabilities?.mfa_enrollment_required) }; challenge = ''; authenticated = true;
     document.getElementById('authScreen').hidden = true;
     document.getElementById('authScreen').replaceChildren();
     document.getElementById('workspace').hidden = false;
@@ -198,9 +235,41 @@ window.BirdeskAuth = (function () {
     }
   }
 
+  async function logoutWithToken(token) {
+    if (loggingOut) return;
+    loggingOut = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    if (token) headers['X-CSRF-Token'] = token;
+    // Hide records immediately, even when the network is unavailable. Keep the
+    // login form locked until the old cookie has been invalidated server-side.
+    showLogin(lang() === 'en' ? 'Signing out of the server…' : 'Disconnessione dal server…');
+    const logoutEpoch = epoch;
+    document.getElementById('loginForm').hidden = true;
+    try {
+      const response = await window.fetch('/birdesk/v1/auth/logout', { method: 'POST', headers, body: '{}', credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal });
+      if (!response.ok && response.status !== 401) throw new Error('logout_unconfirmed');
+      if (epoch === logoutEpoch) showLogin();
+    } catch {
+      if (epoch !== logoutEpoch) return;
+      document.getElementById('loginError').textContent = lang() === 'en'
+        ? 'Records are hidden on this screen. The server has not confirmed sign-out. Reconnect and retry before leaving this workstation.'
+        : 'I dati sono nascosti su questa schermata. Il server non ha confermato la disconnessione. Ripristina la connessione e riprova prima di lasciare la postazione.';
+      const retry = document.createElement('button');
+      retry.id = 'logoutRetry'; retry.type = 'button'; retry.className = 'btn btn-primary';
+      retry.textContent = lang() === 'en' ? 'Retry sign-out' : 'Riprova disconnessione';
+      retry.addEventListener('click', () => { retry.remove(); logoutWithToken(token); });
+      // The error belongs to the hidden login form; show it separately without
+      // exposing credentials or offering a concurrent login during sign-out.
+      const error = document.getElementById('loginError');
+      const card = document.querySelector('.auth-form-card');
+      card.append(error, retry);
+    } finally { clearTimeout(timer); loggingOut = false; }
+  }
+
   async function logout() {
-    try { await request('/birdesk/v1/auth/logout', 'POST', {}); showLogin(); }
-    catch (e) { if (e.status === 401) showLogin(); }
+    return logoutWithToken(csrf);
   }
 
   return { fetch: securedFetch, request, boot, logout, showLogin, get user() { return user; }, get capabilities() { return capabilities; }, get authenticated() { return authenticated; } };

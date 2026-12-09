@@ -64,6 +64,28 @@
     for (const key of ['from', 'to', 'customer_id', 'technician_id']) if (values[key]) p.set(key, values[key]);
     return p.toString();
   }
+  // One mutation per form, including keyboard/programmatic submits. Restores
+  // previously disabled buttons rather than inadvertently enabling them.
+  const pendingForms = new WeakSet();
+  function beginSubmission(form) {
+    if (!form || pendingForms.has(form)) return null;
+    pendingForms.add(form);
+    const buttons = [...form.querySelectorAll('button[type="submit"],input[type="submit"]')];
+    const disabled = buttons.map(button => button.disabled);
+    form.setAttribute('aria-busy', 'true');
+    buttons.forEach(button => { button.disabled = true; });
+    let finished = false;
+    return () => {
+      if (finished) return;
+      finished = true;
+      pendingForms.delete(form);
+      form.removeAttribute?.('aria-busy');
+      buttons.forEach((button, index) => { button.disabled = disabled[index]; });
+    };
+  }
+  function validPassword(value) {
+    return typeof value === 'string' && [...value].length >= 14 && new TextEncoder().encode(value).length <= 72;
+  }
   // ISO/IEC 16388 Code 39 widths: 9 alternating bar/space elements, 3 wide.
   // Full ASCII escaping is deliberately not attempted; unsupported values retain a text label.
   const code39 = {
@@ -93,5 +115,5 @@
     const aria = tr('barcode_aria', `Codice ${text}`, { code: text });
     return `<svg role="img" aria-label="${escape(aria)}" width="${width}" height="46" viewBox="0 0 ${width} 46" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#fff"/>${bars.join('')}<text x="${width / 2}" y="43" font-family="monospace" font-size="9" text-anchor="middle" fill="#000">${escape(text)}</text></svg>`;
   }
-  return { escape, safeColor, duration, hours, money, dateTime, normalizeId, connectionUri, isAdmin, measuredSeconds, sessionLabel, verificationLabel, billingLabel, canEditBilling, reportQuery, code39SVG };
+  return { escape, safeColor, duration, hours, money, dateTime, normalizeId, connectionUri, isAdmin, measuredSeconds, sessionLabel, verificationLabel, billingLabel, canEditBilling, reportQuery, beginSubmission, validPassword, code39SVG };
 });

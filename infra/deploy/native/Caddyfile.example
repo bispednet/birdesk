@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Add this import to the existing host Caddyfile, preserving its other sites.
+# Keep Caddy's administration endpoint on its default loopback address so
+# `systemctl reload caddy` can reload validated configuration.
+import /etc/caddy/birdesk/*.caddy

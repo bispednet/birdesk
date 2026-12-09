@@ -42,7 +42,7 @@ window.BirdeskAdmin = (function () {
     id('userForm').reset(); id('userError').textContent = '';
     id('userModalTitle').textContent = user ? tr('adm_modal_edit', 'Modifica account tecnico') : tr('adm_modal_new', 'Nuovo account tecnico');
     id('userEditId').value = user ? (user.guid || user.id) : '';
-    id('userEditName').value = user?.name || '';
+    id('userEditName').value = user?.name || user?.username || '';
     id('userEditEmail').value = user?.email || '';
     id('userEditRole').value = BirdeskCore.isAdmin(user) ? 'admin' : 'technician';
     id('userEditStatus').value = user?.status === 0 || user?.active === false ? '0' : '1';
@@ -56,7 +56,8 @@ window.BirdeskAdmin = (function () {
   }
 
   async function saveUser(e) {
-    e.preventDefault(); const button = id('userSave'); button.disabled = true; id('userError').textContent = '';
+    e.preventDefault(); const finish = BirdeskCore.beginSubmission(id('userForm')); if (!finish) return;
+    const button = id('userSave'); button.disabled = true; id('userError').textContent = '';
     try {
       const userId = id('userEditId').value;
       const payload = { name: id('userEditName').value.trim(), email: id('userEditEmail').value.trim(), is_admin: id('userEditRole').value === 'admin' };
@@ -66,7 +67,7 @@ window.BirdeskAdmin = (function () {
       BirdeskWorkspace.closeModal('userModal');
       BirdeskWorkspace.notify(tr('adm_user_saved', 'Account tecnico salvato.'));
       await loadUsers(BirdeskAuth.user);
-    } catch (error) { id('userError').textContent = error.message; } finally { button.disabled = false; }
+    } catch (error) { id('userError').textContent = error.message; } finally { finish(); button.disabled = false; }
   }
 
   async function downloadDanea(exportId) {
@@ -89,7 +90,8 @@ window.BirdeskAdmin = (function () {
   }
 
   async function exportDanea(e) {
-    e.preventDefault(); const button = id('daneaCreate'); button.disabled = true; id('daneaError').textContent = '';
+    e.preventDefault(); const finish = BirdeskCore.beginSubmission(id('daneaForm')); if (!finish) return;
+    const button = id('daneaCreate'); button.disabled = true; id('daneaError').textContent = '';
     try {
       const result = await BirdeskAuth.request('/birdesk/v2/billing/exports/danea', 'POST', { session_ids: selectedSessions, document_date: id('daneaDocumentDate').value, document_type: id('daneaDocumentType').value, vat_code: id('daneaVatCode').value.trim(), vat_percent: Number(id('daneaVatPercent').value), prices_include_vat: id('daneaPricesIncludeVat').checked, include_billing_notes: id('daneaIncludeNotes').checked });
       BirdeskWorkspace.download('/birdesk/v2/billing/exports/' + encodeURIComponent(result.id) + '/xml', `birdesk-easyfatt-${id('daneaDocumentDate').value}-${result.id}.xml`);
@@ -98,8 +100,9 @@ window.BirdeskAdmin = (function () {
       BirdeskWorkspace.switchView('reports');
     } catch (error) {
       id('daneaError').textContent = error.message + (isEn() ? ' Verify that sessions are confirmed and not yet exported.' : ' Verifica che gli interventi siano confermati e non già esportati.');
-    } finally { button.disabled = false; }
+    } finally { finish(); button.disabled = false; }
   }
 
-  return { init, loadUsers };
+  function suspend() { users = []; selectedSessions = []; }
+  return { init, loadUsers, suspend };
 })();

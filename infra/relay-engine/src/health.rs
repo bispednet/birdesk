@@ -5,7 +5,16 @@
 //! connection, 503 otherwise.
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+static ACTIVE_PROBES: AtomicUsize = AtomicUsize::new(0);
+struct ProbeGuard;
+impl Drop for ProbeGuard {
+    fn drop(&mut self) {
+        ACTIVE_PROBES.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 pub fn serve(health_port: u16, relay_port: u16) {
     let listener = match TcpListener::bind((Ipv4Addr::UNSPECIFIED, health_port)) {
@@ -17,21 +26,47 @@ pub fn serve(health_port: u16, relay_port: u16) {
     };
     hbb_common::log::info!("hbbr health probes on port {health_port}");
     for stream in listener.incoming().flatten() {
-        // one thread per probe: a stalled client must not block the next probe
-        std::thread::spawn(move || answer(stream, relay_port));
+        // Keep probes independent, but never let public sockets spawn an
+        // unbounded number of OS threads.
+        if ACTIVE_PROBES
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                (count < 32).then_some(count + 1)
+            })
+            .is_err()
+        {
+            continue;
+        }
+        let guard = ProbeGuard;
+        let _ = std::thread::Builder::new()
+            .name("birdesk-health".into())
+            .spawn(move || {
+                let _guard = guard;
+                answer(stream, relay_port);
+            });
     }
 }
 
 fn answer(mut stream: TcpStream, relay_port: u16) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     // a request can arrive in several segments: read up to the end of the headers
     let mut buf = [0u8; 1024];
     let mut n = 0;
     while n < buf.len() && !buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            return;
+        };
+        if remaining.is_zero() {
+            return;
+        }
+        let _ = stream.set_read_timeout(Some(remaining));
         match stream.read(&mut buf[n..]) {
             Ok(0) | Err(_) => break,
             Ok(read) => n += read,
         }
+    }
+    if !buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
+        return;
     }
     let request = String::from_utf8_lossy(&buf[..n]);
     let path = request.split_whitespace().nth(1).unwrap_or("");

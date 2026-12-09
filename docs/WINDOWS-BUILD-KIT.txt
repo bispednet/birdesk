@@ -1,0 +1,55 @@
+BIRDESK + SMARTASSIST — KIT DI BUILD WINDOWS
+Distribuzione sorgenti: 2.0.0-rc.3
+
+1. Estrarre lo ZIP in una cartella dedicata con percorso breve. La radice del
+   repository è birdesk/, che contiene AGENTS.md, Cargo.toml, scripts/ e docs/.
+2. Dare all'agente Windows il file docs/PROMPT-WINDOWS-BUILD.txt incluso nel kit.
+3. I parametri pubblici di questo server sono già in
+   build-support/windows-deployment.json. Non sono credenziali.
+4. Usare scripts/build-windows-downloads.ps1 per compilare le tre versioni e
+   raccogliere i risultati, senza eseguire gli installer.
+
+OUTPUT
+
+- Birdesk Lite: eseguibile portatile Windows x64, feature birdesk-lite.
+- Birdesk Technician: eseguibile portatile Windows x64, strumenti operatore.
+- SmartAssist: setup del gestionale Windows x64, senza dati clienti/interventi.
+
+Il risultato unico si trova in runtime/packages/Birdesk-Download-Windows-*.zip,
+con il suo file .sha256. Riportare entrambi sul server Ubuntu. Lo ZIP contiene
+anche i sorgenti corrispondenti e build-results.json per verificare la consegna.
+Il kit iniziale contiene sorgenti, non eseguibili Windows già compilati.
+
+BUILD
+
+Da Developer PowerShell x64 di Visual Studio 2022, come utente standard:
+
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-downloads.ps1 -Check
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-downloads.ps1 -Mode Development -Jobs 4
+
+I prerequisiti completi sono descritti in docs/BUILD.md e nel prompt. Lo script
+prepara vcpkg e il bridge, compila i client separatamente, costruisce il solo
+gestionale, verifica i file e impacchetta una consegna contenente i tre prodotti.
+La prima compilazione scarica molte dipendenze e può richiedere tempo.
+
+Development genera anteprime marcate UNSIGNED-DEVELOPMENT. Per candidati firmati
+usare -Mode Production con un certificato Authenticode dell'editore già
+disponibile nel processo, come documentato in BUILD.md. La firma del catalogo,
+i certificati TLS e i PEM Cloudflare hanno funzioni diverse.
+
+DATI E COLLAUDO
+
+Il kit esclude directory private/runtime, archivi originali, database operativi
+e chiavi. La fixture SQLx dei sorgenti contiene soltanto la struttura sintetica
+necessaria alla compilazione; viene verificata e non distribuisce clienti o
+interventi nel setup. Il gestionale crea i propri dati alla prima installazione.
+
+Le verifiche Ubuntu e i test di impacchettamento non sostituiscono il collaudo
+degli eseguibili Windows. build-results.json conserva questo stato come pending.
+
+RETE
+
+Il profilo incluso usa rd.bisped.net con WSS su HTTPS 443. Non sono richieste
+porte in ingresso aggiuntive per questo profilo. Il gestionale gira localmente
+su 127.0.0.1:8095 oppure su una LAN configurata dall'installazione; non viene
+pubblicato sul server dei download. Non inserire IP operativi nel repository.

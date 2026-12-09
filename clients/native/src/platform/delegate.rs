@@ -26,6 +26,12 @@ const SHOW_SETTINGS_TAG: u32 = 2;
 const RUN_ME_TAG: u32 = 3;
 const AWAKE: u32 = 4;
 
+// Carbon Apple Event four-character codes. Their exact u32 values are part of
+// Apple's ABI; the app only used these two constants from fruitbasket.
+// https://developer.apple.com/documentation/applicationservices/1578521-anonymous/kaegeturl
+const INTERNET_EVENT_CLASS: u32 = u32::from_be_bytes(*b"GURL");
+const GET_URL_EVENT_ID: u32 = u32::from_be_bytes(*b"GURL");
+
 pub trait AppHandler {
     fn command(&mut self, cmd: u32);
 }
@@ -123,8 +129,8 @@ unsafe fn set_delegate(handler: Option<Box<dyn AppHandler>>) {
     let _: () = msg_send![manager,
                               setEventHandler: delegate
                               andSelector: sel!(handleEvent:withReplyEvent:)
-                              forEventClass: fruitbasket::kInternetEventClass
-                              andEventID: fruitbasket::kAEGetURL];
+                              forEventClass: INTERNET_EVENT_CLASS
+                              andEventID: GET_URL_EVENT_ID];
     let () = msg_send![NSApp(), setDelegate: delegate];
 }
 

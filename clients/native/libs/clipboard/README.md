@@ -1,7 +1,7 @@
 # clipboard
 
 Copy files and text through network.
-Main low-level logic from [FreeRDP](https://github.com/FreeRDP/FreeRDP).
+Main low-level logic from FreeRDP.
 
 To enjoy file copy and paste feature on Linux/OSX,
 please build with `unix-file-copy-paste` feature.
@@ -17,7 +17,7 @@ Terminologies:
 - remote: the endpoint which paste the file copied from `local`
 
 The main algorithm of copying and pasting files is from
-[Remote Desktop Protocol: Clipboard Virtual Channel Extension](https://winprotocoldoc.blob.core.windows.net/productionwindowsarchives/MS-RDPECLIP/%5bMS-RDPECLIP%5d.pdf),
+Remote Desktop Protocol: Clipboard Virtual Channel Extension,
 and could be concluded as:
 
 0. local and remote notify each other that it's ready.
@@ -155,7 +155,7 @@ the FUSE server will figure out the file system tree and rearrange its content.
   - `AUTO_UNMOUNT` was not enabled by default and requires enable
     `user_allow_other` in configure. Letting users edit such global
     configuration to use this feature might not be a good idea.
-  - use [`umount()`](https://man7.org/linux/man-pages/man2/umount.2.html)
+  - use `umount()`
     syscall to unmount will also require that option.
-  - we currently directly call [`umount`](https://man7.org/linux/man-pages/man8/umount.8.html)
+  - we currently directly call `umount`
     program to unmount dangling FUSE server. It worked perfectly for now.

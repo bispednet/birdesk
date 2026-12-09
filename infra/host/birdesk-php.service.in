@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Birdesk downloads PHP-FPM
+After=network.target
+
+[Service]
+Type=simple
+User=birdesk-web
+Group=birdesk-web
+WorkingDirectory=@ROOT@
+ExecStart=@PHP_FPM@ --nodaemonize --fpm-config @ROOT@/runtime/config/php-fpm.conf
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=@ROOT@/runtime/data/php
+
+[Install]
+WantedBy=multi-user.target

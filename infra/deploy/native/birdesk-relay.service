@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=birdesk relay native service
+After=network-online.target
+Wants=network-online.target
+Conflicts=birdesk-monolith.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=birdesk-relay
+Group=birdesk-relay
+EnvironmentFile=/etc/birdesk/relay.env
+WorkingDirectory=/var/lib/birdesk/relay
+ExecStartPre=/usr/local/lib/birdesk/install_native.py guard-start --profile relay
+ExecStart=/opt/birdesk/relay/current/birdesk-server relay
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillSignal=SIGTERM
+UMask=0077
+StateDirectory=birdesk/relay
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+ReadWritePaths=/var/lib/birdesk/relay
+LimitNOFILE=65536
+TasksMax=512
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=birdesk-relay
+
+[Install]
+WantedBy=multi-user.target

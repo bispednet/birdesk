@@ -1,0 +1,45 @@
+# Changelog della distribuzione birdesk
+
+## 2.0.0-rc.3 — 2026-12-06
+
+- Installer Windows SmartAssist e Birdesk Server, con servizi SCM e conservazione dei dati.
+- Build, installazione, aggiornamento e backup nativi su Linux.
+- ZIP separato per importare clienti e interventi, con manifest e verifica di integrità.
+- Modulo PHP autonomo per Assistenza su bisped.net e catalogo delle nuove release.
+- Interfacce e cataloghi limitati a italiano e inglese; rimossi 51 cataloghi inutilizzati.
+- Guide operative consolidate e archivio sorgente separato da dati e risultati di build.
+- MIT per i nuovi componenti indipendenti; mantenute le licenze del motore e delle dipendenze.
+
+La distribuzione contiene i sorgenti per generare i pacchetti. Le build e i
+collaudi effettivamente eseguiti sono distinti in `docs/COLLAUDO.md`.
+
+## 2.0.0-rc.2 — 2026-12-05
+
+Audit e refactoring di autenticazione, migrazioni, frontend, trasporto e distribuzione. Le verifiche applicative di questa revisione sono datate 5 dicembre 2026.
+
+### Sicurezza e dati
+
+- Applicazione effettiva MFA obbligatoria e sessioni di sola iscrizione.
+- Cambio password, rigenerazione recovery, revoche e chiusura delle race di autenticazione.
+- Blocco dei percorsi proxy legacy che aggirano policy account/pubblicazione.
+- Import `.bsa` con staging, verifica, rekey, journal/rollback e coordinamento della manutenzione.
+- Lock dei data directory e bootstrap conservativo delle chiavi; segreti CLI da file privati.
+- Dipendenze Rust aggiornate, DTLS con backport crittografico, librerie native con provenienza verificabile; selezione esplicita di libsodium aggiornata.
+
+### Funzioni e affidabilità
+
+- Ticket pubblici idempotenti, tracking POST, paginazione/ricerca/conteggi completi.
+- Protezione da risposte obsolete dopo logout e invii UI duplicati; messaggi sugli esiti incerti.
+- Conflitti di modifica delle schede, data di chiusura e report in batch.
+- Buffer audio isolati per sessione e gestione corretta dei frame multicanale.
+- Supervisione e shutdown coordinati; pool/client riutilizzati e limiti di rete.
+
+### Build e operatività
+
+- Staging esplicito degli asset incorporati, ETag e cache.
+- Profili configurazione monolite/Store, TLS/MFA predefiniti LAN.
+- Pacchetto sorgente privo di dati operativi; manifest SHA-256 e fixture pubbliche verificate.
+- Pubblicazione release serializzata e gate di accettazione rigorosi.
+- Runner ripetibile, test HTTP/browser/crypto, report migrazione ed istruzioni di produzione corrette.
+
+La revisione non include installer firmati né sostituisce l'accettazione su Windows, il deployment TLS e il ripristino dell'infrastruttura definitiva. Store e relay separati non sono descritti come equivalenti all'integrazione del monolite.

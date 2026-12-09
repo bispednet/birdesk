@@ -483,7 +483,12 @@ async fn billing_is_explicit_scoped_immutable_and_idempotent() {
     assert_eq!(s1.actual_seconds, 90);
     let report = a.report(&admin(), SessionFilter::default()).await.unwrap();
     assert_eq!(report.summary.actual_seconds, 180);
-    assert_eq!(report.summary.technician_clock_seconds, 90);
+    let start1 = chrono::DateTime::parse_from_rfc3339(s1.started_at.as_ref().unwrap()).unwrap();
+    let start2 = chrono::DateTime::parse_from_rfc3339(s2.started_at.as_ref().unwrap()).unwrap();
+    assert_eq!(
+        report.summary.technician_clock_seconds,
+        90 + (start2 - start1).num_seconds().min(90)
+    );
     assert_eq!(report.summary.billable_minutes, 0);
     assert!(a.update_billing(&p, &s1.id, 5, 6000, "").await.is_err());
     a.update_billing(&p, &s1.id, 2, 6000, "Arrotondamento concordato")
@@ -732,4 +737,159 @@ async fn repairs_order_recent_first_paginate_and_filter_by_name_and_phone() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers().get("x-total-count").unwrap(), "1");
+}
+
+#[tokio::test]
+async fn stale_repair_edits_cannot_overwrite_another_technicians_changes() {
+    let (_dir, a) = app().await;
+    let initial = a.create_repair(&tech("first"), repair()).await.unwrap();
+    let updated = a
+        .update_repair(
+            &tech("first"),
+            &initial.id,
+            json!({"updated_at":initial.updated_at,"resolution":"New technician result"}),
+        )
+        .await
+        .unwrap();
+    assert_ne!(updated.updated_at, initial.updated_at);
+    let conflict = a
+        .update_repair(
+            &tech("second"),
+            &initial.id,
+            json!({"updated_at":initial.updated_at,"resolution":"Stale result"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(conflict, Error::Conflict(_)));
+    assert_eq!(
+        a.get_repair(&initial.id).await.unwrap().resolution,
+        "New technician result"
+    );
+}
+
+#[tokio::test]
+async fn monthly_revenue_uses_closure_date_and_does_not_move_on_unrelated_edits() {
+    let (_dir, a) = app().await;
+    let r = a.create_repair(&admin(), repair()).await.unwrap();
+    sqlx::query("UPDATE repairs SET created_at='2020-01-01 09:00:00',updated_at='2020-01-01 09:00:00' WHERE id=?").bind(&r.id).execute(a.pool()).await.unwrap();
+    a.set_repair_status(&admin(), &r.id, 700).await.unwrap();
+    let stats = a.stats().await.unwrap();
+    assert_eq!(stats.closed_month, 1);
+    assert_eq!(stats.month_revenue, 80.0);
+    sqlx::query("UPDATE repair_lifecycle SET closed_at='2020-02-01 09:00:00' WHERE repair_id=?")
+        .bind(&r.id)
+        .execute(a.pool())
+        .await
+        .unwrap();
+    a.update_repair(
+        &admin(),
+        &r.id,
+        json!({"return_notes":"Synthetic revised note"}),
+    )
+    .await
+    .unwrap();
+    a.set_repair_status(&admin(), &r.id, 700).await.unwrap();
+    assert_eq!(a.stats().await.unwrap().closed_month, 0);
+    a.set_repair_status(&admin(), &r.id, 600).await.unwrap();
+    a.set_repair_status(&admin(), &r.id, 700).await.unwrap();
+    assert_eq!(a.stats().await.unwrap().closed_month, 1);
+}
+
+#[tokio::test]
+async fn legacy_missing_email_columns_are_added_before_indexes_and_proof_covers_original_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("legacy.db");
+    let pool = SqlitePoolOptions::new()
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(&source)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!("../schema/schema.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql("DROP INDEX idx_customers_email; ALTER TABLE customers DROP COLUMN email; ALTER TABLE repairs DROP COLUMN email;")
+        .execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customers(id,name,mobile) VALUES('fixture-customer','Synthetic old customer','3330000000')").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO repairs(id,year,number,created_at,updated_at,customer_id,customer_name,mobile,model,defect,pin) VALUES('fixture-repair',2020,1,'2020-01-01','2020-01-01','fixture-customer','Synthetic old customer','3330000000','Synthetic PC','Fixture','TEST-OLD-PIN')").execute(&pool).await.unwrap();
+    pool.close().await;
+    let report = migration::import_legacy(&source, dir.path().join("migrated.db"), [19; 32])
+        .await
+        .unwrap();
+    assert!(report.verified);
+    assert!(report.original_unchanged);
+    assert_eq!(report.encrypted_pin_rows, 1);
+    assert!(!report.tables["customers"]
+        .columns
+        .contains(&"email".to_owned()));
+    let migrated = SmartAssist::open(dir.path().join("migrated.db"), [19; 32])
+        .await
+        .unwrap();
+    assert_eq!(
+        migrated.get_repair("fixture-repair").await.unwrap().pin,
+        "TEST-OLD-PIN"
+    );
+    assert_eq!(
+        migrated
+            .get_customer("fixture-customer")
+            .await
+            .unwrap()
+            .email,
+        ""
+    );
+}
+
+#[tokio::test]
+async fn replayed_event_id_does_not_disclose_a_different_devices_session() {
+    let (_dir, a) = app().await;
+    let operator = tech("scope-fixture");
+    device(&a, "device-scope").await;
+    a.create_session(
+        &operator,
+        NewSession {
+            device_id: "device-scope".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let event = NativeSessionEvent {
+        event_id: uuid::Uuid::new_v4().to_string(),
+        device_id: "device-scope".into(),
+        session_id: uuid::Uuid::new_v4().to_string(),
+        kind: NativeEventKind::Started,
+        at_unix: chrono::Utc::now().timestamp(),
+        technician_native_id: "native-fixture".into(),
+        connection_id: "connection-fixture".into(),
+    };
+    let original = a
+        .record_session_event(event.clone(), Some(&operator.id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        a.record_session_event(event.clone(), Some(&operator.id))
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
+        original.id
+    );
+    let mut forged = event.clone();
+    forged.device_id = "different-device".into();
+    assert!(matches!(
+        a.record_session_event(forged, Some(&operator.id))
+            .await
+            .unwrap_err(),
+        Error::Forbidden
+    ));
+    assert!(matches!(
+        a.record_session_event(event, Some("different-actor"))
+            .await
+            .unwrap_err(),
+        Error::Forbidden
+    ));
 }

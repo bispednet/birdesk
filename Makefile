@@ -1,4 +1,4 @@
-.PHONY: build test integration web-build configure up down logs source-zip
+.PHONY: build test verify integration web-build native-build source-zip
 PYTHON ?= python3
 export DATABASE_URL := sqlite://$(CURDIR)/infra/relay-engine/db_v2.sqlite3
 
@@ -11,6 +11,11 @@ test:
 	node --test smartassist/workspace/tests/*.test.cjs
 	npm --prefix smartassist/portal test
 	$(PYTHON) -m unittest discover -s clients/policy -p 'test_*.py'
+	$(PYTHON) -m unittest discover -s scripts/tests -p 'test_*.py'
+	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'
+
+verify:
+	$(PYTHON) scripts/verify.py --install --browser
 
 integration:
 	cargo build --locked -p birdesk-server
@@ -20,14 +25,8 @@ web-build:
 	npm --prefix smartassist/portal ci --ignore-scripts
 	npm --prefix smartassist/portal run build
 
-up:
-	docker compose --env-file infra/deploy/.env -f infra/deploy/compose.yaml up -d --build
-
-down:
-	docker compose --env-file infra/deploy/.env -f infra/deploy/compose.yaml down
-
-logs:
-	docker compose --env-file infra/deploy/.env -f infra/deploy/compose.yaml logs --tail 100 -f
+native-build:
+	bash scripts/build-native-server.sh
 
 source-zip:
 	$(PYTHON) scripts/package_source.py

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+@ORIGIN@ {
+    tls @TLS@
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        -Server
+    }
+    handle /ws/id {
+        reverse_proxy 127.0.0.1:21118
+    }
+    handle /ws/relay {
+        reverse_proxy 127.0.0.1:21119
+    }
+    handle {
+        respond 404
+    }
+}

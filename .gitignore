@@ -34,3 +34,51 @@ private-data/
 dati-riservati/
 **/*.env
 **/*.pre-birdesk-*
+**/initial-admin.txt
+**/credentials.json
+**/secret_key.txt
+**/key.properties
+**/*.jks
+**/*.keystore
+**/*.bsa
+**/*.db-wal
+**/*.db-shm
+**/*.db-journal
+**/*.pem
+!infra/relay-engine/libs/hbb_common/tests/data/websocket-cert.pem
+!infra/relay-engine/libs/hbb_common/tests/data/websocket-key.pem
+!clients/native/libs/hbb_common/tests/data/websocket-cert.pem
+!clients/native/libs/hbb_common/tests/data/websocket-key.pem
+**/.publish.lock
+
+# Reviewed public upstream DTLS test material; package_source.py pins exact SHA-256.
+!vendor/webrtc-dtls/examples/certificates/client.pem
+!vendor/webrtc-dtls/examples/certificates/client.pem.private_key.pem
+!vendor/webrtc-dtls/examples/certificates/client.pub.pem
+!vendor/webrtc-dtls/examples/certificates/server.pem
+!vendor/webrtc-dtls/examples/certificates/server.pem.private_key.pem
+!vendor/webrtc-dtls/examples/certificates/server.pub.pem
+
+# Re-include the fixture directories as well as their reviewed public files.
+!infra/relay-engine/libs/hbb_common/tests/data/
+!infra/relay-engine/libs/hbb_common/tests/data/README.md
+!clients/native/libs/hbb_common/tests/data/
+!clients/native/libs/hbb_common/tests/data/README.md
+
+# Local configuration, packages and installer outputs
+.deployment/
+dist/server/
+dist/installers/
+distribution/bisped-downloads/private/
+distribution/bisped-downloads/config.local.php
+
+# Host-local imports, secrets, tools, services and generated files
+/private/
+/runtime/
+
+# Archives and generated executable outputs never belong in the repository.
+*.[zZ][iI][pP]
+*.exe
+*.msi
+*.pdb
+/dist/

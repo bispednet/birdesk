@@ -3,13 +3,13 @@
 use crate::config::{StoreConfig, StoreMode};
 use crate::crypto::{constant_eq, keyed_digest, random_token};
 use anyhow::{Context, Result};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 use smartassist_core::SmartAssist;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{Row, SqlitePool};
+use sqlx::SqlitePool;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,10 +40,15 @@ impl ActiveSmart {
 
 /// Shared application state for `smartassist-store`.
 pub struct StoreState {
+    /// OS-backed exclusive lock released even after a crash. Never remove the lock file.
+    pub(crate) _instance_lock: std::fs::File,
     pub config: RwLock<StoreConfig>,
     pub auth_db: SqlitePool,
     pub smart: RwLock<ActiveSmart>,
     pub archive_lock: Mutex<()>,
+    /// Archive swaps acquire exclusive access; normal HTTP operations retain a reader.
+    pub maintenance: RwLock<()>,
+    pub recovery_required: std::sync::atomic::AtomicBool,
 }
 
 /// Structured HTTP API error rendered cleanly as JSON `{"error": "<code>"}`.
@@ -99,7 +104,7 @@ pub async fn open_auth_db(path: &Path) -> Result<SqlitePool> {
         .filename(path)
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
-        .synchronous(SqliteSynchronous::Normal)
+        .synchronous(SqliteSynchronous::Full)
         .busy_timeout(Duration::from_secs(5))
         .foreign_keys(true);
     let pool = SqlitePoolOptions::new()
@@ -110,6 +115,11 @@ pub async fn open_auth_db(path: &Path) -> Result<SqlitePool> {
 
     for ddl in AUTH_SCHEMA_SQL {
         sqlx::query(*ddl).execute(&pool).await?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     }
     Ok(pool)
 }
@@ -155,6 +165,9 @@ const AUTH_SCHEMA_SQL: &[&str] = &[
         count INTEGER NOT NULL,
         reset INTEGER NOT NULL
     )",
+    "CREATE INDEX IF NOT EXISTS idx_attempts_reset ON attempts(reset)",
+    "CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)",
+    "CREATE INDEX IF NOT EXISTS idx_challenges_expires ON challenges(expires)",
     "CREATE TABLE IF NOT EXISTS audit (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         created TEXT NOT NULL,
@@ -186,6 +199,8 @@ const AUTH_SCHEMA_SQL: &[&str] = &[
         created_at TEXT NOT NULL,
         internal INTEGER NOT NULL DEFAULT 0
     )",
+    "CREATE INDEX IF NOT EXISTS idx_support_comments_ticket ON support_comments(ticket_id,created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_support_requests_status ON support_requests(status,number DESC)",
 ];
 
 /// Ensure a normalized capability object matching frontend `BirdeskAuth.capabilities`.
@@ -201,29 +216,40 @@ pub fn capabilities_json(config: &StoreConfig, is_admin: bool, setup_required: b
 }
 
 /// Record a rate-limited attempt bucket and reject with `429 Too Many Requests` when exceeded.
-pub async fn check_limit(pool: &SqlitePool, key: &str, max: i64, window_secs: i64) -> ApiResult<()> {
+pub async fn check_limit(
+    pool: &SqlitePool,
+    key: &str,
+    max: i64,
+    window_secs: i64,
+) -> ApiResult<()> {
+    if key.len() > 256 || max <= 0 || window_secs <= 0 {
+        return Err(bad("invalid_rate_limit"));
+    }
     let ts = now_unix();
-    let row = sqlx::query("SELECT count, reset FROM attempts WHERE key = ?")
-        .bind(key)
-        .fetch_optional(pool)
+    // One SQLite statement owns the decision and increment. A read-then-write check
+    // allowed concurrent requests to all observe the same remaining attempt.
+    let count: Option<i64> = sqlx::query_scalar(
+        "INSERT INTO attempts(key,count,reset) VALUES(?,1,?)
+         ON CONFLICT(key) DO UPDATE SET
+           count=CASE WHEN attempts.reset<=? THEN 1 ELSE attempts.count+1 END,
+           reset=CASE WHEN attempts.reset<=? THEN excluded.reset ELSE attempts.reset END
+         WHERE attempts.reset<=? OR attempts.count<? RETURNING count",
+    )
+    .bind(key)
+    .bind(ts + window_secs)
+    .bind(ts)
+    .bind(ts)
+    .bind(ts)
+    .bind(max)
+    .fetch_optional(pool)
+    .await?;
+    // Expired random-username buckets must not accumulate indefinitely.
+    sqlx::query("DELETE FROM attempts WHERE reset<=?")
+        .bind(ts)
+        .execute(pool)
         .await?;
-    match row {
-        Some(r) if r.get::<i64, _>("reset") > ts => {
-            if r.get::<i64, _>("count") >= max {
-                return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "rate_limited"));
-            }
-            sqlx::query("UPDATE attempts SET count = count + 1 WHERE key = ?")
-                .bind(key)
-                .execute(pool)
-                .await?;
-        }
-        _ => {
-            sqlx::query("INSERT INTO attempts(key, count, reset) VALUES(?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = 1, reset = excluded.reset")
-                .bind(key)
-                .bind(ts + window_secs)
-                .execute(pool)
-                .await?;
-        }
+    if count.is_none() {
+        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "rate_limited"));
     }
     Ok(())
 }
@@ -256,44 +282,63 @@ pub fn same_origin(config: &StoreConfig, headers: &HeaderMap) -> ApiResult<()> {
     verify_url_authority(config, headers, origin_hdr)
 }
 
-fn verify_url_authority(config: &StoreConfig, headers: &HeaderMap, candidate_url: &str) -> ApiResult<()> {
-    let parsed = url::Url::parse(candidate_url).map_err(|_| ApiError(StatusCode::FORBIDDEN, "csrf_failed"))?;
+fn verify_url_authority(
+    config: &StoreConfig,
+    _headers: &HeaderMap,
+    candidate_url: &str,
+) -> ApiResult<()> {
+    let parsed = url::Url::parse(candidate_url)
+        .map_err(|_| ApiError(StatusCode::FORBIDDEN, "csrf_failed"))?;
     if !matches!(parsed.scheme(), "http" | "https")
         || !parsed.username().is_empty()
         || parsed.password().is_some()
     {
         return Err(ApiError(StatusCode::FORBIDDEN, "csrf_failed"));
     }
-    let orig_auth = normalized_authority(&parsed);
-
-    if let Ok(pub_url) = url::Url::parse(&config.public_url) {
-        if normalized_authority(&pub_url) == orig_auth {
-            return Ok(());
-        }
+    let configured = url::Url::parse(&config.public_url)
+        .map_err(|_| ApiError(StatusCode::FORBIDDEN, "csrf_failed"))?;
+    // Origin includes scheme: https://host:443 is not http://host:443.
+    if parsed.origin() == configured.origin() {
+        return Ok(());
     }
-
-    if let Some(host_hdr) = headers.get("host").and_then(|v| v.to_str().ok()) {
-        let trimmed = host_hdr.trim();
-        if !trimmed.is_empty()
-            && !trimmed.contains('@')
-            && !trimmed.chars().any(char::is_whitespace)
-        {
-            let synthetic = format!("{}://{}", parsed.scheme(), trimmed);
-            if let Ok(host_url) = url::Url::parse(&synthetic) {
-                if normalized_authority(&host_url) == orig_auth {
-                    return Ok(());
-                }
-            }
-        }
+    // Preserve convenient localhost/127.0.0.1/::1 access only for a loopback listener.
+    if config
+        .http_bind
+        .parse::<std::net::SocketAddr>()
+        .is_ok_and(|a| a.ip().is_loopback())
+        && is_loopback_host(parsed.host_str().unwrap_or_default())
+        && is_loopback_host(configured.host_str().unwrap_or_default())
+        && parsed.scheme() == configured.scheme()
+        && parsed.port_or_known_default() == configured.port_or_known_default()
+    {
+        return Ok(());
     }
-
     Err(ApiError(StatusCode::FORBIDDEN, "csrf_failed"))
 }
 
-fn normalized_authority(u: &url::Url) -> String {
-    let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
-    let port = u.port_or_known_default().unwrap_or(0);
-    format!("{host}:{port}")
+fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Reject DNS-rebinding/Host spoofing before returning HTML, tokens or local data.
+/// Missing Host is retained for in-process Router calls; HTTP servers require it on the wire.
+pub fn valid_host(config: &StoreConfig, headers: &HeaderMap) -> bool {
+    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return true;
+    };
+    if host.contains(['/', '@', '#', '?']) || host.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let scheme = if config.cookie_secure {
+        "https"
+    } else {
+        "http"
+    };
+    verify_url_authority(config, headers, &format!("{scheme}://{host}")).is_ok()
 }
 
 /// Helper to create a new login session row + return `(session_id, csrf_token)`.
@@ -302,19 +347,46 @@ pub async fn issue_session(
     secret_key: &[u8; 32],
     user_id: &str,
 ) -> Result<(String, String)> {
-    let raw_id = random_token();
-    let csrf = random_token();
-    let id_hash = keyed_digest(secret_key, &raw_id);
+    issue_session_for_credentials(pool, secret_key, user_id, None)
+        .await?
+        .context("Active user unavailable for new session")
+}
+
+/// The credential check and session insertion are one SQLite write. A concurrent
+/// password reset either invalidates this issuance or revokes the newly created row.
+pub async fn issue_session_for_credentials(
+    pool: &SqlitePool,
+    secret_key: &[u8; 32],
+    user_id: &str,
+    expected_hash: Option<&str>,
+) -> Result<Option<(String, String)>> {
     let ts = now_unix();
-    sqlx::query("INSERT INTO sessions(id, user_id, csrf, expires, created) VALUES(?, ?, ?, ?, ?)")
-        .bind(&id_hash)
-        .bind(user_id)
-        .bind(&csrf)
-        .bind(ts + 12 * 3600)
+    sqlx::query("DELETE FROM sessions WHERE expires<=?")
         .bind(ts)
         .execute(pool)
         .await?;
-    Ok((raw_id, csrf))
+    sqlx::query("DELETE FROM challenges WHERE expires<=?")
+        .bind(ts)
+        .execute(pool)
+        .await?;
+    let raw_id = random_token();
+    let csrf = random_token();
+    let id_hash = keyed_digest(secret_key, &raw_id);
+    let inserted = sqlx::query(
+        "INSERT INTO sessions(id,user_id,csrf,expires,created)
+        SELECT ?,id,?,?,? FROM users WHERE id=? AND status=1 AND (? IS NULL OR password_hash=?)",
+    )
+    .bind(id_hash)
+    .bind(&csrf)
+    .bind(ts + 12 * 3600)
+    .bind(ts)
+    .bind(user_id)
+    .bind(expected_hash)
+    .bind(expected_hash)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok((inserted == 1).then_some((raw_id, csrf)))
 }
 
 /// Extract cookie value by name from Cookie header.
@@ -332,7 +404,10 @@ pub fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 /// Build an atomic `VACUUM INTO` temporary snapshot of any SQLite pool.
-pub async fn vacuum_into_temp(pool: &SqlitePool, prefix: &str) -> Result<(tempfile::TempDir, Vec<u8>)> {
+pub async fn vacuum_into_temp(
+    pool: &SqlitePool,
+    prefix: &str,
+) -> Result<(tempfile::TempDir, Vec<u8>)> {
     let tmp = tempfile::tempdir()?;
     let snap_path = tmp.path().join(format!("{prefix}-snapshot.sqlite3"));
     sqlx::query("VACUUM INTO ?")
@@ -355,12 +430,23 @@ pub async fn ensure_initial_admin(
     if count > 0 {
         return Ok(false);
     }
-    let pw_hash = crate::crypto::hash_password(password)?;
+    if username.trim().len() < 3
+        || username.trim().len() > 100
+        || !username
+            .trim()
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        || password.chars().count() < 14
+        || password.len() > 72
+    {
+        anyhow::bail!("Invalid administrator name or password (minimum 14 characters, maximum 72 UTF-8 bytes)");
+    }
+    let pw_hash = crate::crypto::hash_password_async(password).await?;
     let id = uuid::Uuid::new_v4().to_string();
     let stamp = now_rfc3339();
-    sqlx::query(
+    let created=sqlx::query(
         "INSERT INTO users(id, name, email, is_admin, status, password_hash, created_at, updated_at)
-         VALUES(?, ?, '', 1, 1, ?, ?, ?)",
+         SELECT ?, ?, '', 1, 1, ?, ?, ? WHERE NOT EXISTS(SELECT 1 FROM users)",
     )
     .bind(&id)
     .bind(username.trim())
@@ -368,7 +454,10 @@ pub async fn ensure_initial_admin(
     .bind(&stamp)
     .bind(&stamp)
     .execute(pool)
-    .await?;
+    .await?.rows_affected();
+    if created != 1 {
+        return Ok(false);
+    }
     audit_event(pool, "system", "admin.initialized", username.trim()).await?;
     Ok(true)
 }
@@ -378,9 +467,7 @@ pub async fn verify_smartassist_sqlite_bytes(bytes: &[u8]) -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("verify.sqlite3");
     tokio::fs::write(&path, bytes).await?;
-    let opts = SqliteConnectOptions::new()
-        .filename(&path)
-        .read_only(true);
+    let opts = SqliteConnectOptions::new().filename(&path).read_only(true);
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(opts)
@@ -395,16 +482,16 @@ pub async fn verify_smartassist_sqlite_bytes(bytes: &[u8]) -> Result<()> {
         anyhow::bail!("SQLite quick_check reported errors: {integrity}");
     }
     for required_table in ["customers", "repairs", "shop_config"] {
-        let present: Option<String> = sqlx::query_scalar(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-        )
-        .bind(required_table)
-        .fetch_optional(&pool)
-        .await?;
+        let present: Option<String> =
+            sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+                .bind(required_table)
+                .fetch_optional(&pool)
+                .await?;
         if present.is_none() {
             anyhow::bail!("Archive SmartAssist database misses required table '{required_table}'");
         }
     }
+    smartassist_core::migration::verify_integrity(&pool).await?;
     pool.close().await;
     Ok(())
 }

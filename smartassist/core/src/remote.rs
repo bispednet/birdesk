@@ -280,7 +280,9 @@ impl SmartAssist {
             self.get_customer(cid).await?;
         }
         let mut tx = self.pool.begin().await?;
-        sqlx::query("UPDATE remote_sessions SET customer_id=?,repair_id=CASE WHEN customer_id IS ? THEN repair_id ELSE NULL END,revision=revision+1 WHERE id=?").bind(&customer_id).bind(&customer_id).bind(id).execute(&mut *tx).await?;
+        if sqlx::query("UPDATE remote_sessions SET customer_id=?,repair_id=CASE WHEN customer_id IS ? THEN repair_id ELSE NULL END,revision=revision+1 WHERE id=? AND billing_status<>'confirmed'").bind(&customer_id).bind(&customer_id).bind(id).execute(&mut *tx).await?.rows_affected()!=1 {
+            return Err(Error::Conflict("Sessione già confermata per fatturazione".into()));
+        }
         self.audit(&mut tx, &p.id, "associate", "remote_session", id)
             .await?;
         tx.commit().await?;
@@ -330,18 +332,33 @@ impl SmartAssist {
         {
             return Err(Error::Validation("Evento non valido".into()));
         }
-        if (Utc::now().timestamp() - event.at_unix).abs() > 300 {
+        if (i128::from(Utc::now().timestamp()) - i128::from(event.at_unix)).abs() > 300 {
             return Err(Error::Validation("Evento fuori finestra temporale".into()));
         }
         let at = DateTime::<Utc>::from_timestamp(event.at_unix, 0)
             .ok_or_else(|| Error::Validation("Data evento non valida".into()))?
             .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         let _guard = self.writes.lock().await;
-        let existing = sqlx::query("SELECT session_id FROM remote_session_events WHERE event_id=?")
+        let existing = sqlx::query("SELECT e.session_id,e.kind,e.at,s.device_id,s.technician_id,l.native_session_id,l.connection_id,l.technician_native_id FROM remote_session_events e JOIN remote_sessions s ON s.id=e.session_id JOIN native_session_links l ON l.session_id=s.id WHERE e.event_id=?")
             .bind(&event.event_id)
             .fetch_optional(&self.pool)
             .await?;
         if let Some(row) = existing {
+            let kind = match event.kind {
+                NativeEventKind::Started => "started",
+                NativeEventKind::Heartbeat => "heartbeat",
+                NativeEventKind::Ended => "ended",
+            };
+            if s(&row, "device_id") != event.device_id
+                || s(&row, "native_session_id") != event.session_id
+                || s(&row, "connection_id") != event.connection_id
+                || s(&row, "technician_native_id") != event.technician_native_id
+                || s(&row, "at") != at
+                || s(&row, "kind") != kind
+                || actor_id.is_some_and(|actor| actor != s(&row, "technician_id"))
+            {
+                return Err(Error::Forbidden);
+            }
             return Ok(Some(self.session_unscoped(&s(&row, "session_id")).await?));
         }
         let mut tx = self.pool.begin().await?;
@@ -515,19 +532,29 @@ impl SmartAssist {
             tg.actual_seconds += entry.actual_seconds;
             tg.billable_minutes += billable;
             tg.billable_amount_cents += amount;
-            let rows = sqlx::query(
-                "SELECT started_at,observed_until FROM remote_session_intervals WHERE session_id=?",
-            )
-            .bind(&entry.id)
-            .fetch_all(&self.pool)
-            .await?;
-            for row in rows {
-                if let (Some(start), Some(end)) = (
+        }
+        // Bounded batches eliminate one SQL round trip per session in long reports.
+        let technicians: BTreeMap<&str, &str> = entries
+            .iter()
+            .map(|entry| (entry.id.as_str(), entry.technician_id.as_str()))
+            .collect();
+        for chunk in entries.chunks(500) {
+            let mut query=QueryBuilder::<Sqlite>::new("SELECT session_id,started_at,observed_until FROM remote_session_intervals WHERE session_id IN (");
+            {
+                let mut ids = query.separated(",");
+                for entry in chunk {
+                    ids.push_bind(&entry.id);
+                }
+            }
+            query.push(")");
+            for row in query.build().fetch_all(&self.pool).await? {
+                if let (Some(start), Some(end), Some(technician)) = (
                     parse_time(&s(&row, "started_at")),
                     parse_time(&s(&row, "observed_until")),
+                    technicians.get(s(&row, "session_id").as_str()),
                 ) {
                     intervals
-                        .entry(entry.technician_id.clone())
+                        .entry((*technician).to_owned())
                         .or_default()
                         .push((start.timestamp(), end.timestamp()));
                 }

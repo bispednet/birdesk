@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { request, useResource } from "./api";
 import { LangToggle, useI18n, type Lang } from "./i18n";
 import type { Config, List, Release, Ticket } from "./types";
@@ -17,13 +17,13 @@ import {
   ThemeToggle,
   useToast,
 } from "./ui";
-import { releaseIsDownloadable, safeUrl } from "./utils.mjs";
+import { createSubmissionKeys, releaseIsDownloadable, safeUrl } from "./utils.mjs";
 
 const QUESTIONS: Record<Lang, ReadonlyArray<readonly [string, string]>> = {
   it: [
     [
       "Devo installare birdesk?",
-      "Per un intervento occasionale puoi avviare birdesk Lite senza installarlo. Se concordi con bisped un’assistenza continuativa, l’installazione del servizio su birdesk Technician consente al tecnico di riconnettersi anche dopo un riavvio.",
+      "Per un intervento occasionale puoi avviare birdesk Lite senza installarlo. Il servizio di sistema, quando concordato con il tecnico, permette di intervenire sulle finestre con privilegi elevati. La sua installazione non abilita automaticamente un accesso permanente.",
     ],
     [
       "Quali dati devo comunicare al tecnico?",
@@ -35,17 +35,17 @@ const QUESTIONS: Record<Lang, ReadonlyArray<readonly [string, string]>> = {
     ],
     [
       "Posso interrompere o revocare l’accesso?",
-      "Sì. Puoi terminare una sessione istantaneamente dal client o cambiare la password monouso. Per rimuovere l’accesso continuativo, disabilita l’accesso non presidiato nelle opzioni o disinstalla il servizio.",
+      "Sì. Puoi terminare la sessione dal client. La password mostrata è temporanea: condividila solo per l’intervento concordato. Per rimuovere il componente di sistema, disinstalla il servizio dalle opzioni disponibili.",
     ],
     [
       "Come funziona il collegamento e dove restano i dati?",
-      "Quando è possibile, il traffico viaggia cifrato end-to-end tra cliente e tecnico (P2P), con il solo relay cifrato sul VPS come fallback dietro NAT/firewall. Le schede clienti e riparazioni restano invece nel negozio (modalità Standalone o Rete LAN).",
+      "Il traffico remoto viaggia cifrato direttamente fra cliente e tecnico quando la rete lo permette, oppure attraverso un relay. Il relay può vedere indirizzi e metadati della connessione. Le schede sono conservate sul server SmartAssist scelto dal laboratorio: locale nel profilo Store o sul server applicativo nel profilo integrato.",
     ],
   ],
   en: [
     [
       "Do I need to install birdesk?",
-      "For one-off support you can run birdesk Lite directly without installing anything. For ongoing support, installing the service in birdesk Technician lets the technician reconnect even after a reboot.",
+      "For one-off support you can run birdesk Lite without installing it. When agreed with the technician, the system service allows assistance with elevated windows. Installing it does not automatically enable permanent access.",
     ],
     [
       "What details should I share with the technician?",
@@ -57,11 +57,11 @@ const QUESTIONS: Record<Lang, ReadonlyArray<readonly [string, string]>> = {
     ],
     [
       "Can I stop or revoke remote access?",
-      "Yes. You can terminate an active session immediately from the client window or refresh your one-time password. To revoke unattended access, turn it off inside Options or uninstall the service.",
+      "Yes. You can end the session from the client. The displayed password is temporary: share it only for the agreed support session. To remove the system component, uninstall the service through the available options.",
     ],
     [
       "How does the connection work and where is data stored?",
-      "Whenever direct NAT traversal succeeds, traffic flows encrypted peer-to-peer with the VPS acting only as an encrypted zero-knowledge relay fallback. Customer and repair records stay inside the shop SmartAssist Store (Standalone or LAN Network mode).",
+      "Remote traffic is encrypted and travels directly between client and technician when the network allows, or through a relay. The relay can see addresses and connection metadata. Customer records reside on the SmartAssist server selected by the shop: locally with Store, or on the application server with the integrated profile.",
     ],
   ],
 };
@@ -590,16 +590,16 @@ function Privacy({ lang, config }: { lang: Lang; config: Config | null }) {
       ? {
           eyebrow: "TRANSPARENCY",
           title: "Data & privacy.",
-          lead: "How birdesk processes support requests, keeps shop customer records local, and protects remote access.",
+          lead: "How birdesk processes support requests, stores customer records, and protects remote access.",
           s1T: "Your support request details",
           s1P1: "The request form collects name, contact details, subject and problem description, plus an optional birdesk Device ID so the bisped team can prepare your assistance.",
           s1P2: "Never enter OS passwords, banking codes or credentials in web forms. Remote connections are initiated only after your confirmation inside the desktop client.",
           s2T: "Your tracking code",
           s2P: "The personal tracking code issued after submission grants access to replies and updates. Store it safely. Internal technician notes remain hidden from the public tracking page.",
-          s3T: "Local shop archive & zero-knowledge relay",
-          s3P: "Customer profiles and repair tickets live strictly inside your Bisped SmartAssist Store (Standalone PC or local LAN server), with PIN fields encrypted via AES-256-GCM. The public VPS only holds minimal device rendezvous/relay IDs for end-to-end encrypted sessions.",
+          s3T: "Data location and encrypted connections",
+          s3P: "Support requests are stored on the server hosting this portal. Repair records reside on the SmartAssist server selected by the shop: a local Store or the integrated application server. Structured PIN fields are encrypted; other records and historical notes require protected storage and backups. The remote relay processes device IDs, addresses and operational metadata.",
           s4T: "Cookies and restricted access",
-          s4P1: "This portal uses an HttpOnly session cookie solely for authenticated operators and clears it upon logout. Optional TOTP 2FA adds second-factor verification.",
+          s4P1: "This portal uses an HttpOnly session cookie for authenticated operators. TOTP adds a second factor and is mandatory where required by the server policy.",
           s4P2: "birdesk includes no advertising trackers, profiling cookies or third-party analytics.",
           asideEyebrow: "OFFICIAL BISPED NOTICE",
           asideTitle: "Legal information & controller",
@@ -610,16 +610,16 @@ function Privacy({ lang, config }: { lang: Lang; config: Config | null }) {
       : {
           eyebrow: "TRASPARENZA",
           title: "Dati e riservatezza.",
-          lead: "Come birdesk gestisce l’assistenza, mantiene in negozio i dati clienti e protegge ogni collegamento remoto.",
+          lead: "Come birdesk gestisce le richieste, conserva i dati clienti e protegge l’accesso remoto.",
           s1T: "Le informazioni della tua richiesta",
           s1P1: "Il modulo raccoglie nome, recapiti, oggetto e descrizione del problema. Puoi aggiungere l’ID birdesk del dispositivo così il team bisped prepara l’intervento.",
           s1P2: "Non inserire password, codici bancari o altre credenziali nei moduli web. Il collegamento remoto avviene nel client secondo le autorizzazioni concordate con il tecnico.",
           s2T: "Il codice della conversazione",
           s2P: "Il codice ricevuto all’apertura permette di consultare gli aggiornamenti e rispondere. Conservalo in un luogo riservato. Le note interne del team non sono visibili nella pagina pubblica.",
-          s3T: "Archivio locale in negozio e relay minimale",
-          s3P: "Le anagrafiche clienti e le schede di riparazione restano esclusivamente nel tuo archivio SmartAssist (Standalone su PC singolo o Rete LAN multi-postazione) con PIN cifrati AES-256-GCM. Il VPS opzionale ospita solo ID e tunnel cifrati end-to-end per i collegamenti fuori LAN.",
+          s3T: "Collocazione dei dati e collegamenti cifrati",
+          s3P: "Le richieste di assistenza sono conservate sul server che ospita questo portale. Le riparazioni risiedono sul server SmartAssist scelto dal laboratorio: Store locale oppure server applicativo integrato. I campi PIN strutturati sono cifrati; gli altri dati e le note storiche richiedono protezione di disco e backup. Il relay remoto tratta ID, indirizzi e metadati operativi.",
           s4T: "Cookie e accesso all’area riservata",
-          s4P1: "Questo portale usa esclusivamente cookie tecnici HttpOnly per la sessione degli operatori autenticati, rimossi al logout. L’eventuale 2FA TOTP rafforza l’accesso.",
+          s4P1: "Questo portale usa cookie di sessione HttpOnly per gli operatori autenticati. TOTP aggiunge un secondo fattore ed è obbligatorio quando richiesto dalla policy del server.",
           s4P2: "Il portale birdesk non include tracker pubblicitari, analytics esterni o cookie di profilazione.",
           asideEyebrow: "INFORMAZIONI UFFICIALI BISPED",
           asideTitle: "Informativa e riferimenti aziendali",
@@ -690,6 +690,7 @@ function Privacy({ lang, config }: { lang: Lang; config: Config | null }) {
 function Downloads({ lang }: { lang: Lang }) {
   const releases = useResource<List<Release>>("/releases");
   const toast = useToast();
+
   const published = (releases.data?.items ?? []).filter(releaseIsDownloadable);
 
   const c =
@@ -716,9 +717,9 @@ function Downloads({ lang }: { lang: Lang }) {
           g1T: "birdesk Lite — Instant client",
           g1B: "Clean portable client: shows your Device ID & temporary PIN, includes Light/Dark theme, IT/EN selector, and an Options dialog for network relay settings.",
           g2T: "birdesk Technician + SmartAssist",
-          g2B: "Full technician workspace: connects to remote devices and opens your shop SmartAssist console in Standalone (single PC) or Network LAN mode.",
+          g2B: "Technician client with access to SmartAssist. Linking remote sessions, device enrollment and signed session timing requires the integrated server profile; local Store can be used independently.",
           g3T: "P2P & minimal VPS Relay options",
-          g3B: "Direct encrypted peer-to-peer connections whenever NAT allows, with zero-knowledge VPS relay fallback — keeping all shop CRM archives strictly local.",
+          g3B: "Encrypted peer-to-peer connections when the network allows, with a relay fallback. Relay operators can see connection metadata; the shop chooses where its SmartAssist records are hosted.",
         }
       : {
           eyebrow: "IL TUO COLLEGAMENTO CON BISPED",
@@ -742,9 +743,9 @@ function Downloads({ lang }: { lang: Lang }) {
           g1T: "birdesk Lite — Client immediato",
           g1B: "Client portatile essenziale: mostra ID dispositivo e password temporanea, integra tema Chiaro/Scuro, lingua IT/EN e finestra Opzioni.",
           g2T: "birdesk Technician + SmartAssist",
-          g2B: "Versione completa per operatori: controlla postazioni remote e integra SmartAssist in modalità Standalone (PC singolo) o Rete LAN multi-postazione.",
+          g2B: "Client per operatori con accesso a SmartAssist. Il collegamento fra sessioni remote, registrazione dispositivi e tempi firmati richiede il profilo server integrato; lo Store locale funziona anche separatamente.",
           g3T: "Opzioni P2P e Relay VPS minimale",
-          g3B: "Connessioni dirette cifrate P2P quando il firewall lo consente e relay zero-knowledge sul VPS, lasciando l’archivio clienti esclusivamente in negozio.",
+          g3B: "Connessioni cifrate P2P quando la rete lo permette, con relay di supporto. Il relay vede i metadati della connessione; il laboratorio sceglie dove ospitare il proprio archivio SmartAssist.",
         };
 
   return (
@@ -861,24 +862,31 @@ function Support({
   } | null>(null);
   const toast = useToast();
 
+  const submitBusy = useRef(false);
+  const submissionKeys = useRef(createSubmissionKeys());
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitBusy.current) return;
+    submitBusy.current = true;
     const data = Object.fromEntries(
       new FormData(event.currentTarget).entries(),
     );
     setPending(true);
     setError(null);
+    const payload = {
+      ...Object.fromEntries(Object.entries(data).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value])),
+      device_id: String(data.device_id || '').trim() || null,
+      consent: data.consent === "on",
+    };
     try {
       setCreated(
-        await request("/support-request", "POST", {
-          ...data,
-          device_id: data.device_id || null,
-          consent: data.consent === "on",
-        }),
+        await request("/support-request", "POST", payload, undefined, submissionKeys.current.forPayload(payload) || undefined),
       );
     } catch (e) {
       setError(e as Error);
     } finally {
+      submitBusy.current = false;
       setPending(false);
     }
   }
@@ -1162,25 +1170,31 @@ function Tracking({
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const commentBusy = useRef(false);
   const ticket = useResource<Ticket>(
-    token ? `/track/${encodeURIComponent(token)}` : null,
+    token ? "/track" : null,
+    token ? { token } : undefined,
   );
 
   async function comment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (commentBusy.current) return;
     const form = event.currentTarget;
-    const body = String(new FormData(form).get("body"));
+    const body = String(new FormData(form).get("body") || '').trim();
+    if (body.length < 2) { setError(new Error(lang === 'en' ? 'Write at least two characters.' : 'Scrivi almeno due caratteri.')); return; }
+    commentBusy.current = true;
     setPending(true);
     setError(null);
     try {
-      await request(`/track/${encodeURIComponent(token)}/comments`, "POST", {
-        body,
+      await request("/track/comments", "POST", {
+        token, body,
       });
       form.reset();
       ticket.refresh();
     } catch (e) {
       setError(e as Error);
     } finally {
+      commentBusy.current = false;
       setPending(false);
     }
   }
@@ -1243,6 +1257,7 @@ function Tracking({
               onChange={(e) => setInput(e.target.value)}
               minLength={20}
               maxLength={200}
+              pattern="[A-Za-z0-9_-]{20,200}"
               autoComplete="off"
               spellCheck={false}
               required
@@ -1260,7 +1275,7 @@ function Tracking({
           ) : ticket.error ? (
             <>
               <ErrorState error={ticket.error} retry={ticket.refresh} />
-              <button className="text-button" onClick={() => setToken("")}>
+              <button className="text-button" onClick={() => { setInput(""); setError(null); setToken(""); }}>
                 {c.otherCode}
               </button>
             </>
@@ -1316,7 +1331,7 @@ function Tracking({
                     </button>
                   </form>
                 )}
-                <button className="text-button" onClick={() => setToken("")}>
+                <button className="text-button" onClick={() => { setInput(""); setError(null); setToken(""); }}>
                   {c.exitBtn}
                 </button>
               </div>

@@ -111,7 +111,10 @@ async fn first_run_setup_then_conflict_csrf_and_mode_switch() {
                 .header("content-type", "application/json")
                 .header("origin", "http://127.0.0.1:8095")
                 .body(Body::from(
-                    serde_json::to_vec(&json!({"username":"titolare","password":"PasswordSicura2026"})).unwrap(),
+                    serde_json::to_vec(
+                        &json!({"username":"titolare","password":"PasswordSicura2026"}),
+                    )
+                    .unwrap(),
                 ))
                 .unwrap(),
         )
@@ -134,7 +137,10 @@ async fn first_run_setup_then_conflict_csrf_and_mode_switch() {
                 .header("content-type", "application/json")
                 .header("origin", "http://127.0.0.1:8095")
                 .body(Body::from(
-                    serde_json::to_vec(&json!({"username":"altro","password":"PasswordSicura2026"})).unwrap(),
+                    serde_json::to_vec(
+                        &json!({"username":"altro","password":"PasswordSicura2026"}),
+                    )
+                    .unwrap(),
                 ))
                 .unwrap(),
         )
@@ -151,7 +157,9 @@ async fn first_run_setup_then_conflict_csrf_and_mode_switch() {
                 .uri("/birdesk/v1/store/mode")
                 .header("content-type", "application/json")
                 .header("cookie", &cookie)
-                .body(Body::from(serde_json::to_vec(&json!({"mode":"network"})).unwrap()))
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"mode":"network"})).unwrap(),
+                ))
                 .unwrap(),
         )
         .await
@@ -168,8 +176,10 @@ async fn first_run_setup_then_conflict_csrf_and_mode_switch() {
                 .header("cookie", &cookie)
                 .header("x-csrf-token", &csrf)
                 .header("origin", "https://evil.example")
-                .header("host", "192.168.1.50:8095")
-                .body(Body::from(serde_json::to_vec(&json!({"mode":"network"})).unwrap()))
+                .header("host", "127.0.0.1:8095")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"mode":"network"})).unwrap(),
+                ))
                 .unwrap(),
         )
         .await
@@ -185,8 +195,8 @@ async fn first_run_setup_then_conflict_csrf_and_mode_switch() {
                 .header("content-type", "application/json")
                 .header("cookie", &cookie)
                 .header("x-csrf-token", &csrf)
-                .header("origin", "http://192.168.1.50:8095")
-                .header("host", "192.168.1.50:8095")
+                .header("origin", "http://127.0.0.1:8095")
+                .header("host", "127.0.0.1:8095")
                 .body(Body::from(
                     serde_json::to_vec(&json!({
                         "mode": "network",
@@ -218,8 +228,8 @@ async fn first_run_setup_then_conflict_csrf_and_mode_switch() {
                 .header("content-type", "application/json")
                 .header("cookie", &cookie)
                 .header("x-csrf-token", &csrf)
-                .header("origin", "http://192.168.1.50:8095")
-                .header("host", "192.168.1.50:8095")
+                .header("origin", "http://127.0.0.1:8095")
+                .header("host", "127.0.0.1:8095")
                 .body(Body::from(
                     serde_json::to_vec(&json!({
                         "require_mfa": true,
@@ -251,11 +261,12 @@ async fn first_run_setup_then_conflict_csrf_and_mode_switch() {
         )
         .await
         .unwrap();
-    assert_eq!(info_resp.status(), StatusCode::OK);
-    let info_body = body_json(info_resp).await;
-    assert_eq!(info_body["require_mfa"], true);
-    assert_eq!(info_body["vps_relay_server"], "relay.bisped.example:21116");
-    assert_eq!(info_body["vps_public_key"], "Base64KeyExample==");
+    // Enabling mandatory MFA immediately narrows the old session to enrollment routes.
+    assert_eq!(info_resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        body_json(info_resp).await["error"],
+        "mfa_enrollment_required"
+    );
 
     // Verify options persist in store.env
     let reloaded = StoreConfig::load(dir.path()).unwrap();
@@ -287,7 +298,10 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
                 .uri("/birdesk/v1/auth/setup")
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    serde_json::to_vec(&json!({"username":"admin_src","password":"PasswordSrc1"})).unwrap(),
+                    serde_json::to_vec(
+                        &json!({"username":"admin_src","password":"PasswordSrc2026!"}),
+                    )
+                    .unwrap(),
                 ))
                 .unwrap(),
         )
@@ -295,7 +309,10 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let cookie_src = extract_cookie(&resp);
-    let csrf_src = body_json(resp).await["csrf_token"].as_str().unwrap().to_owned();
+    let csrf_src = body_json(resp).await["csrf_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     // Create a second technician user in Source
     let resp = app_src
@@ -389,7 +406,10 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
                 .uri("/birdesk/v1/auth/setup")
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    serde_json::to_vec(&json!({"username":"admin_dst","password":"PasswordDst1"})).unwrap(),
+                    serde_json::to_vec(
+                        &json!({"username":"admin_dst","password":"PasswordDst2026!"}),
+                    )
+                    .unwrap(),
                 ))
                 .unwrap(),
         )
@@ -397,7 +417,10 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let cookie_dst = extract_cookie(&resp);
-    let csrf_dst = body_json(resp).await["csrf_token"].as_str().unwrap().to_owned();
+    let csrf_dst = body_json(resp).await["csrf_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     // Wrong passphrase must reject cleanly
     let bad_resp = app_dst
@@ -551,7 +574,10 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
     let raw_opts = SqliteConnectOptions::new()
         .filename(dir_dst.path().join("smartassist.sqlite3"))
         .read_only(true);
-    let raw_pool = SqlitePoolOptions::new().connect_with(raw_opts).await.unwrap();
+    let raw_pool = SqlitePoolOptions::new()
+        .connect_with(raw_opts)
+        .await
+        .unwrap();
     let raw_pin: String = sqlx::query_scalar("SELECT pin FROM repairs LIMIT 1")
         .fetch_one(&raw_pool)
         .await

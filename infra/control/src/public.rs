@@ -1,6 +1,36 @@
 use super::*;
-use axum::{extract::Path, Extension};
+use axum::{
+    extract::{Path, Query},
+    Extension,
+};
 use sodiumoxide::crypto::sign;
+
+#[derive(Default, Deserialize)]
+pub struct Page {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+impl Page {
+    pub(crate) fn bounds(&self) -> ApiResult<(i64, i64)> {
+        let limit = self.limit.unwrap_or(500);
+        let offset = self.offset.unwrap_or(0);
+        if !(1..=500).contains(&limit) || !(0..=10_000_000).contains(&offset) {
+            return Err(bad("invalid_pagination"));
+        }
+        Ok((limit, offset))
+    }
+}
+#[derive(Default, Deserialize)]
+pub struct TicketQuery {
+    // URL form values arrive as strings. `serde(flatten)` buffers them as
+    // generic values, losing serde_urlencoded's numeric coercion for Page.
+    limit: Option<i64>,
+    offset: Option<i64>,
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    status: String,
+}
 
 pub async fn settings(State(c): State<Arc<Control>>) -> Json<Value> {
     Json(
@@ -197,7 +227,10 @@ pub async fn download(
         .ok_or(ApiError(StatusCode::NOT_FOUND, "not_found"))?;
     let (v, path) = candidate(&c, &item).ok_or(ApiError(StatusCode::NOT_FOUND, "not_found"))?;
     if v["edition"] == "technician" {
-        let _ = auth::authenticate(&c, &h, "GET").await?;
+        let session = auth::authenticate(&c, &h, "GET").await?;
+        if session.mfa_enrollment_required {
+            return Err(ApiError(StatusCode::FORBIDDEN, "mfa_enrollment_required"));
+        }
     }
     let _permit = RELEASE_IO
         .get_or_init(|| tokio::sync::Semaphore::new(2))
@@ -269,9 +302,6 @@ pub async fn request_support(
     if !email.contains('@') {
         return Err(bad("invalid_email"));
     }
-    c.limit("support:global", 60, 3600).await?;
-    c.limit(&format!("support:{}", email.to_lowercase()), 5, 3600)
-        .await?;
     let phone = v["phone"].as_str().unwrap_or_default();
     let device = v["device_id"].as_str().unwrap_or_default();
     if phone.len() > 60 || device.len() > 100 {
@@ -279,20 +309,101 @@ pub async fn request_support(
     }
     let subject = field(&v, "subject", 3, 200)?;
     let description = field(&v, "description", 10, 12000)?;
+    let body_hash = digest(
+        serde_json::to_vec(&json!({"name":name,"email":email,
+        "phone":phone,"device_id":device,"subject":subject,"description":description}))
+        .map_err(|_| bad("invalid_field"))?,
+    );
+    let key = h
+        .get("idempotency-key")
+        .map(|header| {
+            let value = header
+                .to_str()
+                .map_err(|_| bad("invalid_idempotency_key"))?;
+            let key = uuid::Uuid::parse_str(value).map_err(|_| bad("invalid_idempotency_key"))?;
+            Ok::<_, ApiError>(digest(key.to_string()))
+        })
+        .transpose()?;
+    if let Some(key) = &key {
+        // A replay must not consume the customer's support submission quota.
+        if let Some(row) = sqlx::query(
+            "SELECT body_hash,response FROM support_request_keys WHERE key_hash=? AND expires>?",
+        )
+        .bind(key)
+        .bind(now())
+        .fetch_optional(&c.db)
+        .await?
+        {
+            return replay_support(&c, &row, &body_hash);
+        }
+    }
+    c.limit("support:global", 60, 3600).await?;
+    c.limit(&format!("support:{}", email.to_lowercase()), 5, 3600)
+        .await?;
+    let mut tx = c.db.begin().await?;
+    if let Some(key) = &key {
+        // The first write obtains SQLite's writer lock. Concurrent identical
+        // requests either commit once or read the completed encrypted response.
+        sqlx::query("DELETE FROM support_request_keys WHERE key_hash=? AND expires<=?")
+            .bind(key)
+            .bind(now())
+            .execute(&mut *tx)
+            .await?;
+        let inserted = sqlx::query("INSERT OR IGNORE INTO support_request_keys(key_hash,body_hash,response,expires) VALUES(?,?,?,?)")
+            .bind(key).bind(&body_hash).bind("").bind(now()+86400)
+            .execute(&mut *tx).await?.rows_affected();
+        if inserted == 0 {
+            let row =
+                sqlx::query("SELECT body_hash,response FROM support_request_keys WHERE key_hash=?")
+                    .bind(key)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            return replay_support(&c, &row, &body_hash);
+        }
+    }
     let id = uuid::Uuid::new_v4().to_string();
     let token = random();
     let stamp = chrono::Utc::now().to_rfc3339();
     let n:i64=sqlx::query_scalar("INSERT INTO support_requests(id,created_at,updated_at,customer_name,email,phone,device_id,subject,description,tracking_hash,tracking_expires) VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING number")
-  .bind(&id).bind(&stamp).bind(&stamp).bind(name).bind(email).bind(phone).bind(device).bind(subject).bind(description).bind(digest(&token)).bind(now()+90*86400).fetch_one(&c.db).await?;
-    c.audit("public", "support.requested", &id).await?;
+  .bind(&id).bind(&stamp).bind(&stamp).bind(name).bind(email).bind(phone).bind(device).bind(subject).bind(description).bind(digest(&token)).bind(now()+90*86400).fetch_one(&mut *tx).await?;
+    let response = json!({"id":id,"number":n.to_string(),"tracking_token":token,"tracking_url":format!("{}/support/track#{token}",c.config.public_url)});
+    if let Some(key) = &key {
+        sqlx::query("UPDATE support_request_keys SET response=? WHERE key_hash=?")
+            .bind(c.seal(&response.to_string()))
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query(
+        "INSERT INTO audit(id,at,actor,event,subject) VALUES(?,?,'public','support.requested',?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(now())
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(response))
+}
+
+fn replay_support(
+    c: &Control,
+    row: &sqlx::sqlite::SqliteRow,
+    body_hash: &str,
+) -> ApiResult<Json<Value>> {
+    if !constant(&row.get::<String, _>("body_hash"), body_hash) {
+        return Err(ApiError(StatusCode::CONFLICT, "idempotency_key_reused"));
+    }
+    let response = c.unseal(&row.get::<String, _>("response"))?;
     Ok(Json(
-        json!({"id":id,"number":n.to_string(),"tracking_token":token,"tracking_url":format!("{}/support/track#{token}",c.config.public_url)}),
+        serde_json::from_str(&response).map_err(|_| bad("invalid_saved_response"))?,
     ))
 }
 async fn ticket_value(
     c: &Control,
     row: sqlx::sqlite::SqliteRow,
     private: bool,
+    include_comments: bool,
 ) -> ApiResult<Value> {
     let id: String = row.get("id");
     let mut v = json!({"id":id,"number":row.get::<i64,_>("number").to_string(),"subject":row.get::<String,_>("subject"),"description":row.get::<String,_>("description"),"device_id":row.get::<String,_>("device_id"),"status":row.get::<String,_>("status"),"created_at":row.get::<String,_>("created_at"),"updated_at":row.get::<String,_>("updated_at"),"priority":"normal"});
@@ -301,6 +412,11 @@ async fn ticket_value(
             v[key] = json!(row.get::<Option<String>, _>(key));
         }
         v["name"] = json!(row.get::<String, _>("customer_name"));
+    }
+    if !include_comments {
+        v["comment_count"] = json!(row.get::<i64, _>("comment_count"));
+        v["comments"] = json!([]);
+        return Ok(v);
     }
     let comments=sqlx::query("SELECT id,author,body,created_at,internal FROM support_comments WHERE ticket_id=? AND (internal=0 OR ?=1) ORDER BY created_at,id").bind(&id).bind(if private{1}else{0}).fetch_all(&c.db).await?;
     v["comments"]=json!(comments.iter().map(|r|json!({"id":r.get::<String,_>("id"),"author":r.get::<String,_>("author"),"body":r.get::<String,_>("body"),"created_at":r.get::<String,_>("created_at"),"internal":r.get::<i64,_>("internal")==1})).collect::<Vec<_>>());
@@ -321,7 +437,26 @@ pub async fn track(
             .fetch_optional(&c.db)
             .await?
             .ok_or(ApiError(StatusCode::NOT_FOUND, "not_found"))?;
-    Ok(Json(ticket_value(&c, row, false).await?))
+    Ok(Json(ticket_value(&c, row, false, true).await?))
+}
+/// Tracking tokens are bearer credentials. New clients send them in JSON so
+/// reverse-proxy access logs never record them as part of the request path.
+pub async fn track_body(
+    State(c): State<Arc<Control>>,
+    h: HeaderMap,
+    Json(v): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    same_origin(&c, &h)?;
+    let token = field(&v, "token", 1, 128)?.to_owned();
+    track(State(c), Path(token)).await
+}
+pub async fn track_comment_body(
+    State(c): State<Arc<Control>>,
+    h: HeaderMap,
+    Json(v): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let token = field(&v, "token", 1, 128)?.to_owned();
+    track_comment(State(c), Path(token), h, Json(v)).await
 }
 pub async fn track_comment(
     State(c): State<Arc<Control>>,
@@ -330,7 +465,11 @@ pub async fn track_comment(
     Json(v): Json<Value>,
 ) -> ApiResult<Json<Value>> {
     same_origin(&c, &h)?;
+    if token.is_empty() || token.len() > 128 {
+        return Err(bad("invalid_token"));
+    }
     let hash = digest(token);
+    c.limit("support-comment:global", 600, 60).await?;
     c.limit(&format!("support-comment:{hash}"), 20, 3600)
         .await?;
     let id:Option<String>=sqlx::query_scalar("SELECT id FROM support_requests WHERE tracking_hash=? AND tracking_expires>? AND status!='closed'").bind(hash).bind(now()).fetch_optional(&c.db).await?;
@@ -353,7 +492,12 @@ async fn add_comment(
     let cid = uuid::Uuid::new_v4().to_string();
     let stamp = chrono::Utc::now().to_rfc3339();
     let mut tx = c.db.begin().await?;
-    sqlx::query("INSERT INTO support_comments(id,ticket_id,author,body,created_at,internal) VALUES(?,?,?,?,?,?)").bind(&cid).bind(id).bind(author).bind(body).bind(&stamp).bind(if internal{1}else{0}).execute(&mut *tx).await?;
+    let inserted = sqlx::query("INSERT INTO support_comments(id,ticket_id,author,body,created_at,internal) SELECT ?,id,?,?,?,? FROM support_requests WHERE id=?")
+        .bind(&cid).bind(author).bind(body).bind(&stamp).bind(if internal{1}else{0}).bind(id)
+        .execute(&mut *tx).await?.rows_affected();
+    if inserted != 1 {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not_found"));
+    }
     sqlx::query("UPDATE support_requests SET updated_at=? WHERE id=?")
         .bind(&stamp)
         .bind(id)
@@ -367,16 +511,67 @@ async fn add_comment(
 pub async fn tickets(
     State(c): State<Arc<Control>>,
     Extension(_s): Extension<Session>,
+    Query(query): Query<TicketQuery>,
 ) -> ApiResult<Json<Value>> {
-    let rows = sqlx::query("SELECT * FROM support_requests ORDER BY number DESC LIMIT 500")
+    let (limit, offset) = Page {
+        limit: query.limit,
+        offset: query.offset,
+    }
+    .bounds()?;
+    if query.q.len() > 200
+        || ![
+            "",
+            "open",
+            "new",
+            "in_progress",
+            "waiting_customer",
+            "resolved",
+            "closed",
+        ]
+        .contains(&query.status.as_str())
+    {
+        return Err(bad("invalid_ticket_filter"));
+    }
+    // INSTR treats user input as literal text; '%' and '_' do not become wildcards.
+    let search = query.q.trim().to_lowercase();
+    let filter = "(?='' OR (?='open' AND status NOT IN ('closed','resolved')) OR (?='closed' AND status IN ('closed','resolved')) OR (? NOT IN ('open','closed') AND status=?)) AND (?='' OR instr(lower(customer_name||' '||email||' '||subject||' '||device_id||' '||number),?)>0)";
+    let count_sql = format!("SELECT count(*) FROM support_requests WHERE {filter}");
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count_sql))
+        .bind(&query.status)
+        .bind(&query.status)
+        .bind(&query.status)
+        .bind(&query.status)
+        .bind(&query.status)
+        .bind(&search)
+        .bind(&search)
+        .fetch_one(&c.db)
+        .await?;
+    let list_sql = format!("SELECT support_requests.*,(SELECT count(*) FROM support_comments WHERE ticket_id=support_requests.id) AS comment_count FROM support_requests WHERE {filter} ORDER BY number DESC LIMIT ? OFFSET ?");
+    let rows = sqlx::query(sqlx::AssertSqlSafe(list_sql))
+        .bind(&query.status)
+        .bind(&query.status)
+        .bind(&query.status)
+        .bind(&query.status)
+        .bind(&query.status)
+        .bind(&search)
+        .bind(&search)
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&c.db)
         .await?;
     let mut items = Vec::new();
     for row in rows {
-        items.push(ticket_value(&c, row, true).await?)
+        items.push(ticket_value(&c, row, true, false).await?)
     }
     let n = items.len();
-    Ok(Json(json!({"items":items,"total":n})))
+    let open_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM support_requests WHERE status NOT IN ('closed','resolved')",
+    )
+    .fetch_one(&c.db)
+    .await?;
+    Ok(Json(
+        json!({"items":items,"total":total,"limit":limit,"offset":offset,"has_more":(offset+n as i64)<total,"open_count":open_count}),
+    ))
 }
 pub async fn ticket(
     State(c): State<Arc<Control>>,
@@ -388,7 +583,7 @@ pub async fn ticket(
         .fetch_optional(&c.db)
         .await?
         .ok_or(ApiError(StatusCode::NOT_FOUND, "not_found"))?;
-    Ok(Json(ticket_value(&c, row, true).await?))
+    Ok(Json(ticket_value(&c, row, true, true).await?))
 }
 pub async fn ticket_update(
     State(c): State<Arc<Control>>,

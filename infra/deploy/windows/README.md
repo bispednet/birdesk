@@ -1,0 +1,194 @@
+# Installazione nativa Windows / Windows native installation
+
+## Italiano
+
+I setup generati sono `SmartAssist-Setup-VERSIONE-windows-x64.exe` e
+`BirdeskServer-Setup-VERSIONE-windows-x64.exe`. Richiedono Windows x64 nativo
+(Windows 10 build 17763 / Server 2019 o successivi), .NET Framework 4.8 e
+aggiornamenti di sicurezza correnti. Per una nuova installazione usare una
+versione di Windows ancora supportata. ARM64, x86 ed emulazione non sono target
+di questi pacchetti.
+
+L'installazione richiede privilegi amministrativi. L'applicazione gira come
+servizio Windows **LocalService**, tramite il componente WinSW ufficiale
+verificato. Non richiede Python, Rust, Node o Inno Setup sul computer del negozio.
+
+| Prodotto/modalita | Servizio | Programma | Dati e configurazione privata |
+| --- | --- | --- | --- |
+| SmartAssist, singolo PC o LAN | `BirdeskStore` | `%ProgramFiles%\Birdesk\SmartAssist` | `%ProgramData%\Birdesk\store` |
+| Server completo | `BirdeskServer` | `%ProgramFiles%\Birdesk\Server` | `%ProgramData%\Birdesk\monolith` |
+| Solo rendezvous/relay | `BirdeskServer` | `%ProgramFiles%\Birdesk\Server` | `%ProgramData%\Birdesk\relay` |
+
+Si installa una sola istanza per prodotto. Server completo e relay sono due
+profili alternativi della stessa installazione. Le directory dei programmi sono
+fisse; non collocare eseguibili o script amministrativi in cartelle scrivibili
+dagli operatori. Non impostare variabili `BIRDESK_*` a livello macchina: avrebbero
+precedenza sulla configurazione privata, quindi il gestore rifiuta configurazione
+e avvio quando le rileva.
+
+### Prima installazione
+
+1. Avviare il setup firmato della release e scegliere la modalita. SmartAssist
+   standalone ascolta solo `127.0.0.1:8095`; il collegamento apre
+   `http://127.0.0.1:8095/smartassist/` nel browser. In modalita LAN il listener
+   resta locale e serve un ingresso HTTPS nativo configurato separatamente.
+2. Per LAN o server completo indicare l'origine HTTPS definitiva, senza percorso,
+   query, credenziali o frammento. Per il relay indicare il nome DNS o IPv4 senza
+   protocollo o porta. Il setup non configura DNS, certificati o firewall.
+3. Su una destinazione nuova e possibile selezionare il pacchetto dati ZIP. Deve
+   contenere esattamente `manifest.json`, `smartassist.db`, `LEGGIMI.txt`. Il setup
+   verifica nomi, dimensioni e SHA-256, migra una copia e confronta i conteggi di
+   clienti/interventi/configurazione mediante lo strumento offline. Il processo
+   Rust controlla l'integrita e conserva i dati originali durante la migrazione.
+   Le copie temporanee sono private; quella estratta viene rimossa dopo il
+   controllo. Il database originale nel proprio ZIP resta invariato.
+4. Lasciare vuoto il campo ZIP per iniziare senza clienti/interventi. Il profilo
+   relay non contiene un gestionale e non accetta un ZIP dati. Non si importa
+   sopra un database gia inizializzato: non cancellare configurazione o chiavi
+   per aggirare questo controllo.
+5. Leggere `FIRST-ACCESS.txt` nella directory del programma. Per SmartAssist le
+   credenziali iniziali sono in `initial-admin.txt` nella directory dati, leggibile
+   dall'amministratore. Per il server completo sono in `birdesk.env` nella stessa
+   directory dati. Non vengono mostrate nei log pubblici. Cambiare subito la
+   password iniziale, completare MFA quando richiesto e conservare i codici di
+   recupero. Eliminare `initial-admin.txt` dopo la sostituzione della password.
+6. Il servizio viene registrato solo dopo preparazione/importazione riuscita. La
+   casella finale consente di avviarlo. Per LAN/server e inizialmente deselezionata:
+   completare prima HTTPS e firewall. Il servizio ha avvio automatico ritardato;
+   una volta installato potra partire al riavvio del computer. L'avvio dal gestore
+   verifica anche `/readyz` o le porte locali relay; se fallisce, ferma il servizio
+   e mostra un errore.
+
+Le directory dati danno accesso a System, Administrators e LocalService. Le
+cartelle di preparazione sono accessibili solo a System/Administrators finche
+importazione e controlli non sono riusciti. Un errore puo lasciare una cartella
+privata `.install-*` per la diagnosi: non e registrata come directory operativa.
+
+### HTTPS e rete
+
+Usare un reverse proxy nativo (ad esempio Caddy installato e mantenuto sullo stesso
+host). Per SmartAssist inoltrare l'origine HTTPS a `127.0.0.1:8095`. Per il server
+completo inoltrare a `127.0.0.1:8090`, con `/ws/id` verso `127.0.0.1:21118` e
+`/ws/relay` verso `127.0.0.1:21119`; bloccare all'esterno
+`/birdesk/v1/internal/*` e `/internal/*`. Non esporre direttamente la API identita
+locale sulla porta 21114. Conservare Host e i normali header del proxy. Con una
+CA interna installarne la radice sui soli dispositivi autorizzati.
+
+Per il trasporto nativo monolith/relay servono TCP 21115–21117 e UDP 21116; HTTPS
+richiede la porta del proxy scelta. WebSocket 21118–21119 deve passare dal proxy
+quando utilizzato. Limitare il firewall alle interfacce/reti previste e verificare
+una sessione remota reale: un listener aperto non prova il funzionamento dei client.
+In modalita standalone non aprire porte nel firewall per SmartAssist.
+
+### Gestione del servizio
+
+Aprire PowerShell **come amministratore** nella directory del programma.
+Per il gestionale:
+
+```powershell
+Set-Location "$env:ProgramFiles\Birdesk\SmartAssist"
+.\manage-native.ps1 -Action Status -Profile store
+.\manage-native.ps1 -Action Stop -Profile store
+.\manage-native.ps1 -Action Start -Profile store
+```
+
+Per il server usare la directory `Birdesk\Server` e `-Profile monolith` oppure
+`-Profile relay`. Dopo la prima configurazione il gestore legge il profilo
+persistito. `-Action Configure` serve al setup e a una riparazione amministrativa:
+preserva configurazione, chiavi e dati esistenti. Non e un comando per cambiare
+profilo o sovrascrivere database. Il parametro `-ShowErrors` aggiunge una finestra
+di errore alle operazioni avviate dall'interfaccia.
+
+`smartassist-tool.exe` e incluso per le operazioni offline. Per usarlo serve una
+chiave privata tramite `BIRDESK_DATA_KEY_FILE`; non mettere chiavi o password nella
+riga di comando, nelle variabili di sistema o nei log. `--help` elenca i comandi
+senza aprire database. Non avviare una seconda istanza contro i dati del servizio.
+
+### Aggiornamento, backup e disinstallazione
+
+Prima di aggiornare eseguire un backup verificato. Il setup ferma il servizio,
+aggiorna i file del programma e riusa i dati. Non importa nuovamente il ZIP e non
+rigenera chiavi. Se la nuova versione applica migrazioni, ripristinare insieme
+binari e backup compatibile; sostituire solo l'eseguibile non e un rollback sicuro.
+
+Per una copia completa fermare il servizio e conservare **l'intera directory
+dati**, comprese configurazione, chiavi, database account, eventuali file WAL e
+identita relay, in una destinazione protetta/cifrata. Verificare il ripristino su
+un'installazione isolata prima di considerare il backup utilizzabile. Il ZIP di
+importazione iniziale non e un backup dell'installazione operativa. Gli archivi
+SmartAssist esportabili dall'applicazione hanno la portata indicata dall'app.
+
+La disinstallazione rimuove il servizio e i programmi, e **conserva i dati**.
+Una reinstallazione riutilizza il profilo e l'origine conservati. La cancellazione
+definitiva dei dati e un'operazione amministrativa separata, successiva a backup e
+conferma. Log privati: directory `logs` e `setup.log` sotto la directory dati.
+
+### Generare i setup dai sorgenti
+
+Sul computer di compilazione: VS2022 Desktop C++/Windows SDK con MSVC v143 x64,
+CMake, Rust **1.100.1 MSVC x64**, Node **24**, Python **3.11+**, Inno Setup **6.3+**.
+Usare una Developer PowerShell x64 di VS2022 aperta come utente standard.
+
+```powershell
+.\scripts\build-server.ps1 -Mode Development -Check
+.\scripts\build-server.ps1 -Mode Development -Product All
+.\scripts\build-server.ps1 -Mode Production -Product All -Output D:\rilasci\birdesk
+```
+
+`-Product` accetta `All`, `Store`, `Server`; `-Jobs` limita la parallelizzazione.
+L'output predefinito e `dist\windows`, con setup, runtime verificabili e manifest
+SHA-256. Le build Development portano il suffisso `UNSIGNED-DEVELOPMENT`.
+Production richiede un certificato Authenticode con chiave privata nelle variabili
+del solo processo `BIRDESK_SIGNING_PFX_BASE64` e `BIRDESK_SIGNING_PFX_PASSWORD`;
+lo script le rimuove dall'ambiente prima di Cargo/npm e firma i propri binari,
+script e setup. Non firmare nuovamente WinSW: il file ufficiale e vincolato al suo
+hash originale. Il timestamp della firma richiede connessione; `-Offline` e
+supportato solo per Development con cache Cargo/npm e i file esatti indicati da
+`BIRDESK_LIBSODIUM_ARCHIVE` e `BIRDESK_WINSW_BINARY`.
+
+`-AllowHostedCiBuild` ammette il token amministratore del runner effimero soltanto
+con `GITHUB_ACTIONS=true` e `RUNNER_ENVIRONMENT=github-hosted`. E un'eccezione di
+compilazione esplicita per il workflow fornito; non modifica i controlli del setup
+o del gestore dei servizi e non viene usata su workstation/server ordinari.
+
+## English
+
+The two source-built installers provide a real Windows SCM service through pinned
+official WinSW using the OS-serviced .NET Framework 4.8. Store supports local-only
+and LAN profiles; the server supports monolith or relay. Native x64 only. Programs
+use fixed Program Files directories; private persistent data uses the ProgramData
+locations in the table above. No development tools are required on the shop PC.
+
+The interactive setup optionally imports the separate private data ZIP **before
+first initialization/start**, validates its exact members, size and SHA-256, runs
+the Rust migration and verifies row counts. Existing databases/keys are never
+overwritten. Failed preparation stays private and cannot become the service data
+directory. The first-access file points the installing administrator to locally
+protected initial credentials. Change the initial password and enroll MFA.
+
+TLS, DNS and firewall configuration are explicit deployment steps. Store listens
+on loopback8095; monolith HTTP on loopback8090. Configure native HTTPS ingress
+before LAN/Internet use, keep native identity21114 private, proxy WebSocket routes
+as described above and block internal API routes. Remote transport uses
+TCP21115–21117 and UDP21116. Installer Start checks readiness, not full remote-client
+acceptance. The registered service uses delayed automatic startup at reboot.
+
+Run the documented `manage-native.ps1` commands in elevated PowerShell. Upgrades
+stop the service and preserve data; uninstallation preserves all ProgramData.
+Back up the complete stopped-service data/configuration/keys to protected storage
+and prove recovery on an isolated installation. Restore a compatible database
+and binary version together when rolling back. The initial import ZIP is not an
+operational backup.
+
+Build prerequisites and commands are listed above. Production requires Authenticode
+credentials and a trusted online timestamp; Development outputs are clearly
+unsigned. Compiler/lockfile, pinned libsodium static CRT, official wrapper hash,
+PE architecture and system dependencies are checked. Licenses are in `LICENSE`,
+`NOTICE`, `MIT.txt`, `WinSW.LICENSE.txt` and `libsodium.LICENSE`. Distribute the
+matching complete source as required by the applicable application licenses.
+
+**Acceptance status:** source validation and pure helper regressions do not
+constitute an executed Windows native build/install. Compile these installers on
+Windows and test UAC, first start, MFA, ZIP import, upgrade, restart, backup/restore,
+uninstall/reinstall and a real remote session before releasing the resulting
+SHA-256 for production. The artifact manifest records acceptance as pending.
