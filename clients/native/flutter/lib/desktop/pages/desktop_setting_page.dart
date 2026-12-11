@@ -2368,12 +2368,12 @@ class _AccountState extends State<_Account> {
       _storeFeedbackError = !ok;
       _storeFeedback = ok
           ? BirdeskI18n.tr(
-              'Connessione riuscita (/healthz OK): ${_storeUrlCtrl.text}',
-              'Connection healthy (/healthz OK): ${_storeUrlCtrl.text}',
+              'Connessione riuscita: ${_storeUrlCtrl.text}',
+              'Connection successful: ${_storeUrlCtrl.text}',
             )
           : BirdeskI18n.tr(
-              'Store non raggiungibile: avvia smartassist-store o controlla porta/firewall (${_storeUrlCtrl.text})',
-              'Store unreachable: start smartassist-store or check port/firewall (${_storeUrlCtrl.text})',
+              'SmartAssist non raggiungibile: avvia il servizio locale o verifica rete e firewall (${_storeUrlCtrl.text})',
+              'SmartAssist unreachable: start the local service or check network and firewall (${_storeUrlCtrl.text})',
             );
     });
   }
@@ -2410,8 +2410,8 @@ class _AccountState extends State<_Account> {
         else
           _Card(
             title: BirdeskI18n.tr(
-              'Modalità P2P / Relay VPS',
-              'P2P Mode / VPS Relay',
+              'Server di teleassistenza',
+              'Remote Support Server',
             ),
             children: [
               Padding(
@@ -2421,12 +2421,10 @@ class _AccountState extends State<_Account> {
                   children: [
                     Text(
                       BirdeskI18n.tr(
-                        'Questo client usa il server VPS esclusivamente per il routing P2P e i tunnel cifrati: '
-                        'non è richiesto alcun accesso account sul VPS.\n'
-                        'Puoi collegarti direttamente dalla schermata Home inserendo l’ID e la password del cliente.',
-                        'This client uses the VPS strictly for P2P NAT hole-punching and encrypted relay fallback: '
-                        'no VPS account sign-in is required.\n'
-                        'Connect directly from the Home screen using the customer Device ID and password.',
+                        'Questo client utilizza il server di teleassistenza cifrato e non richiede alcun accesso account.\n'
+                        'Inserisci ID e password dalla schermata Home per collegarti al cliente.',
+                        'This client connects through the encrypted remote support server with no additional account login required.\n'
+                        'Connect from the Home screen using the customer Device ID and password.',
                       ),
                       style: TextStyle(
                         fontSize: 13,
@@ -2514,8 +2512,8 @@ class _AccountState extends State<_Account> {
   Widget _smartAssistCard(BuildContext context) {
     return _Card(
       title: BirdeskI18n.tr(
-        'Gestionale SmartAssist (Standalone / Rete LAN)',
-        'SmartAssist Store (Standalone / LAN Network)',
+        'Gestionale SmartAssist',
+        'SmartAssist Workspace',
       ),
       children: [
         _Radio(
@@ -2523,8 +2521,8 @@ class _AccountState extends State<_Account> {
           value: 'standalone',
           groupValue: _storeMode,
           label: BirdeskI18n.tr(
-            'Standalone locale (PC singolo · 127.0.0.1:8095)',
-            'Local Standalone (Single PC · 127.0.0.1:8095)',
+            'Questo PC (locale · 127.0.0.1:8095)',
+            'This PC (local · 127.0.0.1:8095)',
           ),
           onChanged: (v) {
             setState(() {
@@ -2539,8 +2537,8 @@ class _AccountState extends State<_Account> {
           value: 'network',
           groupValue: _storeMode,
           label: BirdeskI18n.tr(
-            'Server LAN (Windows / Linux, più postazioni)',
-            'LAN server (Windows / Linux, multiple workstations)',
+            'Server di rete (LAN, più postazioni)',
+            'Network server (LAN, multiple workstations)',
           ),
           onChanged: (v) {
             setState(() {
@@ -2619,8 +2617,8 @@ class _AccountState extends State<_Account> {
               TextButton.icon(
                 icon: const Icon(Icons.cleaning_services_outlined, size: 16),
                 label: Text(BirdeskI18n.tr(
-                  'Pulisci sessione WebView',
-                  'Clear WebView session',
+                  'Cancella cache sessione',
+                  'Clear session cache',
                 )),
                 onPressed: _clearWebViewCache,
               ),

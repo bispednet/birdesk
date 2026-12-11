@@ -13,15 +13,32 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') { return; }
 $lang = Http::language();
 $english = $lang === 'en';
 $t = static fn(string $it, string $en): string => $english ? $en : $it;
+$e = static fn(string $text): string => Http::escape($text);
+$pageUrl = $english ? 'https://rd.bisped.net/privacy.php?lang=en' : 'https://rd.bisped.net/privacy.php';
+$pageTitle = $t('BIRDESK · Informativa sulla privacy — BISPED', 'BIRDESK · Privacy Policy — BISPED');
+$pageDescription = $t(
+    'Informativa sulla privacy di BIRDESK e SmartAssist: zero telemetria, cifratura end-to-end e controllo totale dell’utente.',
+    'Privacy Policy for BIRDESK and SmartAssist: zero telemetry, end-to-end encryption, and user-consented remote sessions only.'
+);
 ?>
 <!doctype html>
 <html lang="<?= $lang ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="<?= $t('Informativa sulla privacy di BIRDESK e SmartAssist.', 'Privacy Policy for BIRDESK and SmartAssist.') ?>">
+  <title><?= $e($pageTitle) ?></title>
+  <meta name="description" content="<?= $e($pageDescription) ?>">
   <meta name="theme-color" content="#d71124">
-  <title>BIRDESK · <?= $t('Informativa sulla privacy', 'Privacy Policy') ?></title>
+  <link rel="canonical" href="<?= $e($pageUrl) ?>">
+  <link rel="alternate" hreflang="it" href="https://rd.bisped.net/privacy.php">
+  <link rel="alternate" hreflang="en" href="https://rd.bisped.net/privacy.php?lang=en">
+  <link rel="alternate" hreflang="x-default" href="https://rd.bisped.net/privacy.php">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="BIRDESK · BISPED">
+  <meta property="og:title" content="<?= $e($pageTitle) ?>">
+  <meta property="og:description" content="<?= $e($pageDescription) ?>">
+  <meta property="og:url" content="<?= $e($pageUrl) ?>">
+  <meta property="og:image" content="https://rd.bisped.net/assets/og-preview.png">
   <link rel="icon" href="assets/birdesk-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/styles.css?v=<?= (int) filemtime(__DIR__ . '/assets/styles.css') ?>">
   <link rel="stylesheet" href="assets/product.css?v=<?= (int) filemtime(__DIR__ . '/assets/product.css') ?>">
@@ -31,8 +48,8 @@ $t = static fn(string $it, string $en): string => $english ? $en : $it;
     <header class="topbar">
       <a class="brand" href="./?lang=<?= $lang ?>" aria-label="BIRDESK · <?= $t('Pagina iniziale', 'Home') ?>"><img src="assets/birdesk-wordmark.svg" alt="BIRDESK · BISPED remote desktop" width="203" height="60"></a>
       <nav class="main-nav" aria-label="<?= $t('Navigazione principale', 'Main navigation') ?>">
-        <a href="./?lang=<?= $lang ?>#prodotto"><?= $t('Il prodotto', 'The product') ?></a>
-        <a href="./?lang=<?= $lang ?>#come-funziona"><?= $t('Come funziona', 'How it works') ?></a>
+        <a href="./?lang=<?= $lang ?>#prodotto"><?= $t('Il prodotto', 'Suite') ?></a>
+        <a href="./?lang=<?= $lang ?>#bisped"><?= $t('Il progetto', 'About') ?></a>
         <a class="nav-download" href="./?lang=<?= $lang ?>#downloads">Download</a>
       </nav>
       <nav class="languages" aria-label="<?= $t('Lingua', 'Language') ?>">
@@ -45,7 +62,7 @@ $t = static fn(string $it, string $en): string => $english ? $en : $it;
       <div class="section-heading">
         <p class="eyebrow">BIRDESK &amp; SMARTASSIST</p>
         <h1 id="privacy-title"><?= $t('Informativa sulla privacy', 'Privacy Policy') ?></h1>
-        <p><?= $t('Software open source senza telemetria, senza tracciamento e con sessioni solo su consenso dell’utente.', 'Open-source software with zero telemetry, no tracking, and user-consented sessions only.') ?></p>
+        <p><?= $t('Software open source sviluppato da BISPED Piombino senza telemetria, senza tracciamento e con sessioni solo su consenso dell’utente.', 'Open-source software developed by BISPED Piombino with zero telemetry, no tracking, and user-consented sessions only.') ?></p>
       </div>
 
       <article class="card">
@@ -68,12 +85,12 @@ $t = static fn(string $it, string $en): string => $english ? $en : $it;
 
       <article class="card">
         <h3><?= $t('3. Gestionale locale SmartAssist', '3. Local Store Workspace (SmartAssist)') ?></h3>
-        <p><?= $t('SmartAssist funziona su singolo PC o rete locale LAN. Gli installer ufficiali sono distribuiti senza database clienti (data_included: false) e generano un database locale al primo avvio, senza inviare dati a server esterni.', 'SmartAssist runs locally on a single PC or private LAN. Official installers ship with zero customer data (data_included: false) and initialize a fresh local database on first launch without external cloud sync.') ?></p>
+        <p><?= $t('SmartAssist funziona su singolo PC o rete locale LAN per clienti, ticketing e riparazioni. Gli installer ufficiali partono con un database locale vuoto, senza dati precaricati e senza inviare archivi a server esterni.', 'SmartAssist runs locally on a single PC or private LAN for customers, ticketing, and repairs. Official installers initialize a fresh local database with zero preloaded customer records and no external cloud sync.') ?></p>
       </article>
 
       <article class="card">
         <h3><?= $t('4. Portale download e firma del codice', '4. Download Portal and Code Signing') ?></h3>
-        <p><?= $t('Questo sito non utilizza cookie né JavaScript e verifica l’integrità dei file tramite SHA-256.', 'This website uses no cookies and no JavaScript, and verifies released downloads using SHA-256 checksums.') ?></p>
+        <p><?= $t('Questo sito non utilizza cookie di profilazione né JavaScript e verifica l’integrità dei file tramite impronte SHA-256.', 'This website uses no tracking cookies and no JavaScript, and verifies released downloads using SHA-256 checksums.') ?></p>
         <p>Free code signing provided by <a href="https://signpath.io" rel="noopener noreferrer">SignPath.io</a>, certificate by <a href="https://signpath.org" rel="noopener noreferrer">SignPath Foundation</a>.</p>
         <p><a class="text-link" href="https://github.com/bispednet/birdesk/blob/main/PRIVACY.md" rel="noopener noreferrer">PRIVACY.md (GitHub)</a> · <a class="text-link" href="https://github.com/bispednet/birdesk/blob/main/CODE_SIGNING_POLICY.md" rel="noopener noreferrer">CODE_SIGNING_POLICY.md (GitHub)</a></p>
       </article>
@@ -82,9 +99,11 @@ $t = static fn(string $it, string $en): string => $english ? $en : $it;
     </section>
 
     <footer>
-      <div><strong>BIRDESK</strong><span><?= $t('L’assistenza remota di BISPED.', 'Remote support by BISPED.') ?></span></div>
-      <a href="tel:+39056531136">BISPED · 0565 31136</a>
+      <div><strong>BIRDESK · BISPED</strong><span><?= $t('Negozio e laboratorio IT a Piombino — oltre 20.000 clienti.', 'IT store &amp; repair lab in Piombino, Italy — 20,000+ customers.') ?></span></div>
+      <a href="https://bisped.net/" rel="noopener noreferrer">bisped.net</a>
+      <a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer">GitHub</a>
       <a href="privacy.php?lang=<?= $lang ?>">Privacy</a>
+      <a href="tel:+39056531136">0565 31136</a>
       <span>IT / EN · Windows</span>
     </footer>
   </main>

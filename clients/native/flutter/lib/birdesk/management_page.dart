@@ -74,13 +74,18 @@ Future<void> _exportFile(BuildContext context, String url, String name) async {
             .invokeMethodWithResult<bool>('export_file', {'path': source.path});
         if (saved == true && context.mounted)
           _message(
-              context, 'Il file è stato salvato nella destinazione scelta.');
+              context,
+              BirdeskI18n.tr(
+                'File salvato nella destinazione scelta.',
+                'File saved to the selected destination.',
+              ));
       } finally {
         gFFI.ffiModel.endAndroidDocumentPicker();
       }
     } else {
       final destination = await FilePicker.platform.saveFile(
-          dialogTitle: 'Esporta da birdesk',
+          dialogTitle:
+              BirdeskI18n.tr('Esporta da birdesk', 'Export from birdesk'),
           fileName: name,
           type: FileType.custom,
           allowedExtensions: [name.endsWith('.csv') ? 'csv' : 'xml']);
@@ -88,13 +93,21 @@ Future<void> _exportFile(BuildContext context, String url, String name) async {
         await File(destination).writeAsBytes(data.takeBytes(), flush: true);
         if (context.mounted)
           _message(
-              context, 'Il file è stato salvato nella destinazione scelta.');
+              context,
+              BirdeskI18n.tr(
+                'File salvato nella destinazione scelta.',
+                'File saved to the selected destination.',
+              ));
       }
     }
   } catch (_) {
     if (context.mounted)
-      _message(context,
-          'Esportazione non riuscita. Verifica accesso, permessi di salvataggio e connessione.');
+      _message(
+          context,
+          BirdeskI18n.tr(
+            'Esportazione non riuscita. Verifica accesso, permessi e connessione.',
+            'Export failed. Verify sign-in status, folder permissions, and network connection.',
+          ));
   } finally {
     client.close();
     if (staging != null) {
@@ -269,11 +282,11 @@ Future<void> openBirdeskManagement(BuildContext context) async {
           child: Text(
             BirdeskI18n.tr(
               'Impossibile contattare il gestionale all’indirizzo:\n${policy.origin}\n\n'
-              '• Modalità Standalone (PC singolo): verifica che smartassist-store sia avviato su questo PC.\n'
-              '• Modalità Rete LAN: verifica che il server aziendale/NAS sia acceso e l’indirizzo corretto.',
-              'Unable to reach SmartAssist Store at:\n${policy.origin}\n\n'
-              '• Standalone mode (single PC): ensure smartassist-store is running locally.\n'
-              '• LAN Network mode: check that your shop server/NAS is online and the URL is right.',
+              '• Modalità locale (PC singolo): verifica che il servizio SmartAssist sia avviato su questo PC.\n'
+              '• Modalità rete LAN: verifica che il server aziendale sia acceso e l’indirizzo corretto.',
+              'Unable to reach SmartAssist at:\n${policy.origin}\n\n'
+              '• Local mode (single PC): ensure the SmartAssist service is running on this PC.\n'
+              '• LAN mode: check that your shop server is online and the URL is correct.',
             ),
             style: const TextStyle(height: 1.45),
           ),
@@ -290,8 +303,8 @@ Future<void> openBirdeskManagement(BuildContext context) async {
                 DesktopTabPage.onAddSetting(initialPage: SettingsTabKey.account);
               },
               child: Text(BirdeskI18n.tr(
-                'Configura Standalone / Rete',
-                'Configure Standalone / LAN',
+                'Configura connessione',
+                'Configure connection',
               )),
             ),
           ElevatedButton(

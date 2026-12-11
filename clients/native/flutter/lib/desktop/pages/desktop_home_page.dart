@@ -384,7 +384,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           closeButton: true,
           help: isToUpdate ? 'Changelog' : null,
           link: isToUpdate
-              ? 'https://bisped.net/assistenza/'
+              ? 'https://rd.bisped.net/'
               : null);
     }
     if (systemError.isNotEmpty) {

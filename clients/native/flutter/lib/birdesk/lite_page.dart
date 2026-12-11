@@ -261,8 +261,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                 const SizedBox(height: 14),
                 Text(
                   BirdeskI18n.tr(
-                    'Rete P2P / Relay VPS configurata',
-                    'Configured P2P / VPS Relay Network',
+                    'Server di assistenza configurato',
+                    'Configured Support Server',
                   ),
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w700),
@@ -287,8 +287,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                 const SizedBox(height: 6),
                 Text(
                   BirdeskI18n.tr(
-                    'Il relay VPS instrada solo pacchetti cifrati quando il collegamento P2P diretto è bloccato.',
-                    'The VPS relay only forwards encrypted traffic whenever direct P2P hole-punching is blocked.',
+                    'Il server instrada esclusivamente traffico cifrato end-to-end.',
+                    'The support server forwards end-to-end encrypted traffic only.',
                   ),
                   style: TextStyle(fontSize: 11, color: p.muted, height: 1.35),
                 ),
@@ -718,8 +718,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
               Expanded(
                 child: Text(
                   BirdeskI18n.tr(
-                    'La password scade automaticamente a fine sessione o alla chiusura. Nessun accesso non presidiato.',
-                    'The session password expires when you close the app or end support. No unattended backdoor.',
+                    'La password scade automaticamente a fine sessione o alla chiusura. Nessun accesso non autorizzato.',
+                    'The session password expires when you close the app or end support. No unattended access.',
                   ),
                   style: TextStyle(fontSize: 11, color: p.muted, height: 1.35),
                 ),
@@ -793,7 +793,7 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                 'Technician connected · $_connections')
             : online
                 ? BirdeskI18n.tr('Pronto a ricevere', 'Ready to connect')
-                : BirdeskI18n.tr('In attesa del server', 'Waiting for relay');
+                : BirdeskI18n.tr('In attesa del server', 'Connecting to server');
     final statusColor = _connections > 0
         ? p.red
         : online

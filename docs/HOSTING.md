@@ -65,20 +65,16 @@ directory dati.
 | `birdesk-downloads` | origine HTTP con Caddy | `http://127.0.0.1:8080/` e `/assistenza/` |
 | `birdesk-relay` | server ID e relay, profilo WSS | attivo, listener 21115–21119 solo su `127.0.0.1` |
 
-La pagina iniziale ha un catalogo vuoto firmato e indica che il download è in
-preparazione. La relativa chiave privata non viene conservata. Prima del primo
-rilascio sostituire la chiave pubblica in `private/downloads/config.php` con quella
-del publisher e trasferire il catalogo firmato corrispondente. Non sono inclusi
-client Windows compilati, firmati o collaudati; non pubblicare file dimostrativi.
+La pagina pubblica espone Birdesk Lite, Birdesk Technician, SmartAssist e l'informativa
+privacy su **https://rd.bisped.net**, leggendo il catalogo firmato dal percorso
+privato configurato in `private/downloads/config.php`. Le build ufficiali di
+distribuzione pubblica sono firmate prima della promozione al canale stabile.
 Seguire la procedura del [modulo PHP](../distribution/bisped-downloads/README.md).
 
-La pagina prodotto include Lite, Technician, SmartAssist, la procedura di assistenza
-e il catalogo download, in italiano e inglese. È pubblicata su
-**https://rd.bisped.net**, con HTTPS verificato l'8 dicembre 2026;
-l'origine pubblica del tunnel è `https://rd.yed1z.ai`.
-L'origine Caddy ascolta solo su loopback e accetta l'header Host pubblico inoltrato
-dal tunnel. I DNS di `bisped.net` sono esterni a Cloudflare: il CNAME nel pannello
-Host.it e il Custom Hostname HTTPS su Cloudflare sono configurati e attivi.
+La pagina prodotto include presentazione BISPED Piombino, istruzioni in italiano e
+inglese, metadati Open Graph / SEO, `robots.txt` e `sitemap.xml`. Il traffico TLS
+termina su Cloudflare davanti al tunnel verso l'origine Caddy locale su loopback;
+i record DNS di `bisped.net` restano gestiti dal pannello autoritativo configurato.
 
 Il kit Windows e il prompt sono serviti sotto `/build/`, esclusivamente dalla
 directory pubblicabile `runtime/downloads/build`, separata dal catalogo firmato.
@@ -116,35 +112,19 @@ permessi 0700. Il certificato account può essere inserito in
 chmod 600 /home/funoy/.cloudflared/cert.pem
 ```
 
-Il tunnel dedicato `birdesk-rd` è gestito dall'account di `yed1z.ai`. Il record
-proxied `rd.yed1z.ai` punta a questo tunnel; l'origine HTTP è
-**`http://127.0.0.1:8080`**. La porta 8080 resta locale. Il servizio standard
-`cloudflared.service`, installato con il comando ufficiale `cloudflared service
-install`, è abilitato all'avvio e usa `/etc/cloudflared/config.yml`. La copia di
-preparazione è in `~/.cloudflared/config.yml`; le credenziali JSON del tunnel
-rimangono in `~/.cloudflared`, con permessi 0600. Il file di configurazione attivo
-include gli hostname `rd.yed1z.ai` e `rd.bisped.net`, seguiti da un catch-all 404.
-Tutti questi file rimangono nei percorsi standard, fuori dal repository Birdesk.
+Il tunnel dedicato `birdesk-rd` inoltra il traffico HTTPS verso l'origine locale
+**`http://127.0.0.1:8080`**. La porta 8080 resta in ascolto solo su loopback. Il servizio
+standard `cloudflared.service`, installato con `cloudflared service install`, è
+abilitato all'avvio e usa `/etc/cloudflared/config.yml`. La preparazione in
+`~/.cloudflared/` mantiene credenziali JSON con permessi 0600 fuori dal repository.
+Il file di configurazione attivo accetta `rd.bisped.net` seguito da un catch-all 404.
 
-Il certificato account consente di amministrare i tunnel. Per modificare i Custom
-Hostnames via API serve inoltre il permesso `SSL and Certificates Write` sulla
-zona `yed1z.ai`. Il token usato per questa operazione amministrativa non è stato
-salvato nella configurazione del progetto o del servizio; Cloudflared continua
-a usare le proprie credenziali JSON. La configurazione finale è:
+1. Nel pannello DNS di `bisped.net`: record CNAME `rd` verso il Custom Hostname
+   del tunnel configurato su Cloudflare (`<tunnel-origin>`).
+2. In Cloudflare SSL/TLS → Custom Hostnames: `rd.bisped.net` con certificato
+   gestito e origine personalizzata `<tunnel-origin>`.
 
-1. Nel pannello Host.it che gestisce il DNS di `bisped.net`: CNAME `rd` verso
-   `rd.yed1z.ai`, mantenendo il TTL predefinito. Il risultato deve essere il nome
-   completo `rd.bisped.net`. Se esiste già un A/AAAA con quel preciso nome,
-   sostituire quella voce con il CNAME.
-2. Nel pannello Cloudflare di `yed1z.ai`, SSL/TLS → Custom Hostnames:
-   `rd.bisped.net`, con origine personalizzata `rd.yed1z.ai`, certificato gestito
-   da Cloudflare e validazione HTTP. La modifica riguarda questo singolo hostname.
-
-Il Custom Hostname permette il certificato HTTPS sul nome esterno; l'origine
-personalizzata indirizza le richieste al tunnel Birdesk dedicato. Hostname e
-certificato risultano `active`. Sono stati verificati DNS, certificato TLS,
-contenuto IT/EN, asset, protezione dei percorsi privati e layout su desktop/mobile
-direttamente su `rd.bisped.net`. I rapporti sono in `runtime/logs`.
+Hostname e certificato risultano `active` su `rd.bisped.net`.
 Riferimento: [Custom Hostnames e origini personalizzate](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/domain-support/create-custom-hostnames/).
 
 ```sh

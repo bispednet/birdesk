@@ -1,8 +1,9 @@
 # Installazione per il sistemista
 
-Questa guida riguarda i pacchetti generati dai sorgenti rc.3. La procedura per
-generarli è in [BUILD.md](BUILD.md). I dati originali sono nello ZIP riservato
-`SmartAssist-Dati-Importazione.zip`, separato dai programmi e dal sito pubblico.
+Questa guida copre l'installazione dei pacchetti generati dai sorgenti. La
+procedura per compilarli è in [BUILD.md](BUILD.md). I dati privati di un
+punto vendita esistente non fanno mai parte delle release pubbliche e vengono
+gestiti separatamente tramite archivi di importazione dedicati.
 
 ## 1. Scegliere cosa installare
 
@@ -25,7 +26,7 @@ Sistema previsto: Windows 10/11 o Windows Server 2019 e successivi, x64.
 Per il servizio automatico è richiesto .NET Framework 4.8, mantenuto aggiornato
 con il sistema operativo.
 
-1. Eseguire `SmartAssist-Setup-2.0.0-rc.3-windows-x64.exe`.
+1. Eseguire `SmartAssist-Setup-<versione>-windows-x64.exe`.
 2. Scegliere uso su singola postazione oppure server LAN del negozio.
 3. Per una nuova installazione con i dati esistenti, selezionare lo ZIP di
    importazione **prima del primo avvio**. Il setup verifica struttura e digest;
@@ -46,7 +47,7 @@ i comandi del gestore sono descritti in
 
 ## 3. Server teleassistenza su Windows
 
-Eseguire `BirdeskServer-Setup-2.0.0-rc.3-windows-x64.exe` e scegliere il profilo:
+Eseguire `BirdeskServer-Setup-<versione>-windows-x64.exe` e scegliere il profilo:
 
 - **Monolith:** gestionale e servizi remoti integrati. Configurare il nome HTTPS,
   il proxy e l'account iniziale; importare i dati prima del primo avvio se necessari.
@@ -161,13 +162,12 @@ installazione, riavvio, ID persistente, rotazione password, trasferimento file,
 tasti speciali, sessioni contemporanee e aggiornamento. Il collaudo riguarda gli
 eseguibili esatti che verranno consegnati.
 
-## 6. Sezione Assistenza di bisped.net
+## 6. Portale download (`rd.bisped.net` o `/assistenza/`)
 
 Copiare il modulo [bisped-downloads](../distribution/bisped-downloads/README.md)
-nella sezione PHP del sito e aggiungere al menu il collegamento `/assistenza/`.
+nella radice web configurata (come `rd.bisped.net` oppure `/assistenza/`).
 Configurare l'archivio privato delle release fuori dalla cartella pubblica.
-La pagina legge il catalogo firmato e mostra le nuove versioni dopo la loro
-pubblicazione. I sorgenti corrispondenti sono scaricabili dallo stesso sito.
+La pagina legge il catalogo firmato e mostra automaticamente le ultime versioni di
+Lite, Technician e SmartAssist, rimandando a GitHub per il codice sorgente.
 
-Il pacchetto dati clienti/interventi non deve essere copiato sul sito. Il modulo
-pubblico distribuisce Lite; il pacchetto Technician resta per gli operatori.
+Gli archivi dati privati dei punti vendita restano sempre separati dai pacchetti pubblici.

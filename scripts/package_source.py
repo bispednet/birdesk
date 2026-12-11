@@ -433,7 +433,7 @@ def package(output, client_settings=None):
                     "Aprire birdesk/README.md e birdesk/docs/INSTALLAZIONE.md.\n"
                     "Il progetto genera gli installer del gestionale e del server, oltre ai client Lite e Technician.\n"
                     "distribution/bisped-downloads contiene il modulo PHP per Assistenza su bisped.net.\n"
-                    "Per il kit Windows: leggere birdesk/docs/WINDOWS-BUILD-KIT.txt e il prompt incluso.\n"
+                    "Per la compilazione Windows: leggere birdesk/docs/BUILD.md e birdesk/docs/WINDOWS-BUILD-KIT.txt.\n"
                     "Questo archivio non contiene database operativi o dati clienti/interventi.\n"
                     "Questo archivio contiene sorgenti, non eseguibili Windows già compilati o firmati.\n"
                     "Le verifiche effettivamente eseguite sono descritte in docs/COLLAUDO.md.\n"

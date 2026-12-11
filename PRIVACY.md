@@ -27,7 +27,7 @@ Official pages:
 - **Clipboard & File Transfer**: Files or clipboard contents are transmitted only when actively triggered during an approved remote support session.
 
 ### 4. Local Store Management (SmartAssist)
-- **Local-first storage**: SmartAssist installs as a standalone local PC service or local LAN server. Official installers ship with `data_included: false` and initialize an empty SQLite database on first run.
+- **Local-first storage**: SmartAssist installs as a standalone local PC service or local LAN server for customer records, service tickets, and repairs. Official installers ship with zero preloaded customer records and initialize a fresh SQLite database on first run.
 - **No external cloud sync**: Customer and repair records remain strictly on the operator's PC or local LAN and are never sent to external servers or `rd.bisped.net`.
 
 ### 5. Download Portal (`https://rd.bisped.net/`)
@@ -65,7 +65,7 @@ Pagine ufficiali:
 - **File e appunti**: il trasferimento file o appunti avviene solo su comando esplicito durante una sessione attiva autorizzata.
 
 ### 4. Gestionale locale (SmartAssist)
-- **Database solo locale**: SmartAssist si installa su singolo PC o rete locale LAN. Gli installer ufficiali sono distribuiti senza dati (`data_included: false`) e creano un database vuoto al primo avvio.
+- **Database solo locale**: SmartAssist si installa su singolo PC o rete locale LAN per clienti, ticketing e riparazioni. Gli installer ufficiali sono distribuiti senza dati precaricati e creano un database nuovo al primo avvio.
 - **Nessuna sincronizzazione cloud esterna**: i dati di clienti e interventi restano esclusivamente sul PC o sulla rete locale dell'operatore e non vengono inviati a server esterni né a `rd.bisped.net`.
 
 ### 5. Sito dei download (`https://rd.bisped.net/`)

@@ -17,9 +17,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-downlo
 Il comando prepara vcpkg e bridge, compila Lite, Technician e il setup SmartAssist
 senza dati e raccoglie i tre prodotti, i metadati, i digest e i sorgenti
 corrispondenti in `runtime/packages/Birdesk-Download-Windows-*.zip`.
-`docs/PROMPT-WINDOWS-BUILD.txt` è il prompt completo per l'agente Windows.
-Gli eseguibili Development sono anteprime non firmate; Production richiede il
-certificato dell'editore e produce candidati ancora da collaudare.
+Consultare [WINDOWS-BUILD-KIT.txt](WINDOWS-BUILD-KIT.txt) per i parametri rapidi del kit.
+Gli eseguibili Development sono anteprime non firmate; Production richiede una
+configurazione di firma valida per generare le build firmate.
 
 ## Windows: gestionale e server
 
@@ -39,10 +39,11 @@ powershell -NoProfile -File scripts/build-server.ps1 -Mode Production -Product A
 server remoto. Gli output sono i setup `SmartAssist-Setup-<version>-windows-x64.exe`
 e `BirdeskServer-Setup-<version>-windows-x64.exe`.
 
-Per firmare i prodotti impostare nel processo di build
-`BIRDESK_SIGNING_PFX_BASE64` e `BIRDESK_SIGNING_PFX_PASSWORD`, usando il certificato
-dell'editore. Non salvarli nei sorgenti. `-Mode Development` produce artefatti
-marcati `UNSIGNED-DEVELOPMENT` per il collaudo e non li pubblica.
+Per firmare i prodotti impostare nel processo di build `BIRDESK_SIGNING_THUMBPRINT`
+(Certum Open Source / SimplySign / Windows Certificate Store) oppure le variabili
+`BIRDESK_SIGNING_PFX_BASE64` e `BIRDESK_SIGNING_PFX_PASSWORD`. Non salvarli nei sorgenti.
+`-Mode Development` produce pacchetti marcati `UNSIGNED-DEVELOPMENT` per prove locali.
+Le build ufficiali su GitHub Actions supportano anche SignPath Foundation.
 
 Il setup viene generato dai file in `infra/deploy/windows/`. La build ricompila
 il portale e lo incorpora negli eseguibili Rust; non distribuisce Node come

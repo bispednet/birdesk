@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /download.php
+
+Sitemap: https://rd.bisped.net/sitemap.xml

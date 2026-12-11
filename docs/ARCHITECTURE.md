@@ -1,6 +1,6 @@
 # Architettura birdesk
 
-> Per distribuzione e criteri di rilascio rc.3 consultare [INSTALLAZIONE.md](INSTALLAZIONE.md). [MANUALE.md](MANUALE.md) e [MANUTENZIONE.md](MANUTENZIONE.md) descrivono uso e limiti dei profili.
+> Per distribuzione e installazione consultare [INSTALLAZIONE.md](INSTALLAZIONE.md). [MANUALE.md](MANUALE.md) e [MANUTENZIONE.md](MANUTENZIONE.md) descrivono uso operativo, backup e limiti dei profili.
 
 ## Monolite integrato (`birdesk-server`)
 

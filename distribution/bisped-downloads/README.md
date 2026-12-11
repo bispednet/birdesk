@@ -1,6 +1,6 @@
 # BIRDESK · Pagina prodotto e download / Product page and downloads
 
-Modulo PHP indipendente con presentazione di BIRDESK Lite, Technician e del gestionale SmartAssist, istruzioni per ricevere assistenza e download in italiano e inglese. Può essere servito alla radice di un sottodominio, come `rd.bisped.net`, oppure sotto `/assistenza/`. Legge un catalogo locale firmato a ogni richiesta e mostra automaticamente la versione più recente per ciascun prodotto, piattaforma e architettura.
+Modulo PHP indipendente con presentazione di BIRDESK Lite, Technician e del gestionale SmartAssist, istruzioni per ricevere assistenza, informativa privacy (`privacy.php`), file SEO (`robots.txt`, `sitemap.xml`, `assets/og-preview.png`) e download in italiano e inglese. Può essere servito alla radice di un sottodominio, come `rd.bisped.net`, oppure sotto `/assistenza/`. Legge un catalogo locale firmato a ogni richiesta e mostra automaticamente la versione più recente per ciascun prodotto, piattaforma e architettura.
 
 Il modulo non contiene eseguibili pronti, chiavi o credenziali reali. Il catalogo stabile richiede eseguibili firmati; il canale esplicito `preview` ammette build non firmate, indicate come tali nella pagina. Il gestionale richiede la dichiarazione `data_included: false`. Firma del catalogo, firma Authenticode e collaudo Windows restano verifiche distinte.
 
@@ -15,7 +15,7 @@ Servono PHP **8.2 o successivo a 64 bit**, estensioni `sodium`, `json` e `hash`,
 | `/srv/bisped-downloads/releases/` | `manifest.json`, client e sorgenti | Lettura per PHP; scrittura solo per chi pubblica |
 | `/var/www/bisped.net/assistenza/` | Solo il contenuto della cartella `public/` | Pubblico tramite HTTPS |
 
-1. Copia il modulo in una directory privata e il contenuto di `public/` nella cartella `assistenza` del sito. Conserva insieme `index.php`, `download.php`, `bootstrap.php` e `assets/`.
+1. Copia il modulo in una directory privata e il contenuto di `public/` nella radice web configurata (`rd.bisped.net` o `/assistenza/`). Conserva insieme `index.php`, `download.php`, `privacy.php`, `bootstrap.php`, `robots.txt`, `sitemap.xml` e `assets/`.
 2. Copia `config.example.php` fuori dalla radice pubblica. Imposta `storage_dir` con il percorso assoluto del catalogo e `public_key` con la chiave pubblica Ed25519 Base64 del rilascio. **La chiave privata resta sulla macchina di pubblicazione.**
 3. Rendi disponibili al processo PHP queste due variabili d'ambiente:
 

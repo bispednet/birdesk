@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://rd.bisped.net/</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://rd.bisped.net/"/>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://rd.bisped.net/?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://rd.bisped.net/"/>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://rd.bisped.net/privacy.php</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/privacy.php"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/privacy.php?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://rd.bisped.net/privacy.php"/>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://rd.bisped.net/privacy.php?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/privacy.php"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/privacy.php?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://rd.bisped.net/privacy.php"/>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+</urlset>
