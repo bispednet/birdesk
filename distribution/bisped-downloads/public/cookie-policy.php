@@ -97,6 +97,12 @@ $hasConsent = Http::hasConsent();
                 <td><?= $t('180 giorni', '180 days') ?></td>
               </tr>
               <tr>
+                <td><code>birdesk_session</code></td>
+                <td>rd.bisped.net (1ª parte)</td>
+                <td><?= $t('Cookie tecnico strettamente necessario di sessione autenticata (impostato solo quando effettui l’accesso al portale Account).', 'Strictly necessary authenticated session cookie (set only if you sign in to the Account portal).') ?></td>
+                <td><?= $t('14 giorni / logout', '14 days / sign-out') ?></td>
+              </tr>
+              <tr>
                 <td><code>__cf_bm</code> / <code>cf_clearance</code></td>
                 <td>Cloudflare (tecnico)</td>
                 <td><?= $t('Eventuali cookie tecnici di sicurezza infrastrutturale anti-bot e protezione DDoS.', 'Infrastructure-level anti-abuse and DDoS security cookies when required by edge protection.') ?></td>

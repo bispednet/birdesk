@@ -2,7 +2,9 @@ import 'dart:ui' as ui;
 
 import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_hbb/common/widgets/address_book.dart';
+import 'package:flutter_hbb/birdesk/address_book_page.dart';
+import 'package:flutter_hbb/birdesk/address_book_store.dart';
+import 'package:flutter_hbb/common/widgets/address_book.dart' show hideAbTagsPanel;
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/my_group.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
@@ -12,7 +14,6 @@ import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/desktop/widgets/material_mod_popup_menu.dart'
     as mod_menu;
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
-import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 
 import 'package:flutter_hbb/models/peer_tab_model.dart';
@@ -55,12 +56,8 @@ class _PeerTabPageState extends State<PeerTabPage>
       menuPadding: _menuPadding(),
     )),
     _TabEntry(
-        AddressBook(
-          menuPadding: _menuPadding(),
-        ),
-        ({dynamic hint}) => gFFI.abModel.pullAb(
-            force: hint == null ? ForcePullAb.listAndCurrent : null,
-            quiet: false)),
+        const BirdeskAddressBookPage(compact: true),
+        ({dynamic hint}) => BirdeskAddressBookStore.instance.syncNow()),
     _TabEntry(
       MyGroup(
         menuPadding: _menuPadding(),
@@ -574,6 +571,9 @@ class _PeerTabPageState extends State<PeerTabPage>
 
   List<Widget> _landscapeRightActions(BuildContext context) {
     final model = Provider.of<PeerTabModel>(context);
+    if (model.currentTab == PeerTabIndex.ab.index) {
+      return const [];
+    }
     return [
       const PeerSearchBar().marginOnly(right: 13),
       _createRefresh(
@@ -602,6 +602,9 @@ class _PeerTabPageState extends State<PeerTabPage>
 
   List<Widget> _portraitRightActions(BuildContext context) {
     final model = Provider.of<PeerTabModel>(context);
+    if (model.currentTab == PeerTabIndex.ab.index) {
+      return const [];
+    }
     final screenWidth = MediaQuery.of(context).size.width;
     final leftIconSize = Theme.of(context).iconTheme.size ?? 24;
     final leftActionsSize =

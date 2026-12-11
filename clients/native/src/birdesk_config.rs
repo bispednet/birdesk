@@ -37,10 +37,10 @@ pub fn apply() {
         hard.insert("conn-type".to_owned(), "incoming".to_owned());
         drop(hard);
         let mut settings = config::OVERWRITE_SETTINGS.write().unwrap();
-        // Installing the service does not silently opt the customer into unattended access.
+        // Lite allows one-time passwords by default and optional user-set fixed passwords for incoming support.
         settings.insert(
             "verification-method".to_owned(),
-            "use-temporary-password".to_owned(),
+            "use-both-passwords".to_owned(),
         );
         settings.insert("temporary-password-length".to_owned(), "10".to_owned());
         settings.insert("allow-numeric-one-time-password".to_owned(), "N".to_owned());
@@ -49,10 +49,6 @@ pub fn apply() {
         settings.insert("allow-hide-cm".to_owned(), "N".to_owned());
         let mut built = config::BUILTIN_SETTINGS.write().unwrap();
         built.insert("disable-change-id".to_owned(), "Y".to_owned());
-        built.insert(
-            "disable-change-permanent-password".to_owned(),
-            "Y".to_owned(),
-        );
     }
     // Technician keeps the explicit per-device unattended flow. No password is embedded.
 }

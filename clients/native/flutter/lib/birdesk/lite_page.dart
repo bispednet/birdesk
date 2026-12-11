@@ -8,6 +8,7 @@ import '../models/platform_model.dart';
 import '../mobile/pages/server_page.dart' as mobile;
 import 'birdesk_i18n.dart';
 import 'bisped_ui.dart';
+import 'technician_switcher.dart';
 
 /// The Lite screen uses only native receive/service functions. No remote ID field exists.
 class BirdeskLitePage extends StatefulWidget {
@@ -20,7 +21,7 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
     with WindowListener, WidgetsBindingObserver {
   Timer? _timer;
   bool _rotateOnReturn = false;
-  bool _ready = false, _polling = false, _busy = false, _service = false;
+  bool _ready = false, _polling = false, _busy = false, _service = false, _hasFixedPassword = false;
   String _password = '', _error = '', _startup = 'unavailable';
   int _status = 0, _connections = 0;
 
@@ -81,6 +82,7 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
       final password = await bind.mainBirdeskTemporaryPassword();
       final startup = await bind.mainGetCommon(key: 'birdesk-autostart-state');
       final service = await bind.mainGetCommon(key: 'birdesk-service-running');
+      final hasFixed = await bind.mainGetCommon(key: 'local-permanent-password-set');
       if (!mounted) return;
       setState(() {
         _status = (status['status_num'] as num?)?.toInt() ?? 0;
@@ -92,6 +94,7 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
         _password = password;
         _startup = startup;
         _service = service == 'true';
+        _hasFixedPassword = hasFixed == 'true';
         _error = '';
       });
     } catch (_) {
@@ -124,6 +127,183 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _openFixedPasswordDialog(BuildContext context) async {
+    final p = BispedPalette.of(context);
+    final pwdCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    var obscure = true;
+    var saving = false;
+    String? validationError;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlgState) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 20, color: p.red),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(BirdeskI18n.tr(
+                  'Password fissa',
+                  'Fixed password',
+                )),
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  BirdeskI18n.tr(
+                    'Facoltativa: ti permette di accedere sempre con la stessa password quando lasci questo PC acceso.',
+                    'Optional: lets a technician connect anytime with a permanent password while this PC is on.',
+                  ),
+                  style: TextStyle(fontSize: 12, color: p.muted, height: 1.35),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pwdCtrl,
+                  obscureText: obscure,
+                  enabled: !saving,
+                  decoration: InputDecoration(
+                    labelText: BirdeskI18n.tr('Nuova password fissa', 'New fixed password'),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                        size: 18,
+                      ),
+                      onPressed: () => setDlgState(() => obscure = !obscure),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confirmCtrl,
+                  obscureText: obscure,
+                  enabled: !saving,
+                  decoration: InputDecoration(
+                    labelText: BirdeskI18n.tr('Conferma password', 'Confirm password'),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                if (validationError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    validationError!,
+                    style: TextStyle(fontSize: 11.5, color: p.red, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            if (_hasFixedPassword)
+              TextButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setDlgState(() {
+                          saving = true;
+                          validationError = null;
+                        });
+                        final ok = await bind.mainSetPermanentPasswordWithResult(password: '');
+                        if (!dlgCtx.mounted) return;
+                        if (ok) {
+                          Navigator.pop(dlgCtx);
+                          await _refresh();
+                          if (mounted) {
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              SnackBar(
+                                content: Text(BirdeskI18n.tr(
+                                  'Password fissa rimossa.',
+                                  'Fixed password cleared.',
+                                )),
+                              ),
+                            );
+                          }
+                        } else {
+                          setDlgState(() {
+                            saving = false;
+                            validationError = BirdeskI18n.tr(
+                              'Impossibile rimuovere la password fissa ora.',
+                              'Could not clear fixed password right now.',
+                            );
+                          });
+                        }
+                      },
+                child: Text(BirdeskI18n.tr('Rimuovi', 'Clear'), style: TextStyle(color: p.red)),
+              ),
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dlgCtx),
+              child: Text(BirdeskI18n.tr('Annulla', 'Cancel')),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: p.red, foregroundColor: Colors.white),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final pwd = pwdCtrl.text.trim();
+                      final confirm = confirmCtrl.text.trim();
+                      if (pwd.length < 6) {
+                        setDlgState(() => validationError = BirdeskI18n.tr(
+                              'Inserisci almeno 6 caratteri.',
+                              'Enter at least 6 characters.',
+                            ));
+                        return;
+                      }
+                      if (pwd != confirm) {
+                        setDlgState(() => validationError = BirdeskI18n.tr(
+                              'Le due password non coincidono.',
+                              'Passwords do not match.',
+                            ));
+                        return;
+                      }
+                      setDlgState(() {
+                        saving = true;
+                        validationError = null;
+                      });
+                      final ok = await bind.mainSetPermanentPasswordWithResult(password: pwd);
+                      if (!dlgCtx.mounted) return;
+                      if (ok) {
+                        Navigator.pop(dlgCtx);
+                        await _refresh();
+                        if (mounted) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            SnackBar(
+                              content: Text(BirdeskI18n.tr(
+                                'Password fissa salvata.',
+                                'Fixed password saved.',
+                              )),
+                            ),
+                          );
+                        }
+                      } else {
+                        setDlgState(() {
+                          saving = false;
+                          validationError = BirdeskI18n.tr(
+                            'Il servizio non ha confermato il salvataggio.',
+                            'Service did not confirm saving the password.',
+                          );
+                        });
+                      }
+                    },
+              child: Text(BirdeskI18n.tr('Salva', 'Save')),
+            ),
+          ],
+        ),
+      ),
+    );
+    pwdCtrl.dispose();
+    confirmCtrl.dispose();
   }
 
   Future<void> _openOptionsDialog(BuildContext context, bool installed) async {
@@ -292,6 +472,18 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                   ),
                   style: TextStyle(fontSize: 11, color: p.muted, height: 1.35),
                 ),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(dlgCtx);
+                    showSwitchToTechnicianDialog(context, isInstalled: installed);
+                  },
+                  icon: Icon(Icons.swap_horiz_rounded, size: 17, color: p.red),
+                  label: Text(BirdeskI18n.tr(
+                    'Passa a birdesk Technician',
+                    'Switch to birdesk Technician',
+                  )),
+                ),
               ],
             ),
           ),
@@ -417,6 +609,66 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                     _ready ? () => _copyText(_password, copiedPwdMsg) : null,
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.surfaceAlt,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: _hasFixedPassword ? p.green.withOpacity(0.5) : p.border,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 16,
+                  color: _hasFixedPassword ? p.green : p.muted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        BirdeskI18n.tr('Password fissa', 'Fixed password'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.text,
+                        ),
+                      ),
+                      Text(
+                        _hasFixedPassword
+                            ? BirdeskI18n.tr('Attiva per accesso diretto', 'Active for direct access')
+                            : BirdeskI18n.tr('Non impostata (solo monouso)', 'Not set (one-time only)'),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: _hasFixedPassword ? p.green : p.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: p.red,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    minimumSize: const Size(0, 28),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: _ready ? () => _openFixedPasswordDialog(context) : null,
+                  child: Text(
+                    _hasFixedPassword
+                        ? BirdeskI18n.tr('Modifica', 'Edit')
+                        : BirdeskI18n.tr('Imposta', 'Set'),
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
           ),
           if (isDesktop) ...[
             const SizedBox(height: 12),
@@ -554,7 +806,7 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
   }
 
   Widget _buildRightGuidanceColumn(
-      BuildContext context, BispedPalette p, String id, bool online) {
+      BuildContext context, BispedPalette p, String id, bool online, bool installed) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -717,16 +969,66 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  BirdeskI18n.tr(
-                    'La password scade automaticamente a fine sessione o alla chiusura. Nessun accesso non autorizzato.',
-                    'The session password expires when you close the app or end support. No unattended access.',
-                  ),
+                  _hasFixedPassword
+                      ? BirdeskI18n.tr(
+                          'Password fissa attiva per questo PC. Puoi modificarla o rimuoverla in qualsiasi momento dal pannello a sinistra.',
+                          'A fixed password is active on this PC. You can change or remove it anytime from the panel on the left.',
+                        )
+                      : BirdeskI18n.tr(
+                          'La password scade automaticamente a fine sessione o alla chiusura. Nessun accesso non autorizzato.',
+                          'The session password expires when you close the app or end support. No unattended access.',
+                        ),
                   style: TextStyle(fontSize: 11, color: p.muted, height: 1.35),
                 ),
               ),
             ],
           ),
         ),
+        if (isDesktop) ...[
+          const SizedBox(height: 10),
+          BispedCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            backgroundColor: p.surface,
+            child: Row(
+              children: [
+                Icon(Icons.swap_horiz_rounded, size: 18, color: p.red),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        BirdeskI18n.tr('Devi controllare altri PC?', 'Need to control other PCs?'),
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.text),
+                      ),
+                      Text(
+                        BirdeskI18n.tr(
+                          'Passa a Technician con un clic: rubrica, desktop remoto e SmartAssist.',
+                          'Switch to Technician in one click: address book, remote control and SmartAssist.',
+                        ),
+                        style: TextStyle(fontSize: 10.5, color: p.muted, height: 1.3),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.text,
+                    side: BorderSide(color: p.borderStrong),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    minimumSize: const Size(0, 32),
+                  ),
+                  onPressed: () => showSwitchToTechnicianDialog(context, isInstalled: installed),
+                  child: Text(
+                    BirdeskI18n.tr('Passa a Technician', 'Switch to Technician'),
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (isAndroid) ...[
           const SizedBox(height: 12),
           OutlinedButton.icon(
@@ -878,7 +1180,7 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                           _buildLeftCredentialsColumn(
                               context, p, id, installed),
                           const SizedBox(height: 14),
-                          _buildRightGuidanceColumn(context, p, id, online),
+                          _buildRightGuidanceColumn(context, p, id, online, installed),
                         ],
                       ),
                     ),
@@ -904,7 +1206,7 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                         const SizedBox(width: 16),
                         Expanded(
                           child: _buildRightGuidanceColumn(
-                              context, p, id, online),
+                              context, p, id, online, installed),
                         ),
                       ],
                     ),

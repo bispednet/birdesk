@@ -2626,7 +2626,8 @@ impl Connection {
     }
 
     fn validate_password(&mut self, allow_permanent_password: bool) -> bool {
-        let allow_permanent_password = allow_permanent_password && !crate::birdesk_policy::LITE;
+        let allow_permanent_password =
+            allow_permanent_password && (!crate::birdesk_policy::LITE || Config::has_local_permanent_password());
         if password::temporary_enabled() {
             let password = password::temporary_password();
             if self.validate_password_plain(&password) {

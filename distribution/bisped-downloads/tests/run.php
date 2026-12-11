@@ -3,11 +3,17 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { exit(2); }
 require_once __DIR__ . '/Fixture.php';
+require_once dirname(__DIR__) . '/src/AccountsDb.php';
+require_once dirname(__DIR__) . '/src/Mailer.php';
 
+use Bisped\Downloads\AccountException;
+use Bisped\Downloads\AccountsConfig;
+use Bisped\Downloads\AccountsDb;
 use Bisped\Downloads\Catalog;
 use Bisped\Downloads\CatalogException;
 use Bisped\Downloads\Envelope;
 use Bisped\Downloads\Files;
+use Bisped\Downloads\Mailer;
 use Bisped\Downloads\Publisher;
 use Bisped\Downloads\SourceArchive;
 use Bisped\Downloads\Tests\Fixture;
@@ -261,6 +267,62 @@ try {
     test('source filenames cannot collide on Windows', function(Fixture $f): void {
         Fixture::sourceZip($f->root . '/source.zip', ['birdesk/readme.md' => 'case collision']);
         refuses(fn() => SourceArchive::validate($f->root . '/source.zip'), 'duplicate_source_member');
+    });
+    test('accounts DB registers, encrypts contact secrets, syncs LWW, and deletes cleanly', function(Fixture $f): void {
+        putenv('BISPED_ACCOUNTS_CONFIG=' . $f->root . '/accounts.php');
+        $cfg = AccountsConfig::load();
+        $db = new AccountsDb($cfg);
+        $user = $db->registerEmailUser('tech@bisped.net', 'Str0ngPass!', 'Tecnico Test');
+        $auth = $db->authenticateEmailUser('tech@bisped.net', 'Str0ngPass!');
+        check($auth['id'] === $user['id']);
+        $tok = $db->createApiToken($user['id'], 'Technician PC');
+        $tokenUser = $db->validateApiToken($tok['raw_token']);
+        check($tokenUser !== null && $tokenUser['email'] === 'tech@bisped.net');
+
+        $t1 = '2026-12-10T10:00:00.000000Z';
+        $t2 = '2026-12-11T10:00:00.000000Z';
+        $merged1 = $db->syncAddressBook($user['id'], [
+            ['id' => 'grp-1', 'name' => 'Negozio', 'sort_order' => 1, 'updated_at' => $t1],
+        ], [
+            ['id' => 'cnt-1', 'group_id' => 'grp-1', 'name' => 'PC-Cassa', 'birdesk_id' => '123456789', 'password' => 'Secret99!', 'description' => 'Cassa', 'updated_at' => $t1],
+        ]);
+        check(count($merged1['groups']) === 1 && $merged1['contacts'][0]['password'] === 'Secret99!');
+
+        // Stale update must not overwrite newer entry, newer update must win.
+        $merged2 = $db->syncAddressBook($user['id'], [], [
+            ['id' => 'cnt-1', 'group_id' => 'grp-1', 'name' => 'PC-Old', 'birdesk_id' => '123456789', 'password' => 'OldPass', 'description' => '', 'updated_at' => '2026-12-09T10:00:00.000000Z'],
+        ]);
+        check($merged2['contacts'][0]['name'] === 'PC-Cassa');
+
+        $merged3 = $db->syncAddressBook($user['id'], [], [
+            ['id' => 'cnt-1', 'group_id' => 'grp-1', 'name' => 'PC-Cassa-2', 'birdesk_id' => '123456789', 'password' => 'NewSecret88!', 'description' => 'Aggiornato', 'updated_at' => $t2],
+        ]);
+        check($merged3['contacts'][0]['name'] === 'PC-Cassa-2');
+        check($merged3['contacts'][0]['password'] === 'NewSecret88!');
+
+        // Two distinct users must be able to sync the same client UUIDs independently.
+        $user2 = $db->registerEmailUser('other@bisped.net', 'Str0ngPass2!', 'Altro Tecnico');
+        $otherMerged = $db->syncAddressBook($user2['id'], [
+            ['id' => 'grp-1', 'name' => 'Esterno', 'sort_order' => 1, 'updated_at' => $t2],
+        ], [
+            ['id' => 'cnt-1', 'group_id' => 'grp-1', 'name' => 'Altro-PC', 'birdesk_id' => '987654321', 'password' => 'Other77!', 'description' => '', 'updated_at' => $t2],
+        ]);
+        check($otherMerged['contacts'][0]['name'] === 'Altro-PC');
+        check($db->getAddressBook($user['id'])['contacts'][0]['name'] === 'PC-Cassa-2');
+
+        // Raw SQLite row must never hold plaintext contact password.
+        $rawPdo = new PDO('sqlite:' . $cfg->dbPath);
+        $rawEnc = (string) $rawPdo->query('SELECT password_enc FROM address_contacts WHERE id = "cnt-1" AND user_id = "' . $user['id'] . '"')->fetchColumn();
+        check($rawEnc !== '' && !str_contains($rawEnc, 'NewSecret88!') && str_starts_with($rawEnc, 'v1:'));
+
+        (new Mailer($cfg, $db))->notifyUser($user, 'login', 'it');
+        check(count($db->listNotifications($user['id'])) === 1);
+
+        $db->deleteUser($user2['id']);
+        $db->deleteUser($user['id']);
+        check($db->findUserByEmail('tech@bisped.net') === null);
+        check($db->validateApiToken($tok['raw_token']) === null);
+        putenv('BISPED_ACCOUNTS_CONFIG');
     });
 } finally {
     removeTree($testRoot);

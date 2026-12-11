@@ -32,9 +32,10 @@ Official pages:
 - **Local-first storage**: SmartAssist installs as a standalone local PC service or local LAN server for customer records, service tickets, and repairs. Official installers ship with zero preloaded customer records and initialize a fresh SQLite database on first run.
 - **No external cloud sync**: Customer and repair records remain strictly on the operator's PC or local LAN and are never sent to external servers or `rd.bisped.net`.
 
-### 5. Download Portal (`https://rd.bisped.net/`) & Legal Bases (GDPR)
-- Legal bases: execution of remote support sessions explicitly requested by the user (Art. 6(1)(b) GDPR) and strictly technical network/DDoS protection logs (Art. 6(1)(f) GDPR). Data subjects may exercise GDPR Articles 15–22 rights via `negozio@bisped.net` or `bisped@pec.it`.
-- The download website serves static HTML/CSS with strictly essential technical cookies only (`birdesk_consent` first-party notice preference, zero analytics/advertising cookies), without JavaScript (`Content-Security-Policy: default-src 'none'`), and with `Referrer-Policy: no-referrer` and `Cache-Control: no-store, private`.
+### 5. Download Portal (`https://rd.bisped.net/`), Optional Account & Legal Bases (GDPR)
+- Legal bases: execution of remote support sessions and optional Address Book synchronization requested by the user (Art. 6(1)(b) GDPR), and strictly technical network/DDoS protection logs (Art. 6(1)(f) GDPR). Data subjects may exercise GDPR Articles 15–22 rights via `negozio@bisped.net` or `bisped@pec.it`, or delete their account directly inside the web portal (`Art. 17`).
+- When users sign up for an optional Birdesk Account (email/password or Google OAuth `openid email profile`), saved Address Book device passwords are encrypted at rest with XChaCha20-Poly1305 AEAD keys private to the server. No customer/repair data from SmartAssist is stored on `rd.bisped.net`.
+- The main download portal serves HTML/CSS with strictly essential technical cookies only (`birdesk_consent`, `birdesk_theme`, and `birdesk_session` only when signed in — zero analytics or advertising cookies).
 
 ### 6. Third-Party Open Source Components
 Birdesk incorporates open-source libraries including the RustDesk-derived AGPL-3.0 remote desktop core, Flutter, `libsodium`, and WinSW. All promotional links and third-party telemetry endpoints are removed.
@@ -72,8 +73,9 @@ Pagine ufficiali:
 - **Database solo locale**: SmartAssist si installa su singolo PC o rete locale LAN per clienti, ticketing e riparazioni. Gli installer ufficiali sono distribuiti senza dati precaricati e creano un database nuovo al primo avvio.
 - **Nessuna sincronizzazione cloud esterna**: i dati di clienti e interventi restano esclusivamente sul PC o sulla rete locale dell'operatore e non vengono inviati a server esterni né a `rd.bisped.net`.
 
-### 5. Sito dei download (`https://rd.bisped.net/`)
-- La pagina download non usa cookie né JavaScript (`Content-Security-Policy: default-src 'none'`), imposta `Referrer-Policy: no-referrer` e `Cache-Control: no-store, private`, e distribuisce esclusivamente i binari verificati tramite SHA-256.
+### 5. Sito dei download (`https://rd.bisped.net/`) e Account facoltativo
+- Il portale download impiega esclusivamente cookie tecnici essenziali (`birdesk_consent`, `birdesk_theme`, e `birdesk_session` solo per chi effettua l'accesso all'Area Account), senza cookie di profilazione né analisi pubblicitarie.
+- Chi sceglie di creare un account facoltativo per sincronizzare la Rubrica di Birdesk Technician può modificare le notifiche email o cancellare definitivamente l'account e tutti i contatti salvati in qualsiasi momento dalla pagina `account.php` (Art. 17 GDPR). Le eventuali password dei contatti salvate in Rubrica sono cifrate lato server con XChaCha20-Poly1305.
 
 ### 6. Componenti open source di terze parti
 Birdesk utilizza componenti open source (motore derivato da RustDesk sotto licenza AGPL-3.0, Flutter, `libsodium`, WinSW) dai quali sono stati rimossi collegamenti promozionali e telemetrie verso terzi.

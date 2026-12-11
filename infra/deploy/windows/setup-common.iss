@@ -33,6 +33,8 @@ CloseApplications=no
 RestartApplications=no
 DisableProgramGroupPage=yes
 DisableDirPage=yes
+SetupIconFile={#PayloadDir}\smartassist.ico
+UninstallDisplayIcon={app}\smartassist.ico
 LicenseFile={#PayloadDir}\LICENSE
 UninstallDisplayName={#ProductName}
 SetupLogging=no
@@ -109,18 +111,18 @@ english.ReadManual=Local manual and maintenance
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#ProductName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; WorkingDir: "{app}"; Check: HasWorkspace
+Name: "{group}\{#ProductName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\smartassist.ico"; Check: HasWorkspace
 Name: "{group}\{cm:FirstAccess}"; Filename: "{app}\FIRST-ACCESS.txt"
 Name: "{group}\{cm:ReadManual}"; Filename: "{app}\README.md"
 #if ProductKind == "store"
-Name: "{autodesktop}\SmartAssist"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; WorkingDir: "{app}"
+Name: "{autodesktop}\SmartAssist"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\smartassist.ico"
 #endif
 
 [Run]
 Filename: "{sys}\notepad.exe"; Parameters: """{app}\FIRST-ACCESS.txt"""; Description: "{cm:FirstAccess}"; Flags: postinstall skipifsilent runasoriginaluser; Check: ConfigurationSucceeded
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent runascurrentuser runhidden waituntilterminated; Check: CanStartStandalone
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent runascurrentuser runhidden waituntilterminated unchecked; Check: CanStartNetworkOrServer
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; Description: "{cm:OpenWorkspace}"; Flags: postinstall skipifsilent runasoriginaluser unchecked; Check: CanOpenWorkspace
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated; Check: CanStartStandalone
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated unchecked; Check: CanStartNetworkOrServer
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; Description: "{cm:OpenWorkspace}"; Flags: postinstall skipifsilent 64bit runasoriginaluser unchecked; Check: CanOpenWorkspace
 
 [UninstallDelete]
 Type: files; Name: "{app}\BirdeskService.xml"
@@ -200,6 +202,17 @@ function GetManagerParameters(ActionName: String): String;
 begin
   Result := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' +
     QuoteArgument(ExpandConstant('{app}\manage-native.ps1')) + ' -Action ' + ActionName + ' -Profile ' + GetProfile('');
+end;
+
+function ExecPowerShell64(const Parameters, WorkingDir: String; var ResultCode: Integer): Boolean;
+var OldRedir: Boolean;
+begin
+  OldRedir := EnableFsRedirection(False);
+  try
+    Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Parameters, WorkingDir, SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  finally
+    EnableFsRedirection(OldRedir);
+  end;
 end;
 
 function GetStartParameters(Param: String): String;
@@ -300,7 +313,7 @@ begin
     Exit;
   end;
   if FileExists(ExpandConstant('{app}\manage-native.ps1')) then
-    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), GetManagerParameters('Stop'), ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    if not ExecPowerShell64(GetManagerParameters('Stop'), ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then
       Result := CustomMessage('StopFailed');
 end;
 
@@ -320,7 +333,7 @@ begin
     if OriginPage.Values[0] <> '' then Parameters := Parameters + ' -PublicUrl ' + QuoteArgument(OriginPage.Values[0]);
     if RelayPage.Values[0] <> '' then Parameters := Parameters + ' -RelayHost ' + QuoteArgument(RelayPage.Values[0]);
     if ImportPage.Values[0] <> '' then Parameters := Parameters + ' -ImportZip ' + QuoteArgument(ImportPage.Values[0]);
-    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    if not ExecPowerShell64(Parameters, ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then
       RaiseException(CustomMessage('ConfigureFailed'));
     Configured := True;
   end;
@@ -336,7 +349,7 @@ begin
 #else
     Parameters := Parameters + 'monolith';
 #endif
-    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    if not ExecPowerShell64(Parameters, ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then
       RaiseException(CustomMessage('RemoveFailed'));
   end;
 end;

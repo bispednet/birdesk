@@ -63,6 +63,19 @@ final class Fixture
             'storage_dir' => $root . '/catalog', 'public_key' => $this->public,
         ], true) . ";\n";
         file_put_contents($root . '/config.php', $config);
+        mkdir($root . '/accounts', 0700);
+        $accountsConfig = "<?php\nreturn " . var_export([
+            'db_path' => $root . '/accounts/accounts.sqlite3',
+            'encryption_key_b64' => base64_encode(random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES)),
+            'public_origin' => 'https://rd.bisped.net',
+            'google_client_id' => '',
+            'google_client_secret' => '',
+            'mail_from' => 'noreply@bisped.net',
+            'smtp_url' => '',
+            'smtp_user' => '',
+            'smtp_pass' => '',
+        ], true) . ";\n";
+        file_put_contents($root . '/accounts.php', $accountsConfig);
     }
 
     public function writeCatalog(?stdClass $payload = null): void

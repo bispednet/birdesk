@@ -126,6 +126,24 @@ try {
             Assert-True (-not $Match.Value.Contains('{app}')) "$Fn expanded {app} before directory initialization."
         }
     }
+    Run-Test 'Inno Setup invokes 64-bit PowerShell without WOW64 redirection and sets branded icon' {
+        $IssPath = Join-Path $Repository 'infra/deploy/windows/setup-common.iss'
+        $IssText = Get-Content -LiteralPath $IssPath -Raw
+        $HelperMatch = [regex]::Match($IssText, "(?ms)function\s+ExecPowerShell64\b.*?\r?\nend;")
+        Assert-True $HelperMatch.Success 'Missing ExecPowerShell64 helper in setup-common.iss.'
+        Assert-True ($HelperMatch.Value.Contains('EnableFsRedirection(False)')) 'ExecPowerShell64 does not disable WOW64 FS redirection.'
+        $OutsideHelper = $IssText.Replace($HelperMatch.Value, '')
+        Assert-True (-not ($OutsideHelper -match "Exec\(\s*ExpandConstant\(\s*'\{sys\}\\WindowsPowerShell")) 'Found direct PowerShell Exec bypassing ExecPowerShell64.'
+        Assert-True ($IssText.Contains('SetupIconFile={#PayloadDir}\smartassist.ico')) 'Missing branded SetupIconFile.'
+        Assert-True ($IssText.Contains('Name: "{autodesktop}\SmartAssist"') -and $IssText.Contains('IconFilename: "{app}\smartassist.ico"')) 'Missing branded desktop icon for SmartAssist.'
+        $RunSection = [regex]::Match($IssText, "(?ms)\[Run\].*?(?=\r?\n\[)")
+        Assert-True $RunSection.Success 'Missing [Run] section.'
+        foreach ($Line in ($RunSection.Value -split "\r?\n")) {
+            if ($Line -match 'powershell\.exe') {
+                Assert-True ($Line -match '\b64bit\b') "PowerShell [Run] entry missing 64bit flag: $Line"
+            }
+        }
+    }
     Write-Output "Windows pure validation tests: $Passed passed. No Windows SCM/Inno/native binary execution is claimed."
 } finally {
     if (Test-Path -LiteralPath $Temporary) { Remove-Item -LiteralPath $Temporary -Recurse -Force }

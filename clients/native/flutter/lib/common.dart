@@ -3859,7 +3859,7 @@ Widget loadIcon(double size) {
 
 var imcomingOnlyHomeSize = Size(280, 300);
 Size getIncomingOnlyHomeSize() {
-  if (bind.mainGetCommonSync(key: 'birdesk-edition') == 'lite') return const Size(780, 500);
+  if (bind.mainGetCommonSync(key: 'birdesk-edition') == 'lite') return const Size(780, 550);
   final magicWidth = isWindows ? 11.0 : 2.0;
   final magicHeight = 10.0;
   return imcomingOnlyHomeSize +

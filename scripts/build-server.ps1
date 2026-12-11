@@ -274,6 +274,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $Repo "infra/deploy/windows/$Name") -Destination $Destination
             if ($Name.EndsWith('.ps1')) { Sign-OwnFile $Destination }
         }
+        Copy-Item -LiteralPath (Join-Path $Repo 'clients/native/res/icon.ico') -Destination (Join-Path $Payload 'smartassist.ico')
         $Inventory = @{}
         foreach ($File in Get-ChildItem -LiteralPath $Payload -File) { $Inventory[$File.Name] = Get-Hash $File.FullName }
         $Manifest = @{schema = 1; type = 'birdesk-windows-runtime'; source_version = $Version; product = $Item; architecture = 'x86_64';

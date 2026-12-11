@@ -77,10 +77,16 @@ class DownloadHTTPTests(unittest.TestCase):
         (self.private / "catalog/client.exe").write_bytes(self.binary)
         (self.private / "config.php").write_bytes(self.config)
 
-    def request(self, path: str = "index.php", method: str = "GET", headers: dict[str, str] | None = None) -> tuple:
+    def request(
+        self,
+        path: str = "index.php",
+        method: str = "GET",
+        headers: dict[str, str] | None = None,
+        body: bytes | None = None,
+    ) -> tuple:
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
-            connection.request(method, "/Assistenza/" + path, headers=headers or {})
+            connection.request(method, "/Assistenza/" + path, body=body, headers=headers or {})
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read()
         finally:
@@ -286,6 +292,78 @@ class DownloadHTTPTests(unittest.TestCase):
         result = subprocess.run([PHP, "-r", code, str(MODULE / "src/Catalog.php"), encoded], capture_output=True, check=True)
         self.assertEqual(result.stdout, canonical)
         self.assertEqual(hashlib.sha256(result.stdout).digest(), hashlib.sha256(canonical).digest())
+
+    def test_latest_api_and_account_addressbook_lifecycle(self) -> None:
+        # 1. api/latest.php returns verified catalog metadata per edition
+        st, _, raw = self.request("api/latest.php")
+        self.assertEqual(st, 200)
+        latest = json.loads(raw.decode())
+        self.assertTrue(latest["ok"])
+        self.assertIn("lite", latest["editions"])
+        self.assertIn("technician", latest["editions"])
+        self.assertIn("store", latest["editions"])
+
+        # 2. Topbar shows Accedi; account.php redirects unauthenticated users
+        _, _, idx = self.request("index.php")
+        self.assertIn(b"login.php?lang=it", idx)
+        st_acc_anon, hdr_anon, _ = self.request("account.php")
+        self.assertEqual(st_acc_anon, 303)
+        self.assertIn("login.php", hdr_anon.get("Location", ""))
+
+        st_login, hdr_login, login_body = self.request("login.php?lang=it")
+        self.assertEqual(st_login, 200)
+        self.assertIn(b"Continua con Google", login_body)
+        self.assertNotIn(b"<script", login_body.lower())
+        self.assertNotIn(b"style=", login_body.lower())
+
+        # 3. API register -> Bearer auth -> update notifications -> sync Rubrica -> delete account
+        reg_payload = json.dumps({
+            "email": "rubrica@bisped.net",
+            "password": "StrongPassword123!",
+            "display_name": "Officina",
+            "device_label": "PC Banco",
+        }).encode()
+        st_reg, _, reg_raw = self.request(
+            "api/account.php?action=register",
+            "POST",
+            headers={"Content-Type": "application/json"},
+            body=reg_payload,
+        )
+        self.assertEqual(st_reg, 201)
+        reg = json.loads(reg_raw.decode())
+        token = reg["token"]
+        self.assertEqual(reg["user"]["email"], "rubrica@bisped.net")
+
+        auth_headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        st_prof, _, prof_raw = self.request(
+            "api/account.php?action=update_profile",
+            "POST",
+            headers=auth_headers,
+            body=json.dumps({"display_name": "Officina Bisped", "email_notifications": True, "notify_login": False}).encode(),
+        )
+        self.assertEqual(st_prof, 200)
+        self.assertFalse(json.loads(prof_raw.decode())["user"]["notify_login"])
+
+        sync_payload = json.dumps({
+            "groups": [{"id": "g-negozio", "name": "Negozio", "sort_order": 1, "updated_at": "2026-12-11T09:00:00Z"}],
+            "contacts": [{"id": "c-cassa", "group_id": "g-negozio", "name": "PC-Cassa", "birdesk_id": "822014063", "password": "Fixed99!", "description": "Cassa 1", "updated_at": "2026-12-11T09:00:00Z"}],
+        }).encode()
+        st_sync, _, sync_raw = self.request("api/addressbook.php?action=sync", "POST", headers=auth_headers, body=sync_payload)
+        self.assertEqual(st_sync, 200)
+        synced = json.loads(sync_raw.decode())
+        self.assertEqual(len(synced["groups"]), 1)
+        self.assertEqual(synced["contacts"][0]["name"], "PC-Cassa")
+        self.assertEqual(synced["contacts"][0]["password"], "Fixed99!")
+
+        st_del, _, _ = self.request(
+            "api/account.php?action=delete_account",
+            "POST",
+            headers=auth_headers,
+            body=json.dumps({"confirm_email": "rubrica@bisped.net", "password": "StrongPassword123!"}).encode(),
+        )
+        self.assertEqual(st_del, 200)
+        st_after, _, _ = self.request("api/account.php?action=me", "GET", headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(st_after, 401)
 
 
 if __name__ == "__main__":

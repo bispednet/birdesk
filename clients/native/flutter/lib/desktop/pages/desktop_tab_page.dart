@@ -1,3 +1,4 @@
+import '../../birdesk/address_book_page.dart';
 import '../../birdesk/birdesk_i18n.dart';
 import '../../birdesk/bisped_ui.dart';
 import '../../birdesk/management_page.dart';
@@ -15,11 +16,29 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../common/shared_state.dart';
 
+const String _kTabLabelBirdeskAddressBook = 'Rubrica';
+
 class DesktopTabPage extends StatefulWidget {
   const DesktopTabPage({Key? key}) : super(key: key);
 
   @override
   State<DesktopTabPage> createState() => _DesktopTabPageState();
+
+  static void onAddAddressBook() {
+    try {
+      DesktopTabController tabController = Get.find<DesktopTabController>();
+      tabController.add(TabInfo(
+          key: _kTabLabelBirdeskAddressBook,
+          label: BirdeskI18n.tr('Rubrica', 'Address Book'),
+          selectedIcon: Icons.contacts_rounded,
+          unselectedIcon: Icons.contacts_outlined,
+          page: const BirdeskAddressBookPage(
+            key: ValueKey(_kTabLabelBirdeskAddressBook),
+          )));
+    } catch (e) {
+      debugPrintStack(label: '$e');
+    }
+  }
 
   static void onAddSetting(
       {SettingsTabKey initialPage = SettingsTabKey.general}) {
@@ -102,6 +121,45 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
               tail: Builder(builder: (context) {
                 final p = BispedPalette.of(context);
                 return Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (!bind.isIncomingOnly())
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Tooltip(
+                        message: BirdeskI18n.tr(
+                          'Apri Rubrica centralizzata',
+                          'Open Centralized Address Book',
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: DesktopTabPage.onAddAddressBook,
+                          child: Container(
+                            height: 28,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.contacts_outlined,
+                                    size: 14, color: p.red),
+                                const SizedBox(width: 6),
+                                Text(
+                                  BirdeskI18n.tr('Rubrica', 'Address Book'),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.text,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (!bind.isIncomingOnly())
                     Padding(
                       padding: const EdgeInsets.only(right: 6),

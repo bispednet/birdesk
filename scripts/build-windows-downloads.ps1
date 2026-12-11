@@ -51,7 +51,7 @@ function Assert-CleanStore([string]$Payload) {
     if ($Manifest.product -ne 'store' -or $Manifest.data_included -ne $false -or $Manifest.database_initialization -ne 'first-start') {
         throw 'Store must initialize a fresh database; a data-bearing payload is refused.'
     }
-    $Expected = @('smartassist-store.exe','smartassist-tool.exe','BirdeskService.exe','WinSW.LICENSE.txt','libsodium.LICENSE','LICENSE','NOTICE','MIT.txt','native-common.ps1','manage-native.ps1','open-workspace.ps1','README.md','runtime-manifest.json')
+    $Expected = @('smartassist-store.exe','smartassist-tool.exe','BirdeskService.exe','WinSW.LICENSE.txt','libsodium.LICENSE','LICENSE','NOTICE','MIT.txt','native-common.ps1','manage-native.ps1','open-workspace.ps1','README.md','smartassist.ico','runtime-manifest.json')
     if (@(Compare-Object @($Manifest.files.PSObject.Properties.Name) @($Expected | Where-Object { $_ -ne 'runtime-manifest.json' })).Count) {
         throw 'Store inventory differs from the explicit clean installer file list.'
     }

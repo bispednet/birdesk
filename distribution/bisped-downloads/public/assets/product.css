@@ -9,6 +9,10 @@ html{scroll-padding-top:24px}img{display:block;max-width:100%}.shell{max-width:1
 :root[data-theme="dark"] .brand-light{display:none}:root[data-theme="dark"] .brand-dark{display:block}
 .main-nav{gap:26px;align-items:center}.main-nav a{color:var(--ink);font-size:.9375rem;font-weight:550;padding:8px 0}.main-nav a:hover{text-decoration:underline}.main-nav .nav-download{padding:10px 16px;background:var(--nav-pill)}
 .topbar-controls{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.nav-account{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:.875rem;font-weight:650;text-decoration:none;white-space:nowrap}
+.nav-account:hover{border-color:var(--blue);color:var(--blue)}
+.nav-account.is-signed-in{background:var(--surface-soft)}
+.acc-dot{width:8px;height:8px;border-radius:50%;background:#16a34a;flex-shrink:0}
 .theme-btn{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:8px;border:1px solid var(--line);background:var(--surface-soft);color:var(--ink);text-decoration:none;padding:0}
 .theme-btn:hover{border-color:var(--blue);color:var(--blue)}
 .theme-to-light{display:none}

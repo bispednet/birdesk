@@ -8,6 +8,11 @@ require_once __DIR__ . '/Catalog.php';
 
 final class Http
 {
+    public static function appDir(): string
+    {
+        return dirname(__DIR__);
+    }
+
     public static function headers(): void
     {
         ini_set('display_errors', '0');
@@ -17,6 +22,47 @@ final class Http
         header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
         header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
         header('X-Frame-Options: SAMEORIGIN');
+    }
+
+    public static function portalHeaders(): void
+    {
+        ini_set('display_errors', '0');
+        header('Cache-Control: no-store, private');
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: no-referrer');
+        header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self' https://accounts.google.com; frame-ancestors 'self'");
+        header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+        header('X-Frame-Options: SAMEORIGIN');
+    }
+
+    public static function apiHeaders(): void
+    {
+        ini_set('display_errors', '0');
+        header('Cache-Control: no-store, private');
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: no-referrer');
+        header('Content-Type: application/json; charset=utf-8');
+    }
+
+    public static function setSessionCookie(string $rawToken, bool $clear = false): void
+    {
+        self::setTechnicalCookie('birdesk_session', $clear ? '' : $rawToken, $clear, $clear ? 0 : 1209600);
+    }
+
+    /** @return ?array{user:array<string,mixed>, csrf_token:string} */
+    public static function currentSessionUser(): ?array
+    {
+        $rawToken = $_COOKIE['birdesk_session'] ?? '';
+        if (!is_string($rawToken) || $rawToken === '') {
+            return null;
+        }
+        try {
+            require_once __DIR__ . '/AccountsDb.php';
+            $db = new AccountsDb(AccountsConfig::load());
+            return $db->validateWebSession($rawToken);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public static function language(): string
@@ -70,12 +116,12 @@ final class Http
         return true;
     }
 
-    private static function setTechnicalCookie(string $name, string $value, bool $clear): void
+    private static function setTechnicalCookie(string $name, string $value, bool $clear, int $ttlSeconds = 15552000): void
     {
         $isSecure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
             || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
         setcookie($name, $value, [
-            'expires' => $clear ? time() - 3600 : time() + 15552000,
+            'expires' => $clear ? time() - 3600 : time() + $ttlSeconds,
             'path' => '/',
             'secure' => $isSecure,
             'httponly' => true,
@@ -183,6 +229,15 @@ final class Http
 
         $moonSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
         $sunSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+        $session = self::currentSessionUser();
+        if ($session !== null) {
+            $accEmail = (string) ($session['user']['email'] ?? '');
+            $accShort = strlen($accEmail) > 22 ? substr($accEmail, 0, 20) . '…' : $accEmail;
+            $accountHtml = '<a class="nav-account is-signed-in" href="account.php?lang=' . $lang . '" title="' . self::escape($accEmail) . '"><span class="acc-dot" aria-hidden="true"></span>' . self::escape($accShort ?: 'Account') . '</a>';
+        } else {
+            $accLabel = $english ? 'Sign in' : 'Accedi';
+            $accountHtml = '<a class="nav-account" href="login.php?lang=' . $lang . '">' . $accLabel . '</a>';
+        }
 
         return '<header class="topbar">'
             . '<a class="brand" href="./?lang=' . $lang . '" aria-label="BIRDESK · ' . $homeLabel . '">'
@@ -191,6 +246,7 @@ final class Http
             . '</a>'
             . '<nav class="main-nav" aria-label="' . $navLabel . '">' . $linksHtml . '</nav>'
             . '<div class="topbar-controls">'
+            . $accountHtml
             . '<a class="theme-btn theme-to-dark" href="' . self::escape($pageHref . $sep . 'theme=dark&lang=' . $lang) . '" title="' . $toDark . '" aria-label="' . $toDark . '">' . $moonSvg . '</a>'
             . '<a class="theme-btn theme-to-light" href="' . self::escape($pageHref . $sep . 'theme=light&lang=' . $lang) . '" title="' . $toLight . '" aria-label="' . $toLight . '">' . $sunSvg . '</a>'
             . '<nav class="languages" aria-label="' . $langLabel . '">'
