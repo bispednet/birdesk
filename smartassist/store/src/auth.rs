@@ -5,9 +5,10 @@ use crate::crypto::{
 };
 use crate::mfa::verify_totp_or_recovery;
 use crate::store_db::{
-    audit_event, bad, capabilities_json, check_limit, cookie_value, denied, issue_session,
-    issue_session_for_credentials, now_rfc3339, now_unix, same_origin, unauthorized, ApiError,
-    ApiResult, StoreState,
+    audit_event, bad, capabilities_json, check_limit, cookie_value, denied,
+    issue_session_for_credentials_with_ttl, issue_session_with_ttl, now_rfc3339, now_unix,
+    same_origin, unauthorized, ApiError, ApiResult, StoreState, SESSION_TTL_REMEMBER_SECS,
+    SESSION_TTL_STANDARD_SECS,
 };
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -65,14 +66,23 @@ fn validate_username(raw: &str) -> ApiResult<&str> {
 }
 
 fn validate_password(raw: &str) -> ApiResult<&str> {
-    if raw.chars().count() < 14 || raw.len() > 72 {
-        return Err(bad("password_length_14_72"));
+    if raw.chars().count() < 10 || raw.len() > 72 {
+        return Err(bad("password_length_10_72"));
     }
     Ok(raw)
 }
 
-fn session_cookie_header(raw_id: &str, secure: bool, clear: bool) -> HeaderValue {
-    let max_age = if clear { 0 } else { 12 * 3600 };
+fn session_cookie_header(
+    raw_id: &str,
+    secure: bool,
+    clear: bool,
+    max_age_secs: i64,
+) -> HeaderValue {
+    let max_age = if clear {
+        0
+    } else {
+        max_age_secs.clamp(1, SESSION_TTL_REMEMBER_SECS)
+    };
     let val = if clear { "" } else { raw_id };
     let secure_attr = if secure { "; Secure" } else { "" };
     HeaderValue::from_str(&format!(
@@ -106,7 +116,7 @@ pub async fn authenticate(
     .ok_or_else(|| unauthorized("unauthorized"))?;
 
     if row.get::<i64, _>("expires") <= ts
-        || row.get::<i64, _>("created") + 12 * 3600 <= ts
+        || row.get::<i64, _>("created") + SESSION_TTL_REMEMBER_SECS <= ts
         || row.get::<i64, _>("status") != 1
     {
         let _ = sqlx::query("DELETE FROM sessions WHERE id = ?")
@@ -221,7 +231,14 @@ pub async fn auth_setup(
     tx.commit().await?;
 
     let _ = audit_event(&state.auth_db, &id, "store.setup_completed", &username).await;
-    let (raw_sid, csrf) = issue_session(&state.auth_db, &cfg.secret_key, &id).await?;
+    let remember = body["remember"].as_bool().unwrap_or(true);
+    let session_ttl = if remember {
+        SESSION_TTL_REMEMBER_SECS
+    } else {
+        SESSION_TTL_STANDARD_SECS
+    };
+    let (raw_sid, csrf) =
+        issue_session_with_ttl(&state.auth_db, &cfg.secret_key, &id, session_ttl).await?;
     let user = StoreUser {
         id,
         name: username,
@@ -239,7 +256,7 @@ pub async fn auth_setup(
     .into_response();
     resp.headers_mut().insert(
         header::SET_COOKIE,
-        session_cookie_header(&raw_sid, cfg.cookie_secure, false),
+        session_cookie_header(&raw_sid, cfg.cookie_secure, false, session_ttl),
     );
     Ok(resp)
 }
@@ -252,6 +269,12 @@ pub async fn auth_login(
 ) -> ApiResult<Response> {
     let cfg = state.config.read().await.clone();
     same_origin(&cfg, &headers)?;
+    let remember = body["remember"].as_bool().unwrap_or(false);
+    let session_ttl = if remember {
+        SESSION_TTL_REMEMBER_SECS
+    } else {
+        SESSION_TTL_STANDARD_SECS
+    };
 
     if let Some(challenge_token) = body["challenge"].as_str().filter(|s| !s.is_empty()) {
         if challenge_token.len() != 64 {
@@ -291,11 +314,12 @@ pub async fn auth_login(
         }
 
         let verified_hash: String = row.get("password_hash");
-        let (raw_sid, csrf) = issue_session_for_credentials(
+        let (raw_sid, csrf) = issue_session_for_credentials_with_ttl(
             &state.auth_db,
             &cfg.secret_key,
             &user_id,
             Some(&verified_hash),
+            session_ttl,
         )
         .await?
         .ok_or_else(|| unauthorized("invalid_credentials"))?;
@@ -307,7 +331,14 @@ pub async fn auth_login(
             is_admin,
         };
         let _ = audit_event(&state.auth_db, &user_id, "auth.login_mfa", &user.name).await;
-        return Ok(build_login_response(&cfg, &user, &raw_sid, &csrf, false));
+        return Ok(build_login_response(
+            &cfg,
+            &user,
+            &raw_sid,
+            &csrf,
+            false,
+            session_ttl,
+        ));
     }
 
     let username = body["username"].as_str().unwrap_or_default().trim();
@@ -376,11 +407,12 @@ pub async fn auth_login(
         email: r.get("email"),
         is_admin,
     };
-    let (raw_sid, csrf) = issue_session_for_credentials(
+    let (raw_sid, csrf) = issue_session_for_credentials_with_ttl(
         &state.auth_db,
         &cfg.secret_key,
         &user_id,
         Some(&stored_hash),
+        session_ttl,
     )
     .await?
     .ok_or_else(|| unauthorized("invalid_credentials"))?;
@@ -391,6 +423,7 @@ pub async fn auth_login(
         &raw_sid,
         &csrf,
         cfg.require_mfa,
+        session_ttl,
     ))
 }
 
@@ -400,6 +433,7 @@ fn build_login_response(
     raw_sid: &str,
     csrf: &str,
     mfa_enrollment_required: bool,
+    session_ttl: i64,
 ) -> Response {
     let mut resp = Json(json!({
         "authenticated": true,
@@ -411,7 +445,7 @@ fn build_login_response(
     .into_response();
     resp.headers_mut().insert(
         header::SET_COOKIE,
-        session_cookie_header(raw_sid, cfg.cookie_secure, false),
+        session_cookie_header(raw_sid, cfg.cookie_secure, false, session_ttl),
     );
     resp
 }
@@ -491,7 +525,7 @@ pub async fn change_password(
     let mut resp = Json(json!({"ok":true,"reauthenticate":true})).into_response();
     resp.headers_mut().insert(
         header::SET_COOKIE,
-        session_cookie_header("", cfg.cookie_secure, true),
+        session_cookie_header("", cfg.cookie_secure, true, 0),
     );
     Ok(resp)
 }
@@ -516,7 +550,7 @@ pub async fn auth_logout(
     let mut resp = StatusCode::NO_CONTENT.into_response();
     resp.headers_mut().insert(
         header::SET_COOKIE,
-        session_cookie_header("", cfg.cookie_secure, true),
+        session_cookie_header("", cfg.cookie_secure, true, 0),
     );
     Ok(resp)
 }

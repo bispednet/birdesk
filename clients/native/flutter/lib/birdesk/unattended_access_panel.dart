@@ -60,8 +60,46 @@ class _BirdeskUnattendedAccessPanelState
       _startup = startup;
       _serviceRunning = running;
       _hasFixedPassword = hasFixed;
-      _installServiceWithPassword = !installed || startup == 'automatic';
+      _installServiceWithPassword =
+          !installed || !running || startup == 'automatic';
     });
+  }
+
+  Future<void> _repairAndStartService() async {
+    setState(() {
+      _busy = true;
+      _feedback = null;
+    });
+    try {
+      await bind.mainBirdeskSetAutostart(enabled: true);
+      await _reload();
+      widget.onChanged?.call();
+      if (!mounted) return;
+      setState(() {
+        _feedbackError = !_serviceRunning;
+        _feedback = _serviceRunning
+            ? BirdeskI18n.tr(
+                'Servizio Windows avviato e impostato all’accensione.',
+                'Windows service started and enabled at boot.',
+              )
+            : BirdeskI18n.tr(
+                'Il servizio non risulta ancora attivo. Conferma la richiesta amministratore e riprova.',
+                'Service is still not active. Approve the administrator prompt and retry.',
+              );
+      });
+    } catch (_) {
+      await _reload();
+      if (!mounted) return;
+      setState(() {
+        _feedbackError = true;
+        _feedback = BirdeskI18n.tr(
+          'Windows non ha avviato il servizio. Accetta la richiesta amministratore e riprova.',
+          'Windows could not start the service. Approve the administrator prompt and retry.',
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _saveUnattended() async {
@@ -107,13 +145,19 @@ class _BirdeskUnattendedAccessPanelState
         return;
       }
 
-      if (isWindows && _installServiceWithPassword) {
+      bool serviceRequested = isWindows && _installServiceWithPassword;
+      bool needsInstallWizard = false;
+      bool serviceActivateError = false;
+      if (serviceRequested) {
         if (!bind.mainIsInstalled()) {
+          needsInstallWizard = true;
           bind.mainGotoInstall();
         } else {
           try {
             await bind.mainBirdeskSetAutostart(enabled: true);
-          } catch (_) {}
+          } catch (_) {
+            serviceActivateError = true;
+          }
         }
       }
 
@@ -124,15 +168,25 @@ class _BirdeskUnattendedAccessPanelState
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _feedbackError = false;
-        _feedback = BirdeskI18n.tr(
-          isWindows && _installServiceWithPassword && !bind.mainIsInstalled()
-              ? 'Password fissa salvata. Conferma la finestra di installazione per completare il servizio Windows.'
-              : 'Accesso non presidiato attivo.',
-          isWindows && _installServiceWithPassword && !bind.mainIsInstalled()
-              ? 'Fixed password saved. Approve the Windows installer prompt to complete system service setup.'
-              : 'Unattended access active.',
-        );
+        _feedbackError = serviceActivateError ||
+            (serviceRequested && !needsInstallWizard && !_serviceRunning);
+        if (needsInstallWizard) {
+          _feedback = BirdeskI18n.tr(
+            'Password fissa salvata. Conferma la finestra di installazione per completare il servizio Windows.',
+            'Fixed password saved. Approve the Windows installer prompt to complete system service setup.',
+          );
+        } else if (serviceActivateError ||
+            (serviceRequested && !_serviceRunning)) {
+          _feedback = BirdeskI18n.tr(
+            'Password fissa salvata, ma il servizio Windows è fermo. Premi "Avvia e ripara servizio Windows" e accetta il permesso amministratore.',
+            'Fixed password saved, but the Windows service is stopped. Click "Start & repair Windows service" and approve the administrator prompt.',
+          );
+        } else {
+          _feedback = BirdeskI18n.tr(
+            'Accesso non presidiato attivo.',
+            'Unattended access active.',
+          );
+        }
       });
     } finally {
       if (mounted && _busy) setState(() => _busy = false);
@@ -221,7 +275,9 @@ class _BirdeskUnattendedAccessPanelState
                 label: _installed
                     ? (_serviceRunning
                         ? BirdeskI18n.tr('Servizio Windows attivo', 'Windows service active')
-                        : BirdeskI18n.tr('Servizio installato (fermo)', 'Service installed (stopped)'))
+                        : (_startup == 'missing-service'
+                            ? BirdeskI18n.tr('Servizio Windows mancante', 'Windows service missing')
+                            : BirdeskI18n.tr('Servizio installato (fermo)', 'Service installed (stopped)')))
                     : BirdeskI18n.tr('Servizio non installato', 'Service not installed'),
                 dotColor: _installed && _serviceRunning ? p.green : p.amber,
               ),
@@ -288,7 +344,9 @@ class _BirdeskUnattendedAccessPanelState
               dense: true,
               activeColor: p.red,
               value: _startup == 'automatic',
-              onChanged: _busy || !['automatic', 'manual', 'disabled'].contains(_startup)
+              onChanged: _busy ||
+                      !['automatic', 'manual', 'disabled', 'missing-service']
+                          .contains(_startup)
                   ? null
                   : _toggleAutostart,
               title: Text(
@@ -311,6 +369,15 @@ class _BirdeskUnattendedAccessPanelState
                 'Save & Enable Unattended Access',
               )),
             ),
+            if (isWindows && _installed && !_serviceRunning)
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _repairAndStartService,
+                icon: const Icon(Icons.play_circle_outline_rounded, size: 17),
+                label: Text(BirdeskI18n.tr(
+                  'Avvia e ripara servizio Windows',
+                  'Start & repair Windows service',
+                )),
+              ),
             if (_hasFixedPassword)
               OutlinedButton(
                 onPressed: _busy ? null : _clearFixedPassword,

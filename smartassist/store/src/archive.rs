@@ -142,7 +142,11 @@ pub async fn import_bsa_bytes(
         .execute(prepared.core.pool())
         .await?;
     prepared.core.close().await;
-    std::fs::File::open(&incoming_path)?.sync_all()?;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&incoming_path)?
+        .sync_all()?;
 
     let prepared_users = if replace_users {
         let bytes = opened

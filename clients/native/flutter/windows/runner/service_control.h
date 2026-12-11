@@ -75,11 +75,26 @@ inline DWORD RemoveService(const wchar_t* name) {
     std::fwprintf(stderr,
                   L"Service did not stop cleanly: Windows error %lu\n", stopped);
   }
-  if (DeleteService(service.get())) {
-    return ERROR_SUCCESS;
+  DWORD delete_error = ERROR_SUCCESS;
+  if (!DeleteService(service.get())) {
+    delete_error = GetLastError();
+    if (delete_error != ERROR_SERVICE_MARKED_FOR_DELETE) {
+      return delete_error;
+    }
   }
-  const DWORD error = GetLastError();
-  return error == ERROR_SERVICE_MARKED_FOR_DELETE ? ERROR_SUCCESS : error;
+  // Release our handle so SCM can finish removing the service entry before a
+  // subsequent CreateServiceW call in the same install/repair script runs.
+  service.reset();
+  for (int i = 0; i < 40; ++i) {
+    ServiceHandle probe(
+        OpenServiceW(manager.get(), name, SERVICE_QUERY_STATUS),
+        CloseServiceHandle);
+    if (!probe && GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST) {
+      return ERROR_SUCCESS;
+    }
+    Sleep(250);
+  }
+  return ERROR_SUCCESS;
 }
 
 inline DWORD InstallService(const wchar_t* name, const wchar_t* executable,
@@ -97,36 +112,71 @@ inline DWORD InstallService(const wchar_t* name, const wchar_t* executable,
   if (!manager) {
     return GetLastError();
   }
-  ServiceHandle service(
-      CreateServiceW(manager.get(), name, display_name.c_str(),
-                     SERVICE_START | DELETE, SERVICE_WIN32_OWN_PROCESS,
-                     SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
-                     binary_path.c_str(), nullptr,
-                     nullptr, nullptr, nullptr, nullptr),
-      CloseServiceHandle);
+  ServiceHandle service(nullptr, CloseServiceHandle);
+  DWORD create_error = ERROR_SUCCESS;
+  for (int attempt = 0; attempt < 40; ++attempt) {
+    service.reset(CreateServiceW(
+        manager.get(), name, display_name.c_str(),
+        SERVICE_CHANGE_CONFIG | SERVICE_START | SERVICE_QUERY_STATUS | DELETE,
+        SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
+        binary_path.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr));
+    if (service) {
+      create_error = ERROR_SUCCESS;
+      break;
+    }
+    create_error = GetLastError();
+    if (create_error != ERROR_SERVICE_MARKED_FOR_DELETE) {
+      break;
+    }
+    Sleep(250);
+  }
   const bool created = service != nullptr;
-  // --after-install can reuse a registration. Preserve its executable and
-  // account, as the previous create-then-start script did.
-  if (!service && GetLastError() == ERROR_SERVICE_EXISTS) {
-    service.reset(OpenServiceW(manager.get(), name, SERVICE_START));
+  // If the service already exists (possibly from an interrupted setup or manual
+  // startup config), repair its executable path and AUTO_START configuration.
+  if (!service && create_error == ERROR_SERVICE_EXISTS) {
+    service.reset(OpenServiceW(
+        manager.get(), name,
+        SERVICE_CHANGE_CONFIG | SERVICE_START | SERVICE_QUERY_STATUS));
+    if (service) {
+      ChangeServiceConfigW(service.get(), SERVICE_WIN32_OWN_PROCESS,
+                           SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
+                           binary_path.c_str(), nullptr, nullptr, nullptr,
+                           nullptr, nullptr, display_name.c_str());
+    }
   }
   if (!service) {
     return GetLastError();
   }
-  if (StartServiceW(service.get(), 0, nullptr)) {
-    return ERROR_SUCCESS;
+  if (!StartServiceW(service.get(), 0, nullptr)) {
+    const DWORD error = GetLastError();
+    if (error != ERROR_SERVICE_ALREADY_RUNNING) {
+      if (rollback_on_failure && created && !DeleteService(service.get())) {
+        const DWORD rollback_error = GetLastError();
+        std::fwprintf(
+            stderr,
+            L"Failed to roll back newly created service: Windows error %lu\n",
+            rollback_error);
+      }
+      return error;
+    }
   }
-  const DWORD error = GetLastError();
-  // Only manual Start Service restores stop-service=Y on failure. Other
-  // installation paths retain the registration for a later startup attempt.
-  if (rollback_on_failure && created && error != ERROR_SERVICE_ALREADY_RUNNING &&
-      !DeleteService(service.get())) {
-    const DWORD rollback_error = GetLastError();
-    std::fwprintf(stderr,
-                  L"Failed to roll back newly created service: Windows error %lu\n",
-                  rollback_error);
+  SERVICE_STATUS_PROCESS status{};
+  DWORD bytes_needed = 0;
+  for (int i = 0; i < 40; ++i) {
+    if (!QueryServiceStatusEx(service.get(), SC_STATUS_PROCESS_INFO,
+                              reinterpret_cast<BYTE*>(&status), sizeof(status),
+                              &bytes_needed)) {
+      break;
+    }
+    if (status.dwCurrentState == SERVICE_RUNNING) {
+      return ERROR_SUCCESS;
+    }
+    if (status.dwCurrentState == SERVICE_STOPPED) {
+      return status.dwWin32ExitCode ? status.dwWin32ExitCode : ERROR_SERVICE_NOT_ACTIVE;
+    }
+    Sleep(250);
   }
-  return error == ERROR_SERVICE_ALREADY_RUNNING ? ERROR_SUCCESS : error;
+  return ERROR_SUCCESS;
 }
 
 inline DWORD RunCommand(int count, wchar_t** args) {

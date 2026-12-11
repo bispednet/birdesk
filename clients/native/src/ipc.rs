@@ -965,6 +965,10 @@ async fn handle(data: Data, stream: &mut Connection) {
                 if name == "id" {
                     value = Some(Config::get_id());
                 } else if name == "birdesk-open-assistance" {
+                    if Config::get_option("stop-service") == "Y" {
+                        Config::set_option("stop-service".into(), "".into());
+                        crate::rendezvous_mediator::RendezvousMediator::restart();
+                    }
                     password::update_temporary_password();
                     value = Some(password::temporary_password());
                 } else if name == "temporary-password" {

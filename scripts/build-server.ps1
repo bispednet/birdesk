@@ -263,9 +263,9 @@ try {
         $ResDir = Join-Path $Repo 'clients/native/res'
         $DesktopRes = Join-Path $DesktopObj 'SmartAssist.res'
         $DesktopExe = Join-Path $DesktopOutDir 'SmartAssist.exe'
-        Invoke-Checked 'rc.exe' @('/nologo', '/I', $ResDir, '/I', $DesktopSrc, "/DSMARTASSIST_VERSION_STR=\`"$Version\`"", '/fo', $DesktopRes, (Join-Path $DesktopSrc 'SmartAssist.rc'))
+        Invoke-Checked 'rc.exe' @('/nologo', '/c65001', '/I', $ResDir, '/I', $DesktopSrc, "/DSMARTASSIST_VERSION_STR=\`"$Version\`"", '/fo', $DesktopRes, (Join-Path $DesktopSrc 'SmartAssist.rc'))
         Invoke-Checked 'cl.exe' @(
-            '/nologo', '/O2', '/W4', '/WX-', '/EHsc', '/MT', '/std:c++17', '/DUNICODE', '/D_UNICODE',
+            '/nologo', '/utf-8', '/O2', '/W4', '/WX-', '/EHsc', '/MT', '/std:c++17', '/DUNICODE', '/D_UNICODE',
             "/DSMARTASSIST_VERSION_WSTR=L\`"$Version\`"",
             '/I', $WebView2.include_dir,
             "/Fo$DesktopObj\\", "/Fe$DesktopExe",

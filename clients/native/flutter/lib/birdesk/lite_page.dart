@@ -493,7 +493,7 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
     final copiedIdMsg = BirdeskI18n.tr('ID copiato.', 'ID copied.');
     final copiedPwdMsg =
         BirdeskI18n.tr('Password copiata.', 'Password copied.');
-    final unattendedActive = _hasFixedPassword && (!isWindows || installed);
+    final unattendedActive = _hasFixedPassword && (!isWindows || (installed && _service));
     return BispedCard(
       topAccentColor: p.red,
       padding: const EdgeInsets.all(14),
@@ -586,14 +586,19 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                   Expanded(
                     child: Text(
                       _hasFixedPassword
-                          ? BirdeskI18n.tr(
-                              installed
-                                  ? 'Accesso non presidiato attivo'
-                                  : 'Password fissa attiva (installa servizio in Opzioni)',
-                              installed
-                                  ? 'Unattended access active'
-                                  : 'Fixed password active (service optional)',
-                            )
+                          ? (isWindows && installed && !_service
+                              ? BirdeskI18n.tr(
+                                  'Servizio Windows fermo · Clicca per avviare in Opzioni',
+                                  'Windows service stopped · Click to start in Options',
+                                )
+                              : BirdeskI18n.tr(
+                                  installed
+                                      ? 'Accesso non presidiato attivo'
+                                      : 'Password fissa attiva (installa servizio in Opzioni)',
+                                  installed
+                                      ? 'Unattended access active'
+                                      : 'Fixed password active (service optional)',
+                                ))
                           : BirdeskI18n.tr(
                               'Supporto su richiesta · Configura in Opzioni',
                               'On-demand support · Configure in Options',

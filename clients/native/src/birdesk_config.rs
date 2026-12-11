@@ -47,6 +47,7 @@ pub fn apply() {
         settings.insert("approve-mode".to_owned(), "password".to_owned());
         settings.insert("enable-trusted-devices".to_owned(), "N".to_owned());
         settings.insert("allow-hide-cm".to_owned(), "N".to_owned());
+        settings.insert("stop-service".to_owned(), "".to_owned());
         let mut built = config::BUILTIN_SETTINGS.write().unwrap();
         built.insert("disable-change-id".to_owned(), "Y".to_owned());
     }

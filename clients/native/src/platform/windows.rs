@@ -1779,6 +1779,7 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
 chcp 65001
 md \"{path}\"
 {copy_exe}
+{rename_exe}
 reg add {subkey} /f
 reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
 reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"
@@ -1810,6 +1811,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
         sleep = if debug { "timeout 300" } else { "" },
         dels = if debug { "" } else { &dels },
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
+        rename_exe = rename_exe_cmd(&src_exe, &path)?,
         import_config = get_import_config(&exe),
     );
     run_cmds(
@@ -3448,14 +3450,12 @@ pub fn install_service() -> bool {
     let cmds = match get_install_service_commands(&path, &exe) {
         Ok(cmds) => cmds,
         Err(err) => {
-            Config::set_option("stop-service".into(), "Y".into());
             log::error!("Failed to prepare service installation: {err}");
             return true;
         }
     };
     crate::ipc::EXIT_RECV_CLOSE.store(false, Ordering::Relaxed);
     if let Err(err) = run_cmds(cmds, false, "install") {
-        Config::set_option("stop-service".into(), "Y".into());
         crate::ipc::EXIT_RECV_CLOSE.store(true, Ordering::Relaxed);
         log::debug!("{err}");
         return true;
@@ -4065,25 +4065,30 @@ fn service_control_command(operation: &str, exe: &str, installed_now: bool) -> R
 }
 
 fn get_import_config(exe: &str) -> String {
-    // --import-config does not register a service dispatcher, so SCM can report
-    // a start failure even when import runs. Preserve this legacy contract for
-    // older installed executables.
     if config::is_outgoing_only() {
         return "".to_string();
     }
-    let exe = escape_nested_cmd_ampersands(exe);
+    let app_name = crate::get_app_name();
+    let esc_exe = escape_nested_cmd_ampersands(exe);
     let config_path = Config::file();
     let config_path = escape_nested_cmd_ampersands(config_path.to_str().unwrap_or(""));
     format!("
-sc stop {app_name}
-sc delete {app_name}
-sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
-sc start {app_name}
-sc stop {app_name}
-sc delete {app_name}
-",
-    app_name = crate::get_app_name(),
+start \"\" /b /wait \"{exe}\" --service-control remove \"{app_name}\" >nul 2>&1
+if errorlevel 1 (
+    sc stop {app_name} >nul 2>&1
+    sc delete {app_name} >nul 2>&1
+    ping -n 3 127.0.0.1 >nul
 )
+sc create {app_name} binpath= \"\\\"{esc_exe}\\\" --import-config \\\"{config_path}\\\"\" start= demand DisplayName= \"{app_name} Service\"
+sc start {app_name}
+ping -n 2 127.0.0.1 >nul
+start \"\" /b /wait \"{exe}\" --service-control remove \"{app_name}\" >nul 2>&1
+if errorlevel 1 (
+    sc stop {app_name} >nul 2>&1
+    sc delete {app_name} >nul 2>&1
+    ping -n 3 127.0.0.1 >nul
+)
+")
 }
 
 fn get_create_service(exe: &str) -> String {
@@ -4997,8 +5002,15 @@ ProcessId=10136
 /// The startup choice changes SCM startup mode; it does not delete the service or its identity.
 pub fn birdesk_autostart_state() -> ResultType<String> {
     if !is_installed() { return Ok("not-installed".to_owned()); }
-    let key = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(format!(
-        "SYSTEM\\CurrentControlSet\\Services\\{}", crate::get_app_name()))?;
+    let key = match RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(format!(
+        "SYSTEM\\CurrentControlSet\\Services\\{}", crate::get_app_name()))
+    {
+        Ok(k) => k,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Ok("missing-service".to_owned());
+        }
+        Err(err) => return Err(err.into()),
+    };
     let start: u32 = key.get_value("Start")?;
     Ok(match start { 2 => "automatic", 3 => "manual", 4 => "disabled", _ => "unavailable" }.to_owned())
 }
@@ -5007,12 +5019,40 @@ pub fn birdesk_set_autostart(enabled: bool) -> ResultType<()> {
     if !is_installed() { bail!("Installa birdesk prima di cambiare l'avvio con Windows"); }
     let app = crate::get_app_name();
     validate_install_app_name(&app)?;
+    let (_, _, _, exe) = get_install_info();
+    validate_install_value(&exe)?;
     let sc = installer_shell::get_system_executable("sc.exe")?;
     let sc = installer_shell::path_for_cmd_environment(&sc)?;
-    let mode = if enabled { "auto" } else { "demand" };
-    run_cmds(format!("\"{sc}\" config \"{app}\" start= {mode}\r\nif not \"%errorlevel%\"==\"0\" exit /b %errorlevel%"), false, "birdesk_startup")?;
-    let expected = if enabled { "automatic" } else { "manual" };
-    if birdesk_autostart_state()? != expected { bail!("Windows non ha confermato la modifica del servizio"); }
+    if enabled {
+        Config::set_option("stop-service".into(), "".into());
+        let import_config = get_import_config(&exe);
+        let create_service = service_control_command("create-service", &exe, true)?;
+        run_cmds(
+            format!(
+                "chcp 65001\r\n{import_config}\r\n{create_service}\r\n\"{sc}\" config \"{app}\" start= auto\r\nif not \"%errorlevel%\"==\"0\" exit /b %errorlevel%"
+            ),
+            false,
+            "birdesk_startup",
+        )?;
+        for _ in 0..12 {
+            if is_self_service_running() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        if birdesk_autostart_state()? != "automatic" || !is_self_service_running() {
+            bail!("Windows non ha confermato l'avvio del servizio di sistema");
+        }
+    } else {
+        run_cmds(
+            format!("\"{sc}\" config \"{app}\" start= demand\r\nif not \"%errorlevel%\"==\"0\" exit /b %errorlevel%"),
+            false,
+            "birdesk_startup",
+        )?;
+        if birdesk_autostart_state()? != "manual" {
+            bail!("Windows non ha confermato la modifica del servizio");
+        }
+    }
     Ok(())
 }
 

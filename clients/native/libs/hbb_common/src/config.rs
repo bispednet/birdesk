@@ -2919,7 +2919,9 @@ pub fn is_disable_installation() -> bool {
 // flutter: flutter/lib/common.dart -> option2bool()
 // sciter: Does not have the function, but it should be kept the same.
 pub fn option2bool(option: &str, value: &str) -> bool {
-    if option.starts_with("enable-") {
+    if option == "enable-open-new-connections-in-tabs" {
+        value == "Y"
+    } else if option.starts_with("enable-") {
         value != "N"
     } else if option.starts_with("allow-")
         || option == "stop-service"
@@ -3772,5 +3774,12 @@ mod tests {
         let non_service_root = Config::ipc_path_for_uid(ROOT_UID, "");
         let non_service_user = Config::ipc_path_for_uid(USER_UID, "");
         assert_ne!(non_service_root, non_service_user);
+    }
+
+    #[test]
+    fn test_open_new_conn_in_tabs_defaults_to_separate_windows() {
+        assert!(!option2bool("enable-open-new-connections-in-tabs", ""));
+        assert!(!option2bool("enable-open-new-connections-in-tabs", "N"));
+        assert!(option2bool("enable-open-new-connections-in-tabs", "Y"));
     }
 }

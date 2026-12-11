@@ -171,6 +171,12 @@ html[data-theme="light"] .backup-tag{background:#f1edf6;color:#725494;border-col
 .options-main{min-width:0}
 .desktop-app .workspace-header{height:66px}
 .desktop-app .container{padding-top:24px}
+.auth-form-card .password-field{display:flex;align-items:stretch;gap:8px}
+.auth-form-card .password-field input{flex:1 1 auto;min-width:0;width:auto;margin-bottom:0}
+.auth-form-card .password-field .btn,.auth-form-card .pw-tools-row .btn{width:auto;flex:0 0 auto;min-width:82px;min-height:45px;padding:0 14px;justify-content:center;white-space:nowrap}
+.auth-form-card .pw-tools-row .btn{min-height:36px}
+.auth-remember-row{display:flex;align-items:center;gap:9px;margin:-4px 0 18px;cursor:pointer;font-size:12px;font-weight:500;color:var(--text-secondary)}
+.auth-remember-row input[type="checkbox"]{width:16px;height:16px;min-height:16px;margin:0;flex:0 0 auto;cursor:pointer}
 @media (max-width: 900px) {
   .options-layout{grid-template-columns:1fr}
   .options-sidebar{position:static;flex-direction:row;flex-wrap:wrap}

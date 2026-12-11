@@ -84,7 +84,7 @@
     };
   }
   function validPassword(value) {
-    return typeof value === 'string' && [...value].length >= 14 && new TextEncoder().encode(value).length <= 72;
+    return typeof value === 'string' && [...value].length >= 10 && new TextEncoder().encode(value).length <= 72;
   }
   // ISO/IEC 16388 Code 39 widths: 9 alternating bar/space elements, 3 wide.
   // Full ASCII escaping is deliberately not attempted; unsupported values retain a text label.

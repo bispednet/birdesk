@@ -17,6 +17,7 @@
 #include <dwmapi.h>
 #include <winhttp.h>
 #include <objbase.h>
+#include <wincred.h>
 
 #include <atomic>
 #include <cstdio>
@@ -32,7 +33,7 @@
 #include "resource.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.8"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.9"
 #endif
 
 namespace {
@@ -40,6 +41,7 @@ namespace {
 constexpr wchar_t kMainWindowClass[] = L"BirdeskSmartAssistMainWindow";
 constexpr wchar_t kSvcDialogClass[] = L"BirdeskSmartAssistServiceDialog";
 constexpr wchar_t kSingleInstanceMutex[] = L"Local\\BirdeskSmartAssistDesktopV2";
+constexpr wchar_t kCredTarget[] = L"BirdeskSmartAssistDesktop:Login";
 
 constexpr UINT WM_APP_READY_PROBE = WM_APP + 10;
 constexpr UINT WM_APP_SERVICE_DONE = WM_APP + 11;
@@ -221,6 +223,112 @@ bool ValidateExternalUrl(const std::wstring& url) {
     return false;
 }
 
+bool ParseHttpOrigin(const std::wstring& url, INTERNET_SCHEME& scheme, std::wstring& host, INTERNET_PORT& port) {
+    URL_COMPONENTS uc{};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t schemeBuf[16]{};
+    wchar_t hostBuf[256]{};
+    uc.lpszScheme = schemeBuf;
+    uc.dwSchemeLength = 16;
+    uc.lpszHostName = hostBuf;
+    uc.dwHostNameLength = 256;
+    if (!WinHttpCrackUrl(url.c_str(), (DWORD)url.size(), 0, &uc)) return false;
+    scheme = uc.nScheme;
+    host = hostBuf;
+    port = uc.nPort;
+    return !host.empty() && (scheme == INTERNET_SCHEME_HTTP || scheme == INTERNET_SCHEME_HTTPS);
+}
+
+bool IsTrustedSmartAssistOrigin(ICoreWebView2* sender) {
+    if (!sender) return false;
+    LPWSTR srcRaw = nullptr;
+    if (FAILED(sender->get_Source(&srcRaw)) || !srcRaw) return false;
+    std::wstring src(srcRaw);
+    CoTaskMemFree(srcRaw);
+
+    INTERNET_SCHEME srcScheme = INTERNET_SCHEME_HTTP, cfgScheme = INTERNET_SCHEME_HTTP;
+    std::wstring srcHost, cfgHost;
+    INTERNET_PORT srcPort = 0, cfgPort = 0;
+    if (!ParseHttpOrigin(src, srcScheme, srcHost, srcPort)) return false;
+    if (!ParseHttpOrigin(g_cfg.targetUrl, cfgScheme, cfgHost, cfgPort)) return false;
+    return srcScheme == cfgScheme && srcPort == cfgPort && _wcsicmp(srcHost.c_str(), cfgHost.c_str()) == 0;
+}
+
+bool SaveDesktopCredentials(const std::wstring& username, const std::string& passwordUtf8) {
+    if (username.empty() || username.size() > 100 || passwordUtf8.empty() || passwordUtf8.size() > 128) {
+        return false;
+    }
+    CREDENTIALW cred{};
+    cred.Type = CRED_TYPE_GENERIC;
+    cred.TargetName = const_cast<LPWSTR>(kCredTarget);
+    cred.CredentialBlobSize = static_cast<DWORD>(passwordUtf8.size());
+    cred.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<char*>(passwordUtf8.data()));
+    cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    cred.UserName = const_cast<LPWSTR>(username.c_str());
+    return CredWriteW(&cred, 0) == TRUE;
+}
+
+bool LoadDesktopCredentials(std::wstring& outUser, std::wstring& outPass) {
+    outUser.clear();
+    outPass.clear();
+    PCREDENTIALW pcred = nullptr;
+    if (!CredReadW(kCredTarget, CRED_TYPE_GENERIC, 0, &pcred) || !pcred) {
+        return false;
+    }
+    bool ok = false;
+    if (pcred->UserName && pcred->CredentialBlob && pcred->CredentialBlobSize > 0 && pcred->CredentialBlobSize <= 128) {
+        outUser = pcred->UserName;
+        std::string passUtf8(reinterpret_cast<const char*>(pcred->CredentialBlob), pcred->CredentialBlobSize);
+        outPass = Utf8ToWide(passUtf8);
+        std::fill(passUtf8.begin(), passUtf8.end(), '\0');
+        ok = !outUser.empty() && !outPass.empty();
+    }
+    if (pcred->CredentialBlob && pcred->CredentialBlobSize > 0) {
+        SecureZeroMemory(pcred->CredentialBlob, pcred->CredentialBlobSize);
+    }
+    CredFree(pcred);
+    return ok;
+}
+
+void ClearDesktopCredentials() {
+    CredDeleteW(kCredTarget, CRED_TYPE_GENERIC, 0);
+}
+
+void LaunchBirdeskUri(const std::wstring& url) {
+    if (!ValidateExternalUrl(url)) return;
+    HINSTANCE launched = ShellExecuteW(g_hwndMain, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(launched) > 32) {
+        return;
+    }
+    if (_wcsnicmp(url.c_str(), L"birdesk://", 10) == 0) {
+        std::vector<std::wstring> candidates;
+        wchar_t buf[MAX_PATH]{};
+        DWORD n = GetEnvironmentVariableW(L"ProgramFiles", buf, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            candidates.push_back(std::wstring(buf, n) + L"\\birdesk\\birdesk.exe");
+        }
+        n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            candidates.push_back(std::wstring(buf, n) + L"\\birdesk\\birdesk.exe");
+        }
+        for (const auto& exe : candidates) {
+            DWORD attrs = GetFileAttributesW(exe.c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                std::wstring param = L"\"" + url + L"\"";
+                HINSTANCE fallback = ShellExecuteW(g_hwndMain, L"open", exe.c_str(), param.c_str(), nullptr, SW_SHOWNORMAL);
+                if (reinterpret_cast<INT_PTR>(fallback) > 32) {
+                    return;
+                }
+            }
+        }
+        MessageBoxW(
+            g_hwndMain,
+            L"Impossibile avviare Birdesk Technician automaticamente.\n\nApri o installa Birdesk Technician su questo PC e riprova.",
+            L"SmartAssist - Teleassistenza",
+            MB_OK | MB_ICONWARNING);
+    }
+}
+
 std::wstring GetLocalAppDataDir() {
     wchar_t* path = nullptr;
     std::wstring res;
@@ -352,15 +460,15 @@ ServiceStatusInfo QueryOwnedServiceStatus() {
                 break;
             case SERVICE_START_PENDING:
                 info.kind = ServiceStateKind::Starting;
-                info.label = L"Avvio in corso…";
+                info.label = L"Avvio in corso...";
                 break;
             case SERVICE_STOP_PENDING:
                 info.kind = ServiceStateKind::Stopping;
-                info.label = L"Arresto in corso…";
+                info.label = L"Arresto in corso...";
                 break;
             default:
                 info.kind = ServiceStateKind::Unknown;
-                info.label = L"Transizione…";
+                info.label = L"Transizione...";
                 break;
         }
     }
@@ -468,7 +576,7 @@ void NavigateToSplash() {
         L"</style></head><body><div class='card'>"
         L"<div class='spinner'></div>"
         L"<div class='logo'>Smart<span>Assist</span></div>"
-        L"<div class='sub'>Avvio applicazione e connessione al servizio locale…</div>"
+        L"<div class='sub'>Avvio applicazione e connessione al servizio locale...</div>"
         L"</div></body></html>";
     g_webview->NavigateToString(html.c_str());
 }
@@ -609,9 +717,9 @@ LRESULT CALLBACK SvcDialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             };
 
             addLabel(L"Servizio Windows:", 20, 20, 140, 20);
-            addLabel(L"Verifica…", 170, 20, 290, 20, IDC_SVC_STATUS_VAL);
+            addLabel(L"Verifica...", 170, 20, 290, 20, IDC_SVC_STATUS_VAL);
 
-            addLabel(L"Modalità negozio:", 20, 48, 140, 20);
+            addLabel(L"Modalit\u00E0 negozio:", 20, 48, 140, 20);
             addLabel(g_cfg.storeMode.c_str(), 170, 48, 290, 20, IDC_SVC_MODE_VAL);
 
             addLabel(L"Indirizzo locale:", 20, 76, 140, 20);
@@ -689,7 +797,7 @@ void ShowServiceDialog() {
 
     EnableWindow(g_hwndMain, FALSE);
     g_hwndSvcDlg = CreateWindowExW(
-        WS_EX_DLGMODALFRAME, kSvcDialogClass, L"SmartAssist — Servizio Windows",
+        WS_EX_DLGMODALFRAME, kSvcDialogClass, L"SmartAssist - Servizio Windows",
         style, x, y, w, h, g_hwndMain, nullptr, GetModuleHandleW(nullptr), nullptr);
     ShowWindow(g_hwndSvcDlg, SW_SHOW);
 }
@@ -753,10 +861,28 @@ void SetupWebViewHandlers() {
     }
 
     g_webview->AddScriptToExecuteOnDocumentCreated(
-        L"window.__BIRDESK_DESKTOP_APP__ = true; document.documentElement.classList.add('desktop-app');",
+        L"window.__BIRDESK_DESKTOP_APP__ = true;"
+        L"if (document.documentElement) { document.documentElement.classList.add('desktop-app'); }"
+        L"else { document.addEventListener('DOMContentLoaded', function() { if (document.documentElement) document.documentElement.classList.add('desktop-app'); }, { once: true }); }",
         nullptr);
 
     EventRegistrationToken tok{};
+    g_webview->add_NavigationStarting(
+        MakeComCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
+            [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                LPWSTR uri = nullptr;
+                if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
+                    std::wstring u(uri);
+                    CoTaskMemFree(uri);
+                    if (_wcsnicmp(u.c_str(), L"birdesk://", 10) == 0 && ValidateExternalUrl(u)) {
+                        args->put_Cancel(TRUE);
+                        LaunchBirdeskUri(u);
+                    }
+                }
+                return S_OK;
+            }),
+        &tok);
+
     g_webview->add_DocumentTitleChanged(
         MakeComCallback<ICoreWebView2DocumentTitleChangedEventHandler, ICoreWebView2*, IUnknown*>(
             [](ICoreWebView2* sender, IUnknown*) -> HRESULT {
@@ -779,9 +905,7 @@ void SetupWebViewHandlers() {
                 if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
                     std::wstring u(uri);
                     CoTaskMemFree(uri);
-                    if (ValidateExternalUrl(u)) {
-                        ShellExecuteW(g_hwndMain, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                    }
+                    LaunchBirdeskUri(u);
                 }
                 args->put_Handled(TRUE);
                 return S_OK;
@@ -790,7 +914,7 @@ void SetupWebViewHandlers() {
 
     g_webview->add_WebMessageReceived(
         MakeComCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
-            [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+            [](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR raw = nullptr;
                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
                     std::string json = WideToUtf8(raw);
@@ -811,10 +935,35 @@ void SetupWebViewHandlers() {
                         StartReadinessProbe(5000);
                     } else if (type == "open-external") {
                         std::wstring u = Utf8ToWide(ExtractJsonStringField(json, "url"));
-                        if (ValidateExternalUrl(u)) {
-                            ShellExecuteW(g_hwndMain, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                        LaunchBirdeskUri(u);
+                    } else if (type == "creds-save") {
+                        if (IsTrustedSmartAssistOrigin(sender)) {
+                            std::wstring uname = Utf8ToWide(ExtractJsonStringField(json, "username"));
+                            std::string pwUtf8 = ExtractJsonStringField(json, "password");
+                            SaveDesktopCredentials(uname, pwUtf8);
+                            std::fill(pwUtf8.begin(), pwUtf8.end(), '\0');
+                        }
+                    } else if (type == "creds-clear") {
+                        if (IsTrustedSmartAssistOrigin(sender)) {
+                            ClearDesktopCredentials();
+                        }
+                    } else if (type == "creds-get") {
+                        if (IsTrustedSmartAssistOrigin(sender)) {
+                            std::wstring u, p;
+                            std::wstring js;
+                            if (LoadDesktopCredentials(u, p)) {
+                                js = L"window.BirdeskAuth?.__applySavedCredentials?.({username:\"" +
+                                     JsonEscape(u) + L"\",password:\"" + JsonEscape(p) + L"\"});";
+                            } else {
+                                js = L"window.BirdeskAuth?.__applySavedCredentials?.(null);";
+                            }
+                            sender->ExecuteScript(js.c_str(), nullptr);
+                            std::fill(p.begin(), p.end(), L'\0');
+                        } else if (sender) {
+                            sender->ExecuteScript(L"window.BirdeskAuth?.__applySavedCredentials?.(null);", nullptr);
                         }
                     }
+                    std::fill(json.begin(), json.end(), '\0');
                 }
                 return S_OK;
             }),
@@ -853,7 +1002,7 @@ void InitWebView(HWND hwnd) {
                     int btn = MessageBoxW(
                         hwnd,
                         L"Per aprire SmartAssist Desktop serve Microsoft Edge WebView2 Runtime.\n\nVuoi aprire la pagina ufficiale Microsoft per installarlo ora?",
-                        L"SmartAssist — Componente WebView2 richiesto",
+                        L"SmartAssist - Componente WebView2 richiesto",
                         MB_YESNO | MB_ICONWARNING);
                     if (btn == IDYES) {
                         ShellExecuteW(hwnd, L"open", L"https://developer.microsoft.com/microsoft-edge/webview2/", nullptr, nullptr, SW_SHOWNORMAL);
@@ -904,15 +1053,15 @@ void BuildMainMenu(HWND hwnd) {
     AppendMenuW(optMenu, MF_STRING, IDM_OPT_USERS, L"&Utenti e Tecnici");
     AppendMenuW(optMenu, MF_STRING, IDM_OPT_ACCOUNT, L"&Account e Sicurezza (2FA)");
     AppendMenuW(optMenu, MF_STRING, IDM_OPT_ARCHIVE, L"A&rchivio (.bsa) e Rete LAN");
-    AppendMenuW(optMenu, MF_STRING, IDM_OPT_AUDIT, L"Registro &Attività");
+    AppendMenuW(optMenu, MF_STRING, IDM_OPT_AUDIT, L"Registro &Attivit\u00E0");
 
     HMENU svcMenu = CreatePopupMenu();
-    AppendMenuW(svcMenu, MF_STRING, IDM_SVC_MANAGER, L"&Stato e Gestione Servizio…");
+    AppendMenuW(svcMenu, MF_STRING, IDM_SVC_MANAGER, L"&Stato e Gestione Servizio...");
     AppendMenuW(svcMenu, MF_STRING, IDM_SVC_RESTART, L"&Riavvia servizio SmartAssist");
     AppendMenuW(svcMenu, MF_STRING, IDM_SVC_DATADIR, L"Apri &cartella dati");
 
     HMENU helpMenu = CreatePopupMenu();
-    AppendMenuW(helpMenu, MF_STRING, IDM_HELP_UPDATES, L"&Verifica aggiornamenti…");
+    AppendMenuW(helpMenu, MF_STRING, IDM_HELP_UPDATES, L"&Verifica aggiornamenti...");
     AppendMenuW(helpMenu, MF_STRING, IDM_HELP_ABOUT, L"&Informazioni su SmartAssist");
 
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(fileMenu), L"&File");
@@ -1004,7 +1153,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 case IDM_HELP_ABOUT: {
                     std::wstring msgText = L"SmartAssist Desktop v" + std::wstring(SMARTASSIST_VERSION_WSTR) +
                         L"\nGestionale laboratorio e assistenza tecnica Bisped\n\n"
-                        L"Modalità: " + g_cfg.storeMode + L"\n"
+                        L"Modalit\u00E0: " + g_cfg.storeMode + L"\n"
                         L"Servizio locale: " + g_cfg.serviceName + L"\n"
                         L"Indirizzo: " + g_cfg.targetUrl;
                     MessageBoxW(hwnd, msgText.c_str(), L"Informazioni su SmartAssist", MB_OK | MB_ICONINFORMATION);
@@ -1035,10 +1184,10 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             if (remote.empty()) {
                 MessageBoxW(hwnd, L"Impossibile verificare gli aggiornamenti su rd.bisped.net al momento.", L"Aggiornamento SmartAssist", MB_OK | MB_ICONWARNING);
             } else if (remote == SMARTASSIST_VERSION_WSTR) {
-                std::wstring okMsg = L"SmartAssist è già aggiornato all'ultima versione disponibile (" + remote + L").";
+                std::wstring okMsg = L"SmartAssist \u00E8 gi\u00E0 aggiornato all'ultima versione disponibile (" + remote + L").";
                 MessageBoxW(hwnd, okMsg.c_str(), L"Aggiornamento SmartAssist", MB_OK | MB_ICONINFORMATION);
             } else {
-                std::wstring upMsg = L"È disponibile una versione aggiornata di SmartAssist: " + remote +
+                std::wstring upMsg = L"\u00C8 disponibile una versione aggiornata di SmartAssist: " + remote +
                     L"\nVersione attuale: " + std::wstring(SMARTASSIST_VERSION_WSTR) +
                     L"\n\nVuoi aprire rd.bisped.net per scaricarla?";
                 if (MessageBoxW(hwnd, upMsg.c_str(), L"Aggiornamento disponibile", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
@@ -1135,7 +1284,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     LoadWindowBounds(x, y, w, h, maximized);
 
     g_hwndMain = CreateWindowExW(
-        0, kMainWindowClass, L"SmartAssist — Gestionale",
+        0, kMainWindowClass, L"SmartAssist - Gestionale",
         WS_OVERLAPPEDWINDOW, x, y, w, h,
         nullptr, nullptr, hInstance, nullptr);
 

@@ -585,3 +585,125 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
     assert_ne!(raw_pin, "PIN-9988-SEG");
     assert!(!raw_pin.contains("9988"));
 }
+
+#[tokio::test]
+async fn minimum_password_10_chars_and_remember_session_ttl() {
+    let dir = tempdir().unwrap();
+    let cfg = StoreConfig::for_dir(
+        dir.path().to_path_buf(),
+        StoreMode::Standalone,
+        "127.0.0.1:8095".into(),
+        "http://127.0.0.1:8095".into(),
+        [44u8; 32],
+    );
+    let state = build_state(cfg).await.unwrap();
+    let app = build_router(state);
+
+    // 9 characters must be rejected
+    let short_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/setup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"username":"admin","password":"NineChar9"})).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(short_resp.status(), StatusCode::BAD_REQUEST);
+
+    // 10 characters must succeed cleanly
+    let ok_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/setup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({"username":"admin","password":"TenChars10"})).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_resp.status(), StatusCode::OK);
+
+    // Standard login (remember=false) uses 12h cookie (Max-Age=43200)
+    let std_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/login")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "username": "admin",
+                        "password": "TenChars10",
+                        "remember": false
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(std_resp.status(), StatusCode::OK);
+    let std_set_cookie = std_resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(std_set_cookie.contains("Max-Age=43200"), "{std_set_cookie}");
+
+    // Persistent login (remember=true) uses 30-day cookie (Max-Age=2592000) and authenticates /auth/me
+    let rem_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/login")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "username": "admin",
+                        "password": "TenChars10",
+                        "remember": true
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rem_resp.status(), StatusCode::OK);
+    let rem_set_cookie = rem_resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(rem_set_cookie.contains("Max-Age=2592000"), "{rem_set_cookie}");
+    let rem_cookie = extract_cookie(&rem_resp);
+
+    let me_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/birdesk/v1/auth/me")
+                .header("cookie", &rem_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(me_resp.status(), StatusCode::OK);
+}

@@ -341,13 +341,26 @@ pub fn valid_host(config: &StoreConfig, headers: &HeaderMap) -> bool {
     verify_url_authority(config, headers, &format!("{scheme}://{host}")).is_ok()
 }
 
+pub const SESSION_TTL_STANDARD_SECS: i64 = 12 * 3600;
+pub const SESSION_TTL_REMEMBER_SECS: i64 = 30 * 24 * 3600;
+
 /// Helper to create a new login session row + return `(session_id, csrf_token)`.
 pub async fn issue_session(
     pool: &SqlitePool,
     secret_key: &[u8; 32],
     user_id: &str,
 ) -> Result<(String, String)> {
-    issue_session_for_credentials(pool, secret_key, user_id, None)
+    issue_session_with_ttl(pool, secret_key, user_id, SESSION_TTL_STANDARD_SECS).await
+}
+
+/// Helper to create a new login session row with explicit TTL + return `(session_id, csrf_token)`.
+pub async fn issue_session_with_ttl(
+    pool: &SqlitePool,
+    secret_key: &[u8; 32],
+    user_id: &str,
+    ttl_secs: i64,
+) -> Result<(String, String)> {
+    issue_session_for_credentials_with_ttl(pool, secret_key, user_id, None, ttl_secs)
         .await?
         .context("Active user unavailable for new session")
 }
@@ -360,6 +373,25 @@ pub async fn issue_session_for_credentials(
     user_id: &str,
     expected_hash: Option<&str>,
 ) -> Result<Option<(String, String)>> {
+    issue_session_for_credentials_with_ttl(
+        pool,
+        secret_key,
+        user_id,
+        expected_hash,
+        SESSION_TTL_STANDARD_SECS,
+    )
+    .await
+}
+
+/// Issues a login session bound to `expected_hash` with an explicit bounded lifetime.
+pub async fn issue_session_for_credentials_with_ttl(
+    pool: &SqlitePool,
+    secret_key: &[u8; 32],
+    user_id: &str,
+    expected_hash: Option<&str>,
+    ttl_secs: i64,
+) -> Result<Option<(String, String)>> {
+    let bounded_ttl = ttl_secs.clamp(1, SESSION_TTL_REMEMBER_SECS);
     let ts = now_unix();
     sqlx::query("DELETE FROM sessions WHERE expires<=?")
         .bind(ts)
@@ -378,7 +410,7 @@ pub async fn issue_session_for_credentials(
     )
     .bind(id_hash)
     .bind(&csrf)
-    .bind(ts + 12 * 3600)
+    .bind(ts + bounded_ttl)
     .bind(ts)
     .bind(user_id)
     .bind(expected_hash)
@@ -436,10 +468,10 @@ pub async fn ensure_initial_admin(
             .trim()
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-        || password.chars().count() < 14
+        || password.chars().count() < 10
         || password.len() > 72
     {
-        anyhow::bail!("Invalid administrator name or password (minimum 14 characters, maximum 72 UTF-8 bytes)");
+        anyhow::bail!("Invalid administrator name or password (minimum 10 characters, maximum 72 UTF-8 bytes)");
     }
     let pw_hash = crate::crypto::hash_password_async(password).await?;
     let id = uuid::Uuid::new_v4().to_string();

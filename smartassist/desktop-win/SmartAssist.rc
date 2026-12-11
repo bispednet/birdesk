@@ -2,14 +2,14 @@
 #include "resource.h"
 
 #ifndef SMARTASSIST_VERSION_STR
-#define SMARTASSIST_VERSION_STR "2.0.0-rc.8"
+#define SMARTASSIST_VERSION_STR "2.0.0-rc.9"
 #endif
 
 IDI_SMARTASSIST ICON "icon.ico"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,0,0,8
- PRODUCTVERSION 2,0,0,8
+ FILEVERSION 2,0,0,9
+ PRODUCTVERSION 2,0,0,9
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32
@@ -21,7 +21,7 @@ BEGIN
         BLOCK "041004b0"
         BEGIN
             VALUE "CompanyName", "Bisped"
-            VALUE "FileDescription", "SmartAssist — Gestionale Laboratorio Desktop"
+            VALUE "FileDescription", "SmartAssist - Gestionale Laboratorio Desktop"
             VALUE "FileVersion", SMARTASSIST_VERSION_STR
             VALUE "InternalName", "SmartAssist"
             VALUE "OriginalFilename", "SmartAssist.exe"

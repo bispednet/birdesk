@@ -265,11 +265,32 @@ test('authenticated fetch refuses redirects and does not send a referrer',async(
 });
 test('password policy counts Unicode characters while bounding encoded bytes',()=>{
  assert.equal(C.validPassword('long-test-password'),true);
- assert.equal(C.validPassword('a'.repeat(13)),false);
+ assert.equal(C.validPassword('a'.repeat(9)),false);
+ assert.equal(C.validPassword('a'.repeat(10)),true);
  assert.equal(C.validPassword('a'.repeat(72)),true);
  assert.equal(C.validPassword('a'.repeat(73)),false);
- assert.equal(C.validPassword('😊'.repeat(14)),true);
+ assert.equal(C.validPassword('😊'.repeat(10)),true);
  assert.equal(C.validPassword('😊'.repeat(19)),false);
+});
+test('desktop app mode hides customer portal link and renders remember checkbox cleanly',async()=>{
+ const messages=[];
+ const d=dom();
+ const context={
+  document:d.document,
+  Headers,Response,AbortController,console,URL,URLSearchParams,setTimeout,clearTimeout,
+  BirdeskCore:C,
+  BirdeskWorkspace:{start:async()=>{},suspend(){},notify(){}},
+  chrome:{webview:{postMessage:m=>messages.push(JSON.parse(m))}},
+  fetch:async()=>new Response('{}',{status:401})
+ };
+ context.window=context;
+ vm.createContext(context);
+ vm.runInContext(source('auth.js'),context);
+ context.BirdeskAuth.showLogin();
+ const markup=d.node('authScreen').innerHTML;
+ assert.ok(markup.includes('id="loginRemember"'));
+ assert.ok(!markup.includes('Portale clienti'));
+ assert.doesNotMatch(source('auth.js'),/(localStorage|sessionStorage)/);
 });
 test('rapid repair form submissions result in one creation request',async()=>{
  let resolve;

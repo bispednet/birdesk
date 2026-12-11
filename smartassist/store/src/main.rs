@@ -150,8 +150,8 @@ async fn cmd_init(args: &[String], mode: StoreMode) -> Result<()> {
 
     if !skip_admin {
         let password = admin_pass_arg.unwrap_or_else(generate_initial_password);
-        if password.chars().count() < 14 || password.len() > 72 {
-            bail!("--password must contain at least 14 characters and at most 72 UTF-8 bytes");
+        if password.chars().count() < 10 || password.len() > 72 {
+            bail!("--password must contain at least 10 characters and at most 72 UTF-8 bytes");
         }
         let created = ensure_initial_admin(&state.auth_db, &admin_user, &password).await?;
         if created {
