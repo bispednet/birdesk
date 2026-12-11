@@ -5,9 +5,12 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/birdesk/account_panel.dart';
 import 'package:flutter_hbb/birdesk/birdesk_i18n.dart';
+import 'package:flutter_hbb/birdesk/birdesk_updater.dart';
 import 'package:flutter_hbb/birdesk/management_page.dart';
 import 'package:flutter_hbb/birdesk/management_policy.dart';
+import 'package:flutter_hbb/birdesk/unattended_access_panel.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/common/widgets/setting_widgets.dart';
@@ -211,17 +214,22 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
               bind.mainGetCommonSync(key: 'birdesk-vps-relay-only') == 'true';
           settingTabs.add(_TabInfo(
               tab,
-              relayOnly ? 'SmartAssist' : 'Account',
-              relayOnly ? Icons.storefront_outlined : Icons.person_outline,
-              relayOnly ? Icons.storefront : Icons.person));
+              relayOnly
+                  ? BirdeskI18n.tr('Account e SmartAssist', 'Account & SmartAssist')
+                  : 'Account',
+              relayOnly ? Icons.manage_accounts_outlined : Icons.person_outline,
+              relayOnly ? Icons.manage_accounts : Icons.person));
           break;
         case SettingsTabKey.printer:
           settingTabs
               .add(_TabInfo(tab, 'Printer', Icons.print_outlined, Icons.print));
           break;
         case SettingsTabKey.about:
-          settingTabs
-              .add(_TabInfo(tab, 'About', Icons.info_outline, Icons.info));
+          settingTabs.add(_TabInfo(
+              tab,
+              BirdeskI18n.tr('Aggiornamento', 'Update'),
+              Icons.system_update_alt_outlined,
+              Icons.system_update_alt_rounded));
           break;
       }
     }
@@ -1048,6 +1056,18 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
               child: Column(children: [
                 permissions(context),
                 password(context),
+                _Card(
+                  title: BirdeskI18n.tr(
+                    'Accesso non presidiato',
+                    'Unattended access',
+                  ),
+                  children: const [
+                    Padding(
+                      padding: EdgeInsets.all(14),
+                      child: BirdeskUnattendedAccessPanel(),
+                    ),
+                  ],
+                ),
                 _Card(title: '2FA', children: [tfa()]),
                 if (!isChangeIdDisabled())
                   _Card(title: 'ID', children: [changeId()]),
@@ -2407,7 +2427,16 @@ class _AccountState extends State<_Account> {
         _smartAssistCard(context),
         if (!relayOnly)
           _Card(title: 'Account', children: [accountAction(), useInfo()])
-        else
+        else ...[
+          _Card(
+            title: BirdeskI18n.tr('Account Birdesk', 'Birdesk Account'),
+            children: const [
+              Padding(
+                padding: EdgeInsets.all(14),
+                child: BirdeskAccountPanel(),
+              ),
+            ],
+          ),
           _Card(
             title: BirdeskI18n.tr(
               'Server di teleassistenza',
@@ -2415,19 +2444,17 @@ class _AccountState extends State<_Account> {
             ),
             children: [
               Padding(
-                padding: const EdgeInsets.only(left: 14, right: 14, bottom: 8),
+                padding: const EdgeInsets.only(left: 14, right: 14, bottom: 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       BirdeskI18n.tr(
-                        'Questo client utilizza il server di teleassistenza cifrato e non richiede alcun accesso account.\n'
-                        'Inserisci ID e password dalla schermata Home per collegarti al cliente.',
-                        'This client connects through the encrypted remote support server with no additional account login required.\n'
-                        'Connect from the Home screen using the customer Device ID and password.',
+                        'Le sessioni passano dal relay cifrato Bisped. Accedi sopra per sincronizzare la rubrica.',
+                        'Sessions route through the encrypted Bisped relay. Sign in above to sync your address book.',
                       ),
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         height: 1.45,
                         color: Theme.of(context).textTheme.bodySmall?.color,
                       ),
@@ -2453,6 +2480,7 @@ class _AccountState extends State<_Account> {
               ),
             ],
           ),
+        ],
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);
   }
@@ -2934,7 +2962,18 @@ class _AboutState extends State<_About> {
       final scrollController = ScrollController();
       return SingleChildScrollView(
         controller: scrollController,
-        child: _Card(title: translate('About RustDesk'), children: [
+        child: Column(
+          children: [
+            _Card(
+              title: BirdeskI18n.tr('Aggiornamento', 'Update'),
+              children: const [
+                Padding(
+                  padding: EdgeInsets.all(14),
+                  child: BirdeskUpdatePanel(edition: 'technician'),
+                ),
+              ],
+            ),
+            _Card(title: translate('About RustDesk'), children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2942,7 +2981,7 @@ class _AboutState extends State<_About> {
                 height: 8.0,
               ),
               SelectionArea(
-                  child: Text('${translate('Version')}: $version')
+                  child: Text('${translate('Version')}: $kBirdeskAppVersion ($version)')
                       .marginSymmetric(vertical: 4.0)),
               SelectionArea(
                   child: Text('${translate('Build Date')}: $buildDate')
@@ -3000,6 +3039,8 @@ class _AboutState extends State<_About> {
             ],
           ).marginOnly(left: _kContentHMargin)
         ]),
+          ],
+        ),
       );
     });
   }

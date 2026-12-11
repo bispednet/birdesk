@@ -1,4 +1,5 @@
 import '../../birdesk/birdesk_i18n.dart';
+import '../../birdesk/birdesk_updater.dart';
 import '../../birdesk/bisped_ui.dart';
 import '../../birdesk/lite_page.dart';
 import 'dart:async';
@@ -392,21 +393,126 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     }
 
     if (isWindows && !bind.isDisableInstallation()) {
-      if (!bind.mainIsInstalled()) {
-        return buildInstallCard(
-            "", bind.isOutgoingOnly() ? "" : "install_tip", "Install",
-            () async {
-          await rustDeskWinManager.closeAllSubWindows();
-          bind.mainGotoInstall();
-        });
-      } else if (bind.mainIsInstalledLowerVersion()) {
-        return buildInstallCard(
-            "Status", "Your installation is lower version.", "Click to upgrade",
-            () async {
-          await rustDeskWinManager.closeAllSubWindows();
-          bind.mainUpdateMe();
-        });
-      }
+      return ListenableBuilder(
+        listenable: BirdeskUpdaterController.instance,
+        builder: (context, _) {
+          final p = BispedPalette.of(context);
+          final updater = BirdeskUpdaterController.instance;
+          final available = updater.availableUpdate;
+          final cards = <Widget>[];
+          if (available != null) {
+            cards.add(
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.red.withOpacity(0.45)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.system_update_alt_rounded,
+                        size: 18, color: p.red),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        BirdeskI18n.tr(
+                          'Aggiornamento disponibile: ${available.version}',
+                          'Update available: ${available.version}',
+                        ),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: p.text,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.red,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () =>
+                          DesktopSettingPage.switch2page(SettingsTabKey.about),
+                      child: Text(BirdeskI18n.tr('Aggiorna', 'Update')),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          if (!bind.mainIsInstalled()) {
+            cards.add(
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.border),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.shield_outlined, size: 18, color: p.red),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            BirdeskI18n.tr(
+                              'Accesso non presidiato',
+                              'Unattended access',
+                            ),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.text,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            BirdeskI18n.tr(
+                              'Configura password fissa e servizio Windows nelle opzioni.',
+                              'Configure fixed password and Windows service in options.',
+                            ),
+                            style: TextStyle(fontSize: 11.5, color: p.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: () =>
+                          DesktopSettingPage.switch2page(SettingsTabKey.safety),
+                      child: Text(BirdeskI18n.tr('Opzioni', 'Options')),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          } else if (bind.mainIsInstalledLowerVersion()) {
+            cards.add(
+              buildInstallCard(
+                  "Status", "Your installation is lower version.", "Click to upgrade",
+                  () async {
+                await rustDeskWinManager.closeAllSubWindows();
+                bind.mainUpdateMe();
+              }),
+            );
+          }
+          return cards.isEmpty
+              ? const Offstage()
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: cards,
+                );
+        },
+      );
     } else if (isMacOS) {
       final isOutgoingOnly = bind.isOutgoingOnly();
       if (!(isOutgoingOnly || bind.mainIsCanScreenRecording(prompt: false))) {
@@ -655,6 +761,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
+    if (bind.mainGetCommonSync(key: 'birdesk-edition') != 'lite') {
+      BirdeskUpdaterController.instance.scheduleStartupCheck('technician');
+    }
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
       await gFFI.serverModel.fetchID();
       final error = await bind.mainGetError();

@@ -201,7 +201,9 @@ end;
 function GetManagerParameters(ActionName: String): String;
 begin
   Result := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' +
-    QuoteArgument(ExpandConstant('{app}\manage-native.ps1')) + ' -Action ' + ActionName + ' -Profile ' + GetProfile('');
+    QuoteArgument(ExpandConstant('{app}\manage-native.ps1')) +
+    ' -Action ' + ActionName + ' -Profile ' + GetProfile('') +
+    ' -AppDir ' + QuoteArgument(ExpandConstant('{app}'));
 end;
 
 function ExecPowerShell64(const Parameters, WorkingDir: String; var ResultCode: Integer): Boolean;
@@ -349,6 +351,7 @@ begin
 #else
     Parameters := Parameters + 'monolith';
 #endif
+    Parameters := Parameters + ' -AppDir ' + QuoteArgument(ExpandConstant('{app}'));
     if not ExecPowerShell64(Parameters, ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then
       RaiseException(CustomMessage('RemoveFailed'));
   end;

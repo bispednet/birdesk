@@ -144,6 +144,28 @@ try {
             }
         }
     }
+    Run-Test 'manage-native.ps1 resolves $PSScriptRoot safely when invoked via -File and setup passes -AppDir' {
+        $MgrPath = Join-Path $Repository 'infra/deploy/windows/manage-native.ps1'
+        $MgrText = Get-Content -LiteralPath $MgrPath -Raw
+        Assert-True (-not ($MgrText -match 'param\([^)]*\$AppDir\s*=\s*\$PSScriptRoot')) 'manage-native.ps1 must not use $PSScriptRoot as a param default.'
+        Assert-True ($MgrText.Contains('if (-not $AppDir) { $AppDir = $PSScriptRoot }')) 'manage-native.ps1 missing $AppDir fallback.'
+        $IssText = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
+        Assert-True (([regex]::Matches($IssText, '-AppDir')).Count -ge 2) 'setup-common.iss must pass -AppDir explicitly.'
+        if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+            $Ps64 = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+            $Psi = [Diagnostics.ProcessStartInfo]::new($Ps64, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$MgrPath`" -Action Stop -Profile store")
+            $Psi.RedirectStandardOutput = $true
+            $Psi.RedirectStandardError = $true
+            $Psi.UseShellExecute = $false
+            $Psi.CreateNoWindow = $true
+            $Proc = [Diagnostics.Process]::Start($Psi)
+            try {
+                $OutText = $Proc.StandardOutput.ReadToEnd() + "`n" + $Proc.StandardError.ReadToEnd()
+                $Proc.WaitForExit()
+            } finally { $Proc.Dispose() }
+            Assert-True (-not ($OutText.Contains('ParameterArgumentValidationErrorEmptyStringNotAllowed'))) "manage-native.ps1 failed binding empty -Path: $OutText"
+        }
+    }
     Write-Output "Windows pure validation tests: $Passed passed. No Windows SCM/Inno/native binary execution is claimed."
 } finally {
     if (Test-Path -LiteralPath $Temporary) { Remove-Item -LiteralPath $Temporary -Recurse -Force }

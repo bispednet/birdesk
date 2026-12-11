@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../common.dart';
 import '../common/formatter/id_formatter.dart';
+import '../models/platform_model.dart';
 import 'address_book_store.dart';
 import 'birdesk_i18n.dart';
 import 'bisped_ui.dart';
@@ -884,6 +885,48 @@ class _BirdeskAddressBookPageState extends State<BirdeskAddressBookPage> {
                 icon: const Icon(Icons.copy_rounded, size: 16),
                 label: Text(BirdeskI18n.tr('Copia ID', 'Copy ID')),
               ),
+            ),
+            const SizedBox(width: 10),
+            FutureBuilder<List<String>>(
+              future: bind.mainGetFav(),
+              builder: (context, snap) {
+                final favs = (snap.data ?? const <String>[]).toList();
+                final isFav = favs.contains(contact.birdeskId);
+                return OutlinedButton.icon(
+                  onPressed: () async {
+                    final current = (await bind.mainGetFav()).toList();
+                    if (isFav) {
+                      current.remove(contact.birdeskId);
+                    } else if (!current.contains(contact.birdeskId)) {
+                      current.add(contact.birdeskId);
+                    }
+                    await bind.mainStoreFav(favs: current);
+                    await bind.mainLoadFavPeers();
+                    if (mounted) setState(() {});
+                    showToast(
+                      isFav
+                          ? BirdeskI18n.tr(
+                              'Rimosso dai preferiti.',
+                              'Removed from favorites.',
+                            )
+                          : BirdeskI18n.tr(
+                              'Aggiunto ai preferiti.',
+                              'Added to favorites.',
+                            ),
+                    );
+                  },
+                  icon: Icon(
+                    isFav ? Icons.star_rounded : Icons.star_outline_rounded,
+                    size: 17,
+                    color: isFav ? p.red : null,
+                  ),
+                  label: Text(
+                    isFav
+                        ? BirdeskI18n.tr('Nei preferiti', 'Favorited')
+                        : BirdeskI18n.tr('Preferiti', 'Favorite'),
+                  ),
+                );
+              },
             ),
           ],
         ),

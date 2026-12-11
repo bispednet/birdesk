@@ -143,8 +143,9 @@ Future<String> computeFileSha256Hex(File file) async {
   return sink.digestHex();
 }
 
-BirdeskReleaseInfo parseLatestTechnicianRelease(
-  String jsonBody, {
+BirdeskReleaseInfo parseEditionRelease(
+  String jsonBody,
+  String edition, {
   String origin = kDefaultBirdeskOrigin,
 }) {
   final decoded = jsonDecode(jsonBody);
@@ -152,35 +153,42 @@ BirdeskReleaseInfo parseLatestTechnicianRelease(
     throw const FormatException('Invalid release manifest JSON.');
   }
   final editions = decoded['editions'];
-  if (editions is! Map<String, dynamic> || editions['technician'] is! Map<String, dynamic>) {
-    throw const FormatException('Technician download is not published on the server.');
+  if (editions is! Map<String, dynamic> || editions[edition] is! Map<String, dynamic>) {
+    throw FormatException('Edition "$edition" download is not published on the server.');
   }
-  final tech = editions['technician'] as Map<String, dynamic>;
-  final id = (tech['id'] ?? '').toString().trim();
-  final version = (tech['version'] ?? '').toString().trim();
-  final filename = (tech['filename'] ?? '').toString().trim();
-  final sizeBytes = (tech['size_bytes'] as num?)?.toInt() ?? 0;
-  final sha256 = (tech['sha256'] ?? '').toString().trim().toLowerCase();
-  final rawUrl = (tech['download_url'] ?? '').toString().trim();
+  final item = editions[edition] as Map<String, dynamic>;
+  final id = (item['id'] ?? '').toString().trim();
+  final version = (item['version'] ?? '').toString().trim();
+  final filename = (item['filename'] ?? '').toString().trim();
+  final sizeBytes = (item['size_bytes'] as num?)?.toInt() ?? 0;
+  final sha256 = (item['sha256'] ?? '').toString().trim().toLowerCase();
+  final rawUrl = (item['download_url'] ?? '').toString().trim();
   if (id.isEmpty || sha256.length != 64 || rawUrl.isEmpty) {
-    throw const FormatException('Incomplete Technician release metadata.');
+    throw const FormatException('Incomplete release metadata.');
   }
   final base = Uri.parse(origin);
   final resolved = base.resolve(rawUrl);
   if (resolved.scheme != 'https' || resolved.host != base.host) {
-    throw const FormatException('Untrusted Technician download origin.');
+    throw const FormatException('Untrusted download origin.');
   }
   return BirdeskReleaseInfo(
     id: id,
     version: version,
-    filename: filename.isEmpty ? 'birdesk-technician.exe' : filename,
+    filename: filename.isEmpty ? 'birdesk-$edition.exe' : filename,
     sizeBytes: sizeBytes,
     sha256: sha256,
     downloadUrl: resolved.toString(),
   );
 }
 
-Future<BirdeskReleaseInfo> fetchLatestTechnicianRelease({
+BirdeskReleaseInfo parseLatestTechnicianRelease(
+  String jsonBody, {
+  String origin = kDefaultBirdeskOrigin,
+}) =>
+    parseEditionRelease(jsonBody, 'technician', origin: origin);
+
+Future<BirdeskReleaseInfo> fetchLatestEditionRelease(
+  String edition, {
   String origin = kDefaultBirdeskOrigin,
 }) async {
   final uri = Uri.parse('$origin/api/latest.php');
@@ -188,8 +196,13 @@ Future<BirdeskReleaseInfo> fetchLatestTechnicianRelease({
   if (response.statusCode != 200) {
     throw HttpException('HTTP ${response.statusCode}', uri: uri);
   }
-  return parseLatestTechnicianRelease(response.body, origin: origin);
+  return parseEditionRelease(response.body, edition, origin: origin);
 }
+
+Future<BirdeskReleaseInfo> fetchLatestTechnicianRelease({
+  String origin = kDefaultBirdeskOrigin,
+}) =>
+    fetchLatestEditionRelease('technician', origin: origin);
 
 String _psSingleQuote(String value) {
   if (value.contains('\r') || value.contains('\n') || value.contains('\x00')) {
@@ -201,6 +214,18 @@ String _psSingleQuote(String value) {
 Future<void> showSwitchToTechnicianDialog(
   BuildContext context, {
   required bool isInstalled,
+}) =>
+    showBirdeskVerifiedInstallDialog(
+      context,
+      edition: 'technician',
+      isInstalled: isInstalled,
+    );
+
+Future<void> showBirdeskVerifiedInstallDialog(
+  BuildContext context, {
+  required String edition,
+  required bool isInstalled,
+  BirdeskReleaseInfo? preloadedRelease,
 }) async {
   if (!Platform.isWindows) {
     final uri = Uri.parse('$kDefaultBirdeskOrigin/#downloads');
@@ -211,19 +236,29 @@ Future<void> showSwitchToTechnicianDialog(
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (dlgCtx) => _SwitchToTechnicianDialog(isInstalled: isInstalled),
+    builder: (dlgCtx) => _VerifiedInstallDialog(
+      edition: edition,
+      isInstalled: isInstalled,
+      preloadedRelease: preloadedRelease,
+    ),
   );
 }
 
-class _SwitchToTechnicianDialog extends StatefulWidget {
-  const _SwitchToTechnicianDialog({required this.isInstalled});
+class _VerifiedInstallDialog extends StatefulWidget {
+  const _VerifiedInstallDialog({
+    required this.edition,
+    required this.isInstalled,
+    this.preloadedRelease,
+  });
+  final String edition;
   final bool isInstalled;
+  final BirdeskReleaseInfo? preloadedRelease;
 
   @override
-  State<_SwitchToTechnicianDialog> createState() => _SwitchToTechnicianDialogState();
+  State<_VerifiedInstallDialog> createState() => _VerifiedInstallDialogState();
 }
 
-class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
+class _VerifiedInstallDialogState extends State<_VerifiedInstallDialog> {
   late bool _installOnPc;
   bool _loadingMeta = true;
   bool _downloading = false;
@@ -234,11 +269,18 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
   String? _error;
   String? _statusNote;
 
+  String get _editionLabel => widget.edition == 'lite' ? 'birdesk Lite' : 'birdesk Technician';
+
   @override
   void initState() {
     super.initState();
     _installOnPc = widget.isInstalled;
-    _loadMetadata();
+    if (widget.preloadedRelease != null) {
+      _release = widget.preloadedRelease;
+      _loadingMeta = false;
+    } else {
+      _loadMetadata();
+    }
   }
 
   Future<void> _loadMetadata() async {
@@ -247,7 +289,7 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
       _error = null;
     });
     try {
-      final info = await fetchLatestTechnicianRelease();
+      final info = await fetchLatestEditionRelease(widget.edition);
       if (!mounted) return;
       setState(() {
         _release = info;
@@ -258,8 +300,8 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
       setState(() {
         _loadingMeta = false;
         _error = BirdeskI18n.tr(
-          'Impossibile verificare la versione Technician su rd.bisped.net ($e).',
-          'Could not check Technician release on rd.bisped.net ($e).',
+          'Impossibile verificare $_editionLabel su rd.bisped.net ($e).',
+          'Could not check $_editionLabel release on rd.bisped.net ($e).',
         );
       });
     }
@@ -275,8 +317,8 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
       _receivedBytes = 0;
       _progress = 0;
       _statusNote = BirdeskI18n.tr(
-        'Scaricamento di birdesk Technician ${rel.version}…',
-        'Downloading birdesk Technician ${rel.version}…',
+        'Scaricamento di $_editionLabel ${rel.version}…',
+        'Downloading $_editionLabel ${rel.version}…',
       );
     });
 
@@ -292,7 +334,7 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
       final safeName = p_path.basename(rel.filename).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
       tempFile = File(p_path.join(
         Directory.systemTemp.path,
-        'birdesk-switch-${DateTime.now().millisecondsSinceEpoch}-$safeName',
+        'birdesk-${widget.edition}-${DateTime.now().millisecondsSinceEpoch}-$safeName',
       ));
       final sink = tempFile.openWrite();
       try {
@@ -341,8 +383,8 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
 
       setState(() {
         _statusNote = BirdeskI18n.tr(
-          'Avvio di birdesk Technician…',
-          'Starting birdesk Technician…',
+          'Avvio di $_editionLabel…',
+          'Starting $_editionLabel…',
         );
       });
 
@@ -366,7 +408,7 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
         if (!await targetDir.exists()) {
           await targetDir.create(recursive: true);
         }
-        final targetPath = p_path.join(targetDir.path, 'birdesk-technician.exe');
+        final targetPath = p_path.join(targetDir.path, 'birdesk-${widget.edition}.exe');
         await tempFile.copy(targetPath);
         await _safeDelete(tempFile);
         await Process.start(
@@ -406,16 +448,16 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
   Widget build(BuildContext context) {
     final p = BispedPalette.of(context);
     final rel = _release;
+    final isUpdate = widget.preloadedRelease != null;
     return AlertDialog(
       title: Row(
         children: [
-          Icon(Icons.swap_horiz_rounded, size: 22, color: p.red),
+          Icon(isUpdate ? Icons.system_update_alt_rounded : Icons.swap_horiz_rounded, size: 22, color: p.red),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(BirdeskI18n.tr(
-              'Passa a birdesk Technician',
-              'Switch to birdesk Technician',
-            )),
+            child: Text(isUpdate
+                ? BirdeskI18n.tr('Aggiorna $_editionLabel', 'Update $_editionLabel')
+                : BirdeskI18n.tr('Passa a $_editionLabel', 'Switch to $_editionLabel')),
           ),
         ],
       ),
@@ -426,10 +468,15 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              BirdeskI18n.tr(
-                'Passa subito alla versione Technician completa (controllo remoto, Rubrica sincronizzata e SmartAssist) senza disinstallare manualmente: il tuo ID e l’eventuale password fissa restano salvati.',
-                'Switch seamlessly to the full Technician edition (outbound remote control, synced Address Book and SmartAssist) without manual uninstall: your Device ID and fixed password stay preserved.',
-              ),
+              isUpdate
+                  ? BirdeskI18n.tr(
+                      'Scarica e installa la nuova versione ufficiale da rd.bisped.net mantenendo ID, password e rubrica.',
+                      'Download and install the latest official release from rd.bisped.net while keeping your ID, passwords and address book.',
+                    )
+                  : BirdeskI18n.tr(
+                      'Passa subito alla versione Technician completa (controllo remoto, Rubrica sincronizzata e SmartAssist) senza disinstallare manualmente: il tuo ID e l’eventuale password fissa restano salvati.',
+                      'Switch seamlessly to the full Technician edition (outbound remote control, synced Address Book and SmartAssist) without manual uninstall: your Device ID and fixed password stay preserved.',
+                    ),
               style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4),
             ),
             const SizedBox(height: 14),
@@ -457,7 +504,7 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'birdesk Technician · v${rel.version}',
+                      '$_editionLabel · v${rel.version}',
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.text),
                     ),
                     const SizedBox(height: 2),
@@ -477,20 +524,20 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
                 onChanged: _downloading ? null : (v) => setState(() => _installOnPc = v ?? false),
                 title: Text(
                   BirdeskI18n.tr(
-                    'Installa sul PC (consigliato per sostituire Lite installata)',
-                    'Install on this PC (recommended if Lite is installed)',
+                    'Installa sul PC (mantiene il servizio Windows)',
+                    'Install on this PC (keeps Windows service)',
                   ),
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text),
                 ),
                 subtitle: Text(
                   _installOnPc
                       ? BirdeskI18n.tr(
-                          'Aggiorna l’installazione e mantiene il servizio Windows.',
-                          'Updates installation and keeps the Windows service.',
+                          'Aggiorna l’installazione in C:\\Program Files\\birdesk.',
+                          'Updates installation in C:\\Program Files\\birdesk.',
                         )
                       : BirdeskI18n.tr(
-                          'Avvia la versione Technician senza installazione.',
-                          'Launches Technician immediately in standalone mode.',
+                          'Avvia la nuova versione in modalità portatile.',
+                          'Launches the new version in standalone mode.',
                         ),
                   style: TextStyle(fontSize: 11, color: p.muted),
                 ),
@@ -539,7 +586,9 @@ class _SwitchToTechnicianDialogState extends State<_SwitchToTechnicianDialog> {
             style: FilledButton.styleFrom(backgroundColor: p.red, foregroundColor: Colors.white),
             onPressed: _downloading ? null : _startSwitch,
             icon: const Icon(Icons.download_rounded, size: 17),
-            label: Text(BirdeskI18n.tr('Passa a Technician', 'Switch to Technician')),
+            label: Text(isUpdate
+                ? BirdeskI18n.tr('Aggiorna ora', 'Update now')
+                : BirdeskI18n.tr('Passa a Technician', 'Switch to Technician')),
           ),
       ],
     );

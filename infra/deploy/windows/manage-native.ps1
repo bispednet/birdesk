@@ -9,11 +9,12 @@ param(
     [string]$PublicUrl = '',
     [string]$RelayHost = '',
     [string]$ImportZip = '',
-    [string]$AppDir = $PSScriptRoot,
+    [string]$AppDir = '',
     [switch]$ShowErrors
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+if (-not $AppDir) { $AppDir = $PSScriptRoot }
 . (Join-Path $PSScriptRoot 'native-common.ps1')
 $Utf8 = [Text.UTF8Encoding]::new($false)
 $ServiceName = if ($Profile -eq 'store') { 'BirdeskStore' } else { 'BirdeskServer' }

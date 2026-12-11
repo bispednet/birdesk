@@ -203,11 +203,9 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
                     padding: EdgeInsets.only(right: 6),
                     child: BispedLangToggleButton(showLabel: true),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: BispedThemeToggleButton(
-                      showLabel: bind.isIncomingOnly(),
-                    ),
+                  const Padding(
+                    padding: EdgeInsets.only(right: 4),
+                    child: BispedThemeToggleButton(showLabel: false),
                   ),
                   Offstage(
                     offstage:

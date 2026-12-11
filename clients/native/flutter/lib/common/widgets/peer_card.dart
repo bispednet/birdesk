@@ -9,6 +9,8 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 
+import '../../birdesk/address_book_store.dart';
+import '../../birdesk/birdesk_i18n.dart';
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../models/peer_model.dart';
@@ -994,6 +996,7 @@ abstract class BasePeerCard extends StatelessWidget {
           if (!favs.contains(id)) {
             favs.add(id);
             await bind.mainStoreFav(favs: favs);
+            await bind.mainLoadFavPeers();
           }
           showToast(translate('Successful'));
         }();
@@ -1042,12 +1045,126 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _addToAb(Peer peer) {
     return MenuEntryButton<String>(
       childBuilder: (TextStyle? style) => Text(
-        translate('Add to address book'),
+        BirdeskI18n.tr('Aggiungi alla rubrica', 'Add to address book'),
         style: style,
       ),
       proc: () {
         () async {
-          addPeersToAbDialog([Peer.copy(peer)]);
+          final store = BirdeskAddressBookStore.instance;
+          await store.init();
+          final cleanId = peer.id.replaceAll(RegExp(r'\s+'), '');
+          final existing = store.activeContacts
+              .where((c) => c.birdeskId == cleanId)
+              .firstOrNull;
+          final defaultName = existing?.name.isNotEmpty == true
+              ? existing!.name
+              : (peer.alias.isNotEmpty
+                  ? peer.alias
+                  : (peer.username.isNotEmpty
+                      ? peer.username
+                      : formatID(peer.id)));
+          final nameCtrl = TextEditingController(text: defaultName);
+          final pwCtrl = TextEditingController(text: existing?.password ?? '');
+          String selectedGroupId = existing?.groupId ?? '';
+          final groups = store.activeGroups;
+          if (selectedGroupId.isNotEmpty &&
+              !groups.any((g) => g.id == selectedGroupId)) {
+            selectedGroupId = '';
+          }
+          gFFI.dialogManager.show((setDialogState, close, context) {
+            return CustomAlertDialog(
+              title: Text(
+                BirdeskI18n.tr('Salva nella rubrica', 'Save to address book'),
+              ),
+              content: SizedBox(
+                width: 340,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'ID: ${formatID(peer.id)}',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: InputDecoration(
+                        labelText: BirdeskI18n.tr('Nome dispositivo', 'Device name'),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: pwCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: BirdeskI18n.tr(
+                          'Password salvata (opzionale)',
+                          'Saved password (optional)',
+                        ),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      value: selectedGroupId,
+                      decoration: InputDecoration(
+                        labelText: BirdeskI18n.tr('Gruppo', 'Group'),
+                        isDense: true,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: '',
+                          child: Text(
+                            BirdeskI18n.tr('Senza gruppo', 'Ungrouped'),
+                          ),
+                        ),
+                        for (final g in groups)
+                          DropdownMenuItem(value: g.id, child: Text(g.name)),
+                      ],
+                      onChanged: (v) =>
+                          setDialogState(() => selectedGroupId = v ?? ''),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                dialogButton(
+                  translate('Cancel'),
+                  isOutline: true,
+                  onPressed: close,
+                ),
+                dialogButton(
+                  BirdeskI18n.tr('Salva', 'Save'),
+                  onPressed: () async {
+                    final finalName = nameCtrl.text.trim().isEmpty
+                        ? formatID(peer.id)
+                        : nameCtrl.text.trim();
+                    await store.upsertContact(
+                      id: existing?.id,
+                      name: finalName,
+                      birdeskId: peer.id,
+                      password: pwCtrl.text,
+                      groupId: selectedGroupId,
+                      description: existing?.description ?? '',
+                    );
+                    close();
+                    showToast(
+                      BirdeskI18n.tr(
+                        'Salvato nella rubrica.',
+                        'Saved to address book.',
+                      ),
+                    );
+                  },
+                ),
+              ],
+              onCancel: close,
+            );
+          });
         }();
       },
       padding: menuPadding,
@@ -1094,9 +1211,7 @@ class RecentPeerCard extends BasePeerCard {
       menuItems.add(_rmFavAction(peer.id, () async {}));
     }
 
-    if (gFFI.userModel.userName.isNotEmpty) {
-      menuItems.add(_addToAb(peer));
-    }
+    menuItems.add(_addToAb(peer));
 
     menuItems.add(MenuEntryDivider());
     menuItems.add(_removeAction(peer.id));
@@ -1134,9 +1249,7 @@ class FavoritePeerCard extends BasePeerCard {
       await bind.mainLoadFavPeers();
     }));
 
-    if (gFFI.userModel.userName.isNotEmpty) {
-      menuItems.add(_addToAb(peer));
-    }
+    menuItems.add(_addToAb(peer));
 
     menuItems.add(MenuEntryDivider());
     menuItems.add(_removeAction(peer.id));
@@ -1174,9 +1287,7 @@ class DiscoveredPeerCard extends BasePeerCard {
       menuItems.add(_rmFavAction(peer.id, () async {}));
     }
 
-    if (gFFI.userModel.userName.isNotEmpty) {
-      menuItems.add(_addToAb(peer));
-    }
+    menuItems.add(_addToAb(peer));
 
     menuItems.add(MenuEntryDivider());
     menuItems.add(_removeAction(peer.id));

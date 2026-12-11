@@ -73,8 +73,9 @@ try {
         flutter pub get
         if ($LASTEXITCODE -ne 0) { throw 'Flutter dependency resolution failed' }
         $ApiUrl = [Environment]::GetEnvironmentVariable('BIRDESK_API_URL')
-        $PrivacyUrl = if ($ApiUrl) { "$($ApiUrl.TrimEnd('/'))/privacy" } else { 'https://bisped.net' }
-        flutter build windows --release "--dart-define=BIRDESK_PRIVACY_URL=$PrivacyUrl"
+        $PrivacyUrl = if ($ApiUrl) { "$($ApiUrl.TrimEnd('/'))/privacy" } else { 'https://rd.bisped.net/privacy.php' }
+        $AppVersion = (Get-Content (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
+        flutter build windows --release "--dart-define=BIRDESK_PRIVACY_URL=$PrivacyUrl" "--dart-define=BIRDESK_APP_VERSION=$AppVersion"
         if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows compilation failed' }
     } finally { Pop-Location }
     $Payload = Join-Path $Client 'flutter/build/windows/x64/runner/Release'
@@ -92,7 +93,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Portable executable packing failed' }
     } finally { Pop-Location }
     $Suffix = if ($Mode -eq 'Production') { 'release-candidate' } else { 'UNSIGNED-DEVELOPMENT' }
-    $Version = (Get-Content (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
+    $Version = $AppVersion
     $Final = Join-Path $Output "birdesk-$($Edition.ToLowerInvariant())-$Version-windows-x64-$Suffix.exe"
     Copy-Item 'target/release/rustdesk-portable-packer.exe' $Final -Force
     Sign-BirdeskFile $Final
