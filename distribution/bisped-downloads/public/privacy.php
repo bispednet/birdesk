@@ -8,12 +8,14 @@ use Bisped\Downloads\Http;
 
 Http::headers();
 if (!Http::allowedMethod()) { return; }
+if (Http::handleTheme('privacy.php')) { return; }
 if (Http::handleConsent('privacy.php')) { return; }
 header('Content-Type: text/html; charset=utf-8');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') { return; }
 
 $lang = Http::language();
 $english = $lang === 'en';
+$theme = Http::theme();
 $t = static fn(string $it, string $en): string => $english ? $en : $it;
 $e = static fn(string $text): string => Http::escape($text);
 $pageUrl = $english ? 'https://rd.bisped.net/privacy.php?lang=en' : 'https://rd.bisped.net/privacy.php';
@@ -22,10 +24,9 @@ $pageDescription = $t(
     'Informativa sul trattamento dei dati personali ai sensi degli artt. 13 e 14 del Regolamento UE 2016/679 (GDPR) per BIRDESK e SmartAssist.',
     'Privacy Policy under EU Regulation 2016/679 (GDPR) for BIRDESK remote support and SmartAssist.'
 );
-$hasConsent = Http::hasConsent();
 ?>
 <!doctype html>
-<html lang="<?= $lang ?>">
+<html lang="<?= $lang ?>"<?= $theme !== 'system' ? ' data-theme="' . $e($theme) . '"' : '' ?>>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -48,24 +49,14 @@ $hasConsent = Http::hasConsent();
 </head>
 <body>
   <main class="shell">
-    <header class="topbar">
-      <a class="brand" href="./?lang=<?= $lang ?>" aria-label="BIRDESK · <?= $t('Pagina iniziale', 'Home') ?>">
-        <img src="assets/birdesk-icon.svg" alt="" width="34" height="34">
-        <span>birdesk</span>
-      </a>
-      <nav class="main-nav" aria-label="<?= $t('Navigazione principale', 'Main navigation') ?>">
-        <a href="./?lang=<?= $lang ?>#come-funziona"><?= $t('Come funziona', 'How it works') ?></a>
-        <a href="cookie-policy.php?lang=<?= $lang ?>">Cookie</a>
-        <a class="nav-download" href="./?lang=<?= $lang ?>#edizioni">Download</a>
-      </nav>
-      <nav class="languages" aria-label="<?= $t('Lingua', 'Language') ?>">
-        <a href="privacy.php?lang=it" lang="it" hreflang="it"<?= !$english ? ' aria-current="page"' : '' ?>>IT</a>
-        <a href="privacy.php?lang=en" lang="en" hreflang="en"<?= $english ? ' aria-current="page"' : '' ?>>EN</a>
-      </nav>
-    </header>
+    <?= Http::renderTopbar('privacy.php', $lang, [
+        ['href' => './?lang=' . $lang . '#come-funziona', 'label' => $t('Come funziona', 'How it works')],
+        ['href' => 'cookie-policy.php?lang=' . $lang, 'label' => 'Cookie'],
+        ['href' => './?lang=' . $lang . '#downloads', 'label' => 'Download', 'class' => 'nav-download'],
+    ]) ?>
 
-    <section aria-labelledby="privacy-title">
-      <div class="section-head" style="margin-top:28px;">
+    <section class="intro" aria-labelledby="privacy-title">
+      <div class="section-heading">
         <p class="eyebrow">GDPR · UE 2016/679</p>
         <h1 id="privacy-title"><?= $t('Informativa sulla Privacy', 'Privacy Policy') ?></h1>
         <p><?= $t('Informativa resa ai sensi dell’art. 13 del Regolamento (UE) 2016/679 per gli utenti del portale e delle applicazioni Birdesk e SmartAssist.', 'Information provided pursuant to Article 13 of EU Regulation 2016/679 (GDPR) for users of the Birdesk portal, desktop clients, and SmartAssist.') ?></p>
@@ -121,17 +112,6 @@ $hasConsent = Http::hasConsent();
     </footer>
   </main>
 
-  <?php if (!$hasConsent): ?>
-  <aside class="cookie-banner" role="dialog" aria-label="<?= $t('Informativa cookie', 'Cookie notice') ?>">
-    <p><?= $t(
-      '<strong>Cookie tecnici:</strong> questo sito utilizza esclusivamente cookie tecnici essenziali per sicurezza e funzionamento, senza tracciamento né profilazione.',
-      '<strong>Essential cookies only:</strong> this site uses strictly technical cookies for security and basic preferences, with zero tracking or profiling.'
-    ) ?></p>
-    <div class="cookie-actions">
-      <a class="cookie-more" href="cookie-policy.php?lang=<?= $lang ?>"><?= $t('Cookie Policy', 'Cookie Policy') ?></a>
-      <a class="cookie-accept" href="privacy.php?consent=accept&amp;lang=<?= $lang ?>"><?= $t('Accetta', 'Accept') ?></a>
-    </div>
-  </aside>
-  <?php endif; ?>
+  <?= Http::renderCookieBanner('privacy.php', $lang) ?>
 </body>
 </html>

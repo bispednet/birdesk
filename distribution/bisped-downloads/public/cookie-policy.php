@@ -8,16 +8,18 @@ use Bisped\Downloads\Http;
 
 Http::headers();
 if (!Http::allowedMethod()) { return; }
+if (Http::handleTheme('cookie-policy.php')) { return; }
 if (Http::handleConsent('cookie-policy.php')) { return; }
 header('Content-Type: text/html; charset=utf-8');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') { return; }
 
 $lang = Http::language();
 $english = $lang === 'en';
+$theme = Http::theme();
 $t = static fn(string $it, string $en): string => $english ? $en : $it;
 $e = static fn(string $text): string => Http::escape($text);
 $pageUrl = $english ? 'https://rd.bisped.net/cookie-policy.php?lang=en' : 'https://rd.bisped.net/cookie-policy.php';
-$pageTitle = $t('BIRDESK · Cookie Policy', 'BIRDESK · Cookie Policy');
+$pageTitle = 'BIRDESK · Cookie Policy';
 $pageDescription = $t(
     'Informativa estesa sui cookie (Linee guida Garante Privacy 10 giugno 2021): esclusivamente cookie tecnici essenziali, nessuna profilazione.',
     'Cookie Policy (ePrivacy / GDPR compliant): strictly essential technical cookies only, zero analytics or advertising cookies.'
@@ -25,7 +27,7 @@ $pageDescription = $t(
 $hasConsent = Http::hasConsent();
 ?>
 <!doctype html>
-<html lang="<?= $lang ?>">
+<html lang="<?= $lang ?>"<?= $theme !== 'system' ? ' data-theme="' . $e($theme) . '"' : '' ?>>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -48,24 +50,14 @@ $hasConsent = Http::hasConsent();
 </head>
 <body>
   <main class="shell">
-    <header class="topbar">
-      <a class="brand" href="./?lang=<?= $lang ?>" aria-label="BIRDESK · <?= $t('Pagina iniziale', 'Home') ?>">
-        <img src="assets/birdesk-icon.svg" alt="" width="34" height="34">
-        <span>birdesk</span>
-      </a>
-      <nav class="main-nav" aria-label="<?= $t('Navigazione principale', 'Main navigation') ?>">
-        <a href="privacy.php?lang=<?= $lang ?>">Privacy</a>
-        <a href="terms.php?lang=<?= $lang ?>"><?= $t('Termini', 'Terms') ?></a>
-        <a class="nav-download" href="./?lang=<?= $lang ?>#edizioni">Download</a>
-      </nav>
-      <nav class="languages" aria-label="<?= $t('Lingua', 'Language') ?>">
-        <a href="cookie-policy.php?lang=it" lang="it" hreflang="it"<?= !$english ? ' aria-current="page"' : '' ?>>IT</a>
-        <a href="cookie-policy.php?lang=en" lang="en" hreflang="en"<?= $english ? ' aria-current="page"' : '' ?>>EN</a>
-      </nav>
-    </header>
+    <?= Http::renderTopbar('cookie-policy.php', $lang, [
+        ['href' => 'privacy.php?lang=' . $lang, 'label' => 'Privacy'],
+        ['href' => 'terms.php?lang=' . $lang, 'label' => $t('Termini', 'Terms')],
+        ['href' => './?lang=' . $lang . '#downloads', 'label' => 'Download', 'class' => 'nav-download'],
+    ]) ?>
 
-    <section aria-labelledby="cookie-title">
-      <div class="section-head" style="margin-top:28px;">
+    <section class="intro" aria-labelledby="cookie-title">
+      <div class="section-heading">
         <p class="eyebrow">ePrivacy · GARANTE PRIVACY</p>
         <h1 id="cookie-title">Cookie Policy</h1>
         <p><?= $t('Informativa ai sensi dell’art. 122 del D.Lgs. 196/2003, del Regolamento (UE) 2016/679 e delle Linee guida del Garante del 10 giugno 2021.', 'Information under EU ePrivacy rules and GDPR regarding technical cookies used on rd.bisped.net.') ?></p>
@@ -75,8 +67,8 @@ $hasConsent = Http::hasConsent();
         <article class="card">
           <h2><?= $t('1. Solo cookie tecnici essenziali', '1. Strictly Essential Technical Cookies Only') ?></h2>
           <p><?= $t(
-            'Questo sito <strong>non utilizza cookie di profilazione, analisi statistica o tracciamento pubblicitario</strong>, né esegue JavaScript di terze parti. Impiega unicamente cookie tecnici strettamente necessari per memorizzare la presa visione dell’informativa e garantire la protezione di rete.',
-            'This website <strong>uses zero analytics, advertising, or behavioral tracking cookies</strong> and executes no third-party JavaScript. It only uses strictly necessary technical cookies to remember banner acknowledgement and protect network delivery.'
+            'Questo sito <strong>non utilizza cookie di profilazione, analisi statistica o tracciamento pubblicitario</strong>, né esegue JavaScript di terze parti. Impiega unicamente cookie tecnici strettamente necessari per memorizzare le preferenze dell’utente (tema e avviso) e garantire la protezione di rete.',
+            'This website <strong>uses zero analytics, advertising, or behavioral tracking cookies</strong> and executes no third-party JavaScript. It only uses strictly necessary technical cookies to remember user preferences (theme and notice acknowledgement) and protect network delivery.'
           ) ?></p>
         </article>
 
@@ -99,6 +91,12 @@ $hasConsent = Http::hasConsent();
                 <td><?= $t('180 giorni', '180 days') ?></td>
               </tr>
               <tr>
+                <td><code>birdesk_theme</code></td>
+                <td>rd.bisped.net (1ª parte)</td>
+                <td><?= $t('Cookie tecnico HttpOnly/SameSite=Lax: memorizza la preferenza tema chiaro/scuro selezionata manualmente.', 'First-party technical HttpOnly/SameSite=Lax cookie storing manual light/dark theme choice.') ?></td>
+                <td><?= $t('180 giorni', '180 days') ?></td>
+              </tr>
+              <tr>
                 <td><code>__cf_bm</code> / <code>cf_clearance</code></td>
                 <td>Cloudflare (tecnico)</td>
                 <td><?= $t('Eventuali cookie tecnici di sicurezza infrastrutturale anti-bot e protezione DDoS.', 'Infrastructure-level anti-abuse and DDoS security cookies when required by edge protection.') ?></td>
@@ -109,16 +107,19 @@ $hasConsent = Http::hasConsent();
         </article>
 
         <article class="card">
-          <h2><?= $t('3. Gestione delle preferenze', '3. Managing Cookie Preferences') ?></h2>
+          <h2><?= $t('3. Gestione delle preferenze', '3. Managing Preferences') ?></h2>
           <p><?= $t(
-            'Puoi disabilitare o cancellare i cookie in qualsiasi momento dalle impostazioni del tuo browser (Chrome, Edge, Firefox, Safari) oppure reimpostare la scelta su questo sito.',
-            'You can delete or block cookies anytime via your browser settings (Chrome, Edge, Firefox, Safari) or reset your acknowledgement state on this site.'
+            'Puoi disabilitare o cancellare i cookie in qualsiasi momento dalle impostazioni del tuo browser oppure reimpostare qui le preferenze tecniche salvate.',
+            'You can delete or block cookies anytime via your browser settings or reset stored technical preferences below.'
           ) ?></p>
           <p>
             <?php if ($hasConsent): ?>
-              <?= $t('Stato attuale: <strong>informativa accettata</strong>.', 'Current state: <strong>notice acknowledged</strong>.') ?> · <a href="cookie-policy.php?consent=reset&amp;lang=<?= $lang ?>"><?= $t('Ripristina scelta cookie', 'Reset cookie choice') ?></a>
+              <?= $t('Avviso cookie: <strong>accettato</strong>.', 'Cookie notice: <strong>acknowledged</strong>.') ?> · <a href="cookie-policy.php?consent=reset&amp;lang=<?= $lang ?>"><?= $t('Ripristina scelta', 'Reset choice') ?></a>
             <?php else: ?>
-              <?= $t('Stato attuale: <strong>nessun cookie tecnico di preferenza salvato</strong>.', 'Current state: <strong>no preference cookie stored yet</strong>.') ?> · <a href="cookie-policy.php?consent=accept&amp;lang=<?= $lang ?>"><?= $t('Accetta cookie tecnici', 'Accept essential cookies') ?></a>
+              <?= $t('Avviso cookie: <strong>non ancora salvato</strong>.', 'Cookie notice: <strong>not stored yet</strong>.') ?> · <a href="cookie-policy.php?consent=accept&amp;lang=<?= $lang ?>"><?= $t('Accetta cookie tecnici', 'Accept essential cookies') ?></a>
+            <?php endif; ?>
+            <?php if ($theme !== 'system'): ?>
+              · <a href="cookie-policy.php?theme=system&amp;lang=<?= $lang ?>"><?= $t('Ripristina tema automatico', 'Reset theme to system default') ?></a>
             <?php endif; ?>
           </p>
         </article>
@@ -135,16 +136,6 @@ $hasConsent = Http::hasConsent();
     </footer>
   </main>
 
-  <?php if (!$hasConsent): ?>
-  <aside class="cookie-banner" role="dialog" aria-label="<?= $t('Informativa cookie', 'Cookie notice') ?>">
-    <p><?= $t(
-      '<strong>Cookie tecnici:</strong> questo sito utilizza esclusivamente cookie tecnici essenziali per sicurezza e funzionamento, senza tracciamento né profilazione.',
-      '<strong>Essential cookies only:</strong> this site uses strictly technical cookies for security and basic preferences, with zero tracking or profiling.'
-    ) ?></p>
-    <div class="cookie-actions">
-      <a class="cookie-accept" href="cookie-policy.php?consent=accept&amp;lang=<?= $lang ?>"><?= $t('Accetta', 'Accept') ?></a>
-    </div>
-  </aside>
-  <?php endif; ?>
+  <?= Http::renderCookieBanner('cookie-policy.php', $lang) ?>
 </body>
 </html>

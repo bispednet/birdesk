@@ -8,12 +8,14 @@ use Bisped\Downloads\Http;
 
 Http::headers();
 if (!Http::allowedMethod()) { return; }
+if (Http::handleTheme('terms.php')) { return; }
 if (Http::handleConsent('terms.php')) { return; }
 header('Content-Type: text/html; charset=utf-8');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') { return; }
 
 $lang = Http::language();
 $english = $lang === 'en';
+$theme = Http::theme();
 $t = static fn(string $it, string $en): string => $english ? $en : $it;
 $e = static fn(string $text): string => Http::escape($text);
 $pageUrl = $english ? 'https://rd.bisped.net/terms.php?lang=en' : 'https://rd.bisped.net/terms.php';
@@ -22,10 +24,9 @@ $pageDescription = $t(
     'Condizioni di utilizzo, licenze open source AGPL-3.0 / MIT e regole di accesso consensuale per Birdesk e SmartAssist.',
     'Terms of use, AGPL-3.0 / MIT open-source licensing, and consented remote access rules for Birdesk and SmartAssist.'
 );
-$hasConsent = Http::hasConsent();
 ?>
 <!doctype html>
-<html lang="<?= $lang ?>">
+<html lang="<?= $lang ?>"<?= $theme !== 'system' ? ' data-theme="' . $e($theme) . '"' : '' ?>>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -48,24 +49,14 @@ $hasConsent = Http::hasConsent();
 </head>
 <body>
   <main class="shell">
-    <header class="topbar">
-      <a class="brand" href="./?lang=<?= $lang ?>" aria-label="BIRDESK · <?= $t('Pagina iniziale', 'Home') ?>">
-        <img src="assets/birdesk-icon.svg" alt="" width="34" height="34">
-        <span>birdesk</span>
-      </a>
-      <nav class="main-nav" aria-label="<?= $t('Navigazione principale', 'Main navigation') ?>">
-        <a href="privacy.php?lang=<?= $lang ?>">Privacy</a>
-        <a href="cookie-policy.php?lang=<?= $lang ?>">Cookie</a>
-        <a class="nav-download" href="./?lang=<?= $lang ?>#edizioni">Download</a>
-      </nav>
-      <nav class="languages" aria-label="<?= $t('Lingua', 'Language') ?>">
-        <a href="terms.php?lang=it" lang="it" hreflang="it"<?= !$english ? ' aria-current="page"' : '' ?>>IT</a>
-        <a href="terms.php?lang=en" lang="en" hreflang="en"<?= $english ? ' aria-current="page"' : '' ?>>EN</a>
-      </nav>
-    </header>
+    <?= Http::renderTopbar('terms.php', $lang, [
+        ['href' => 'privacy.php?lang=' . $lang, 'label' => 'Privacy'],
+        ['href' => 'cookie-policy.php?lang=' . $lang, 'label' => 'Cookie'],
+        ['href' => './?lang=' . $lang . '#downloads', 'label' => 'Download', 'class' => 'nav-download'],
+    ]) ?>
 
-    <section aria-labelledby="terms-title">
-      <div class="section-head" style="margin-top:28px;">
+    <section class="intro" aria-labelledby="terms-title">
+      <div class="section-heading">
         <p class="eyebrow">AGPL-3.0 · MIT</p>
         <h1 id="terms-title"><?= $t('Termini d’uso e Licenze', 'Terms of Use & Licensing') ?></h1>
         <p><?= $t('Condizioni applicabili al download e all’utilizzo delle applicazioni pubbliche Birdesk e SmartAssist distribuite da bisp&amp;d s.r.l.', 'Conditions governing downloads and usage of Birdesk and SmartAssist software provided by bisp&amp;d s.r.l.') ?></p>
@@ -108,17 +99,6 @@ $hasConsent = Http::hasConsent();
     </footer>
   </main>
 
-  <?php if (!$hasConsent): ?>
-  <aside class="cookie-banner" role="dialog" aria-label="<?= $t('Informativa cookie', 'Cookie notice') ?>">
-    <p><?= $t(
-      '<strong>Cookie tecnici:</strong> questo sito utilizza esclusivamente cookie tecnici essenziali per sicurezza e funzionamento, senza tracciamento né profilazione.',
-      '<strong>Essential cookies only:</strong> this site uses strictly technical cookies for security and basic preferences, with zero tracking or profiling.'
-    ) ?></p>
-    <div class="cookie-actions">
-      <a class="cookie-more" href="cookie-policy.php?lang=<?= $lang ?>"><?= $t('Cookie Policy', 'Cookie Policy') ?></a>
-      <a class="cookie-accept" href="terms.php?consent=accept&amp;lang=<?= $lang ?>"><?= $t('Accetta', 'Accept') ?></a>
-    </div>
-  </aside>
-  <?php endif; ?>
+  <?= Http::renderCookieBanner('terms.php', $lang) ?>
 </body>
 </html>

@@ -34,6 +34,12 @@ final class Http
         return ($_COOKIE['birdesk_consent'] ?? '') === '1';
     }
 
+    public static function theme(): string
+    {
+        $theme = $_COOKIE['birdesk_theme'] ?? 'system';
+        return in_array($theme, ['dark', 'light'], true) ? $theme : 'system';
+    }
+
     public static function handleConsent(string $redirectBase): bool
     {
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
@@ -43,18 +49,38 @@ final class Http
         if ($action !== 'accept' && $action !== 'reset') {
             return false;
         }
+        self::setTechnicalCookie('birdesk_consent', $action === 'accept' ? '1' : '', $action !== 'accept');
+        $target = $redirectBase . (self::language() === 'en' ? '?lang=en' : '');
+        header('Location: ' . $target, true, 303);
+        return true;
+    }
+
+    public static function handleTheme(string $redirectBase): bool
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+            return false;
+        }
+        $action = $_GET['theme'] ?? '';
+        if (!in_array($action, ['dark', 'light', 'system'], true)) {
+            return false;
+        }
+        self::setTechnicalCookie('birdesk_theme', $action === 'system' ? '' : $action, $action === 'system');
+        $target = $redirectBase . (self::language() === 'en' ? '?lang=en' : '');
+        header('Location: ' . $target, true, 303);
+        return true;
+    }
+
+    private static function setTechnicalCookie(string $name, string $value, bool $clear): void
+    {
         $isSecure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
             || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
-        setcookie('birdesk_consent', $action === 'accept' ? '1' : '', [
-            'expires' => $action === 'accept' ? time() + 15552000 : time() - 3600,
+        setcookie($name, $value, [
+            'expires' => $clear ? time() - 3600 : time() + 15552000,
             'path' => '/',
             'secure' => $isSecure,
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
-        $target = $redirectBase . (self::language() === 'en' ? '?lang=en' : '');
-        header('Location: ' . $target, true, 303);
-        return true;
     }
 
     public static function allowedMethod(): bool
@@ -136,5 +162,62 @@ final class Http
         if ($bytes >= 1048576) { return number_format($bytes / 1048576, 1, '.', '') . ' MB'; }
         if ($bytes >= 1024) { return number_format($bytes / 1024, 1, '.', '') . ' KB'; }
         return $bytes . ' B';
+    }
+
+    /** @param list<array{href:string,label:string,class?:string}> $navLinks */
+    public static function renderTopbar(string $pageHref, string $lang, array $navLinks): string
+    {
+        $english = $lang === 'en';
+        $homeLabel = $english ? 'Home' : 'Pagina iniziale';
+        $navLabel = $english ? 'Main navigation' : 'Navigazione principale';
+        $langLabel = $english ? 'Language' : 'Lingua';
+        $toDark = $english ? 'Switch to dark theme' : 'Attiva tema scuro';
+        $toLight = $english ? 'Switch to light theme' : 'Attiva tema chiaro';
+        $sep = str_contains($pageHref, '?') ? '&' : '?';
+
+        $linksHtml = '';
+        foreach ($navLinks as $item) {
+            $cls = isset($item['class']) && $item['class'] !== '' ? ' class="' . self::escape($item['class']) . '"' : '';
+            $linksHtml .= '<a' . $cls . ' href="' . self::escape($item['href']) . '">' . self::escape($item['label']) . '</a>';
+        }
+
+        $moonSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+        $sunSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+
+        return '<header class="topbar">'
+            . '<a class="brand" href="./?lang=' . $lang . '" aria-label="BIRDESK · ' . $homeLabel . '">'
+            . '<img class="brand-light" src="assets/birdesk-wordmark.svg" alt="BIRDESK · BISPED remote desktop" width="203" height="60">'
+            . '<img class="brand-dark" src="assets/birdesk-wordmark-dark.svg" alt="BIRDESK · BISPED remote desktop" width="203" height="60">'
+            . '</a>'
+            . '<nav class="main-nav" aria-label="' . $navLabel . '">' . $linksHtml . '</nav>'
+            . '<div class="topbar-controls">'
+            . '<a class="theme-btn theme-to-dark" href="' . self::escape($pageHref . $sep . 'theme=dark&lang=' . $lang) . '" title="' . $toDark . '" aria-label="' . $toDark . '">' . $moonSvg . '</a>'
+            . '<a class="theme-btn theme-to-light" href="' . self::escape($pageHref . $sep . 'theme=light&lang=' . $lang) . '" title="' . $toLight . '" aria-label="' . $toLight . '">' . $sunSvg . '</a>'
+            . '<nav class="languages" aria-label="' . $langLabel . '">'
+            . '<a href="' . self::escape($pageHref . $sep . 'lang=it') . '" lang="it" hreflang="it"' . (!$english ? ' aria-current="page"' : '') . '>IT</a>'
+            . '<a href="' . self::escape($pageHref . $sep . 'lang=en') . '" lang="en" hreflang="en"' . ($english ? ' aria-current="page"' : '') . '>EN</a>'
+            . '</nav>'
+            . '</div>'
+            . '</header>';
+    }
+
+    public static function renderCookieBanner(string $pageHref, string $lang): string
+    {
+        if (self::hasConsent()) {
+            return '';
+        }
+        $english = $lang === 'en';
+        $sep = str_contains($pageHref, '?') ? '&' : '?';
+        $label = $english ? 'Cookie notice' : 'Informativa cookie';
+        $text = $english
+            ? '<strong>Essential cookies only:</strong> this site uses strictly technical cookies for security and preferences, with zero tracking or profiling.'
+            : '<strong>Cookie tecnici:</strong> questo sito utilizza esclusivamente cookie tecnici essenziali per sicurezza e preferenze, senza tracciamento né profilazione.';
+        $accept = $english ? 'Accept' : 'Accetta';
+        return '<aside class="cookie-banner" role="dialog" aria-label="' . $label . '">'
+            . '<p>' . $text . '</p>'
+            . '<div class="cookie-actions">'
+            . '<a class="cookie-more" href="cookie-policy.php?lang=' . $lang . '">Cookie Policy</a>'
+            . '<a class="cookie-accept" href="' . self::escape($pageHref . $sep . 'consent=accept&lang=' . $lang) . '">' . $accept . '</a>'
+            . '</div></aside>';
     }
 }

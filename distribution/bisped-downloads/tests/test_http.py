@@ -96,6 +96,11 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertIn("https://bisped.net/", text)
         self.assertIn("20.000", text)
         self.assertNotIn("Piombino", text)
+        self.assertIn("class=\"connection\"", text)
+        self.assertIn("birdesk-wordmark.svg", text)
+        self.assertIn("birdesk-wordmark-dark.svg", text)
+        self.assertIn("theme-btn theme-to-dark", text)
+        self.assertIn("theme-btn theme-to-light", text)
         self.assertIn('property="og:image"', text)
         self.assertIn('rel="canonical"', text)
         self.assertIn('hreflang="en"', text)
@@ -119,6 +124,8 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertNotIn(b"Piombino", english)
         _, _, css_body = self.request("assets/styles.css")
         self.assertIn(b"prefers-color-scheme:dark", css_body)
+        _, _, dark_svg = self.request("assets/birdesk-wordmark-dark.svg")
+        self.assertIn(b"#F3F4F6", dark_svg)
 
     def test_get_and_head_use_verified_exact_bytes(self) -> None:
         url = "download.php?id=" + self.fixture["release_id"]
@@ -223,6 +230,14 @@ class DownloadHTTPTests(unittest.TestCase):
         status_accepted, _, body_accepted = self.request("index.php", headers={"Cookie": "birdesk_consent=1"})
         self.assertEqual(status_accepted, 200)
         self.assertNotIn(b"cookie-banner", body_accepted)
+
+        # Icon-only Sun/Moon toggle sets birdesk_theme cookie and emits data-theme attribute.
+        theme_status, theme_headers, _ = self.request("index.php?theme=dark")
+        self.assertEqual(theme_status, 303)
+        self.assertIn("birdesk_theme=dark", theme_headers.get("Set-Cookie", ""))
+        dark_status, _, dark_body = self.request("index.php", headers={"Cookie": "birdesk_theme=dark"})
+        self.assertEqual(dark_status, 200)
+        self.assertIn(b'data-theme="dark"', dark_body)
 
         for page, it_marker, en_marker in (
             ("privacy.php", "Informativa sulla Privacy", "Privacy Policy"),
