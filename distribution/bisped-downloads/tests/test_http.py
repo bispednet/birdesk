@@ -93,6 +93,9 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertIn('<html lang="it">', text)
         self.assertIn("Scarica per Windows", text)
         self.assertIn("https://github.com/bispednet/birdesk", text)
+        self.assertIn("SignPath.io", text)
+        self.assertIn("SignPath Foundation", text)
+        self.assertIn("privacy.php", text)
         self.assertIn(hashlib.sha256(self.binary).hexdigest(), text)
         self.assertNotIn(self.fixture["source_id"], text)
         self.assertNotIn("Scarica i sorgenti", text)
@@ -194,6 +197,28 @@ class DownloadHTTPTests(unittest.TestCase):
         status, _, body = self.request()
         self.assertEqual(status, 200)
         self.assertIn(b"1.1.0", body)
+
+    def test_privacy_page_italian_and_english_and_headers(self) -> None:
+        status, headers, body = self.request("privacy.php")
+        self.assertEqual(status, 200)
+        text = body.decode()
+        self.assertIn('<html lang="it">', text)
+        self.assertIn("Informativa sulla privacy", text)
+        self.assertIn("This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.", text)
+        self.assertIn("SignPath Foundation", text)
+        self.assertNotIn("<script", text.lower())
+        self.assertIn("no-store", headers["Cache-Control"])
+        self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+        self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
+        status_en, _, en_body = self.request("privacy.php?lang=en")
+        self.assertEqual(status_en, 200)
+        self.assertIn(b'<html lang="en">', en_body)
+        self.assertIn(b"Privacy Policy", en_body)
+        head_status, _, head_body = self.request("privacy.php", "HEAD")
+        self.assertEqual((head_status, head_body), (200, b""))
+        post_status, post_headers, _ = self.request("privacy.php", "POST")
+        self.assertEqual(post_status, 405)
+        self.assertEqual(post_headers["Allow"], "GET, HEAD")
 
     def test_canonical_json_matches_existing_python_release_protocol(self) -> None:
         payload = {"schema": 1, "unicode": "caffè/\u2028\u2029", "array": [{"b": True, "a": None}], "zero": 0}

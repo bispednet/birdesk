@@ -64,11 +64,14 @@ I dati clienti, le configurazioni private, le chiavi e i risultati delle build
 restano fuori dallo ZIP dei sorgenti. Gli audit storici non sono mescolati alle
 guide operative di questa versione.
 
-## Firma del codice (Code Signing)
+## Firma del codice e Privacy
 
-I binari rilasciati per Windows supportano la firma Authenticode tramite Certum Open Source / SimplySign (`BIRDESK_SIGNING_THUMBPRINT`) oppure certificato PFX effimero (`BIRDESK_SIGNING_PFX_BASE64`, `BIRDESK_SIGNING_PFX_PASSWORD`). I criteri completi di sicurezza e approvazione sono descritti in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (pending project onboarding) / Open Source code signing supported for public releases of `bispednet/birdesk`.
+I binari rilasciati per Windows supportano anche la firma locale tramite Certum Open Source / SimplySign (`BIRDESK_SIGNING_THUMBPRINT`) oppure certificato PFX effimero (`BIRDESK_SIGNING_PFX_BASE64`, `BIRDESK_SIGNING_PFX_PASSWORD`).
+
+- Policy di firma del codice e ruoli del team: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)
+- Informativa sulla privacy (EN / IT): [PRIVACY.md](PRIVACY.md) · [Privacy online](https://rd.bisped.net/privacy.php)
 
 ## Licenze
 

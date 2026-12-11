@@ -120,11 +120,12 @@ $releases = array_values($latest);
         <?php endforeach; ?>
         </div>
       <?php endif; ?>
+      <p class="release-note"><?= $t('Firma gratuita open source: ', '') ?>Free code signing provided by <a href="https://signpath.io" rel="noopener noreferrer">SignPath.io</a>, certificate by <a href="https://signpath.org" rel="noopener noreferrer">SignPath Foundation</a> · <a href="https://github.com/bispednet/birdesk/blob/main/CODE_SIGNING_POLICY.md" rel="noopener noreferrer"><?= $t('Policy firma', 'Code Signing Policy') ?></a> · <a href="privacy.php?lang=<?= $lang ?>"><?= $t('Informativa privacy', 'Privacy Policy') ?></a>.</p>
     </section>
     <aside class="notice"><strong><?= $t('Il controllo resta a te.', 'You stay in control.') ?></strong>
       <p><?= $t('Avvia una sessione solo con il tecnico che hai contattato. Puoi interrompere l’assistenza chiudendo la connessione dal programma.', 'Start a session only with the technician you contacted. You can stop assistance by closing the connection in the program.') ?></p>
     </aside>
-    <footer><div><strong>BIRDESK</strong><span><?= $t('L’assistenza remota di BISPED.', 'Remote support by BISPED.') ?></span></div><a href="tel:+39056531136">BISPED · 0565 31136</a><span>IT / EN · Windows</span></footer>
+    <footer><div><strong>BIRDESK</strong><span><?= $t('L’assistenza remota di BISPED.', 'Remote support by BISPED.') ?></span></div><a href="tel:+39056531136">BISPED · 0565 31136</a><a href="privacy.php?lang=<?= $lang ?>">Privacy</a><span>IT / EN · Windows</span></footer>
   </main>
 </body>
 </html>
