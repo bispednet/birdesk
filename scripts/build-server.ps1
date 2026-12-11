@@ -97,7 +97,7 @@ try {
         if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') { $Problems.Add('Enter the Visual Studio 2022 x64 Developer PowerShell environment (VSCMD_ARG_TGT_ARCH=x64).') }
         if (-not $env:VCToolsVersion -or $env:VCToolsVersion -notmatch '^14\.[34]\d\.') { $Problems.Add('The pinned libsodium library requires Visual Studio 2022 MSVC v143.') }
     }
-    foreach ($Name in @('git','python','node','npm','rustup','cmake','cl.exe','link.exe','dumpbin.exe')) {
+    foreach ($Name in @('git','python','node','npm','rustup','cmake','cl.exe','link.exe','dumpbin.exe','rc.exe')) {
         if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) { $Problems.Add("Missing command: $Name") }
     }
     $FoundInno = Get-Command ISCC.exe -ErrorAction SilentlyContinue
@@ -195,6 +195,7 @@ try {
     $Signer = Initialize-BirdeskSigner $Mode
     $SodiumArchive = $env:BIRDESK_LIBSODIUM_ARCHIVE
     $WinSwBinary = $env:BIRDESK_WINSW_BINARY
+    $WebView2Archive = $env:BIRDESK_WEBVIEW2_ARCHIVE
     # Cargo/npm/build scripts must not inherit deployment or signing secrets.
     foreach ($Name in @([Environment]::GetEnvironmentVariables('Process').Keys)) {
         if ($Name -like 'BIRDESK_*') { Set-BuildEnvironment $Name $null }
@@ -214,6 +215,20 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Pinned WinSW preparation failed.' }
     $WinSw = $WinSwJson | ConvertFrom-Json
     if ((Get-Hash $WinSw.path) -cne $WinSw.sha256) { throw 'Prepared WinSW hash mismatch.' }
+    $WebView2 = $null
+    if ($Products -contains 'store') {
+        $WvArgs = @((Join-Path $Repo 'scripts/prepare_webview2.py'))
+        if ($WebView2Archive) { $WvArgs += @('--archive', $WebView2Archive) }
+        if ($Offline -and -not $WebView2Archive) { throw '-Offline requires BIRDESK_WEBVIEW2_ARCHIVE containing the exact pinned NuGet package.' }
+        $WvJson = & python @WvArgs
+        if ($LASTEXITCODE -ne 0) { throw 'Pinned WebView2 SDK preparation failed.' }
+        $WebView2 = $WvJson | ConvertFrom-Json
+        if ($WebView2.target -ne $Target -or $WebView2.crt -ne 'MT_StaticRelease' -or
+            (Get-Hash (Join-Path $WebView2.include_dir 'WebView2.h')) -cne $WebView2.header_sha256 -or
+            (Get-Hash (Join-Path $WebView2.lib_dir 'WebView2LoaderStatic.lib')) -cne $WebView2.library_sha256) {
+            throw 'Prepared WebView2 SDK architecture/CRT/hash mismatch.'
+        }
+    }
     Set-BuildEnvironment 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS' '-Ctarget-feature=+crt-static'
     Set-BuildEnvironment 'CARGO_TARGET_DIR' $Cache
     Set-BuildEnvironment 'SODIUM_LIB_DIR' $Sodium.lib_dir
@@ -240,6 +255,26 @@ try {
         }
         Invoke-Checked 'rustup' $CargoArgs
     } finally { Pop-Location }
+    if ($Products -contains 'store') {
+        $DesktopObj = Join-Path $Cache 'desktop-win-obj'
+        $DesktopOutDir = Join-Path $Cache "$Target/release"
+        $null = New-Item -ItemType Directory -Force $DesktopObj
+        $DesktopSrc = Join-Path $Repo 'smartassist/desktop-win'
+        $ResDir = Join-Path $Repo 'clients/native/res'
+        $DesktopRes = Join-Path $DesktopObj 'SmartAssist.res'
+        $DesktopExe = Join-Path $DesktopOutDir 'SmartAssist.exe'
+        Invoke-Checked 'rc.exe' @('/nologo', '/I', $ResDir, '/I', $DesktopSrc, "/DSMARTASSIST_VERSION_STR=\`"$Version\`"", '/fo', $DesktopRes, (Join-Path $DesktopSrc 'SmartAssist.rc'))
+        Invoke-Checked 'cl.exe' @(
+            '/nologo', '/O2', '/W4', '/WX-', '/EHsc', '/MT', '/std:c++17', '/DUNICODE', '/D_UNICODE',
+            "/DSMARTASSIST_VERSION_WSTR=L\`"$Version\`"",
+            '/I', $WebView2.include_dir,
+            "/Fo$DesktopObj\\", "/Fe$DesktopExe",
+            (Join-Path $DesktopSrc 'main.cpp'), $DesktopRes,
+            '/link', '/SUBSYSTEM:WINDOWS', '/MANIFEST:EMBED', "/MANIFESTINPUT:$(Join-Path $DesktopSrc 'SmartAssist.manifest')",
+            'user32.lib', 'gdi32.lib', 'shell32.lib', 'shlwapi.lib', 'ole32.lib', 'oleaut32.lib', 'advapi32.lib', 'dwmapi.lib', 'version.lib', 'winhttp.lib',
+            (Join-Path $WebView2.lib_dir 'WebView2LoaderStatic.lib')
+        )
+    }
     foreach ($Relative in $LockHashes.Keys) {
         if ((Get-Hash (Join-Path $Repo $Relative)) -cne $LockHashes[$Relative]) { throw "Locked build input changed: $Relative" }
     }
@@ -248,12 +283,16 @@ try {
         libsodium = @{version = $Sodium.version; source_url = $Sodium.source_url; archive_sha256 = $Sodium.archive_sha256; library_sha256 = $Sodium.library_sha256; crt = $Sodium.crt}
         winsw = @{version = $WinSw.version; variant = $WinSw.variant; source_url = $WinSw.source_url; sha256 = $WinSw.sha256; runtime_requirement = $WinSw.runtime_requirement}
     }
+    if ($null -ne $WebView2) {
+        $BuildDependencies.webview2 = @{version = $WebView2.version; source_url = $WebView2.source_url; archive_sha256 = $WebView2.archive_sha256; header_sha256 = $WebView2.header_sha256; library_sha256 = $WebView2.library_sha256; crt = $WebView2.crt}
+    }
     foreach ($Item in $Products) {
         $Payload = Join-Path $Staging $Item
         $null = New-Item -ItemType Directory $Payload
         $MainBinary = if ($Item -eq 'store') { 'smartassist-store.exe' } else { 'birdesk-server.exe' }
+        $BinaryNames = if ($Item -eq 'store') { @($MainBinary,'smartassist-tool.exe','SmartAssist.exe') } else { @($MainBinary,'smartassist-tool.exe') }
         $BinaryRecords = @{}
-        foreach ($Name in @($MainBinary,'smartassist-tool.exe')) {
+        foreach ($Name in $BinaryNames) {
             $Source = Join-Path $Cache "$Target/release/$Name"
             $Dependencies = @(Inspect-NativeExecutable $Source)
             # --help exits before opening a database or starting any listener.
@@ -267,9 +306,13 @@ try {
         # Do not re-sign third-party WinSW: the exact official SHA is checked at installation.
         Copy-Item -LiteralPath $WinSw.license_path -Destination (Join-Path $Payload 'WinSW.LICENSE.txt')
         Copy-Item -LiteralPath $Sodium.license_path -Destination (Join-Path $Payload 'libsodium.LICENSE')
+        if ($Item -eq 'store') {
+            Copy-Item -LiteralPath $WebView2.license_path -Destination (Join-Path $Payload 'WebView2.LICENSE.txt')
+        }
         foreach ($Name in @('LICENSE','NOTICE')) { Copy-Item -LiteralPath (Join-Path $Repo $Name) -Destination (Join-Path $Payload $Name) }
         Copy-Item -LiteralPath (Join-Path $Repo 'licenses/MIT.txt') -Destination (Join-Path $Payload 'MIT.txt')
-        foreach ($Name in @('native-common.ps1','manage-native.ps1','open-workspace.ps1','README.md')) {
+        $ScriptFiles = if ($Item -eq 'store') { @('native-common.ps1','manage-native.ps1','README.md') } else { @('native-common.ps1','manage-native.ps1','open-workspace.ps1','README.md') }
+        foreach ($Name in $ScriptFiles) {
             $Destination = Join-Path $Payload $Name
             Copy-Item -LiteralPath (Join-Path $Repo "infra/deploy/windows/$Name") -Destination $Destination
             if ($Name.EndsWith('.ps1')) { Sign-OwnFile $Destination }

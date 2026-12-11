@@ -95,6 +95,9 @@ async function loadMetadata() {
     if (meta.shop && meta.shop.name) {
       document.getElementById('shopNameHeader').textContent = meta.shop.name;
       document.getElementById('shopTaglineHeader').textContent = meta.shop.tagline || saTr('shop_tagline_default', 'Laboratorio Assistenza e Riparazioni');
+      document.title = meta.shop.name + ' — SmartAssist';
+    } else {
+      document.title = 'SmartAssist — Gestionale';
     }
 
     populateRepairStates();

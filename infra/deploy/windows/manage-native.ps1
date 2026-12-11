@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Configure','Start','Stop','Status','UninstallService')][string]$Action,
+    [ValidateSet('Configure','Start','Stop','Restart','Status','UninstallService')][string]$Action,
     [ValidateSet('store','monolith','relay')][string]$Profile = 'store',
     [ValidateSet('standalone','network')][string]$StoreMode = 'standalone',
     [string]$PublicUrl = '',
@@ -233,6 +233,20 @@ try {
             Wait-ApplicationReady
             Write-Output 'Windows service is running. Complete the HTTPS/firewall and application acceptance checks in README.md.'
         }
+        'Restart' {
+            Assert-NoMachineApplicationOverrides
+            Assert-Payload
+            if (-not (Test-Path -LiteralPath $InstallRecord) -or -not (Test-Path -LiteralPath (Join-Path $DataDir 'installation-ready.json'))) {
+                throw 'Configuration/import has not completed; the service will not start.'
+            }
+            Stop-OwnedService
+            $null = Get-OwnedService
+            Start-Service -Name $ServiceName
+            $Control = Get-Service -Name $ServiceName
+            $Control.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(60))
+            Wait-ApplicationReady
+            Write-Output 'Windows service restarted cleanly.'
+        }
         'Configure' {
             Assert-NoMachineApplicationOverrides
             Assert-Payload
@@ -288,7 +302,7 @@ try {
                         $Binary = Join-Path $AppDir 'smartassist-store.exe'
                         if ($null -ne $Imported) { Invoke-BirdeskProcess $Binary @('import-legacy', $Staging, $Imported.Database) $Environment }
                         $InitCommand = if ($StoreMode -eq 'network') { 'init-network' } else { 'init-standalone' }
-                        Invoke-BirdeskProcess $Binary @($InitCommand, $Staging, '--bind', '127.0.0.1:8095', '--public-url', $PublicUrl) $Environment
+                        Invoke-BirdeskProcess $Binary @($InitCommand, $Staging, '--bind', '127.0.0.1:8095', '--public-url', $PublicUrl, '--wizard-setup') $Environment
                         # Persists effective MFA/origin even when import created store.env first.
                         Invoke-BirdeskProcess $Binary @('mode', $Staging, $StoreMode, '--bind', '127.0.0.1:8095', '--public-url', $PublicUrl) $Environment
                     } else {
@@ -331,10 +345,15 @@ try {
             [IO.File]::WriteAllText($InstallRecord, ($Record | ConvertTo-Json), $Utf8)
             $LaunchUrl = if ($Profile -eq 'store') { $PublicUrl + '/smartassist/' } elseif ($Profile -eq 'monolith') { $PublicUrl + '/' } else { '' }
             [IO.File]::WriteAllText((Join-Path $AppDir 'launch.json'), (@{url = $LaunchUrl} | ConvertTo-Json), $Utf8)
-            $Credentials = if ($Profile -eq 'store') { Join-Path $DataDir 'initial-admin.txt' } elseif ($Profile -eq 'monolith') { Join-Path $DataDir 'birdesk.env' } else { Join-Path $DataDir 'id_ed25519.pub' }
-            $Instructions = "Configurazione completata / Configuration completed.`r`nService: $ServiceName`r`nData: $DataDir`r`nURL: $LaunchUrl`r`nFirst administrator credentials (open as administrator): $Credentials`r`nChange the initial password and enroll MFA. Keep keys/configuration with backups.`r`nHTTPS ingress and firewall configuration are required before LAN/Internet use; see README.md.`r`nThe service has not been started by this configuration command.`r`n"
-            [IO.File]::WriteAllText((Join-Path $AppDir 'FIRST-ACCESS.txt'), $Instructions, $Utf8)
-            Write-Output "Configuration complete; service stopped. Read $(Join-Path $AppDir 'FIRST-ACCESS.txt')."
+            if ($Profile -eq 'store') {
+                Remove-Item -LiteralPath (Join-Path $AppDir 'FIRST-ACCESS.txt') -Force -ErrorAction SilentlyContinue
+                Write-Output 'SmartAssist configured cleanly; launch SmartAssist.exe to complete shop setup.'
+            } else {
+                $Credentials = if ($Profile -eq 'monolith') { Join-Path $DataDir 'birdesk.env' } else { Join-Path $DataDir 'id_ed25519.pub' }
+                $Instructions = "Configurazione completata / Configuration completed.`r`nService: $ServiceName`r`nData: $DataDir`r`nURL: $LaunchUrl`r`nFirst administrator credentials (open as administrator): $Credentials`r`nChange the initial password and enroll MFA. Keep keys/configuration with backups.`r`nHTTPS ingress and firewall configuration are required before LAN/Internet use; see README.md.`r`nThe service has not been started by this configuration command.`r`n"
+                [IO.File]::WriteAllText((Join-Path $AppDir 'FIRST-ACCESS.txt'), $Instructions, $Utf8)
+                Write-Output "Configuration complete; service stopped. Read $(Join-Path $AppDir 'FIRST-ACCESS.txt')."
+            }
         }
     }
 } catch {

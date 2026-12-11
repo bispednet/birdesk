@@ -41,7 +41,7 @@ try {
     $Payload = Join-Path $Temp 'store'
     $null = New-Item -ItemType Directory $Payload
     $Files = @{}
-    foreach ($Name in @('smartassist-store.exe','smartassist-tool.exe','BirdeskService.exe','WinSW.LICENSE.txt','libsodium.LICENSE','LICENSE','NOTICE','MIT.txt','native-common.ps1','manage-native.ps1','open-workspace.ps1','README.md','smartassist.ico')) {
+    foreach ($Name in @('SmartAssist.exe','smartassist-store.exe','smartassist-tool.exe','BirdeskService.exe','WinSW.LICENSE.txt','WebView2.LICENSE.txt','libsodium.LICENSE','LICENSE','NOTICE','MIT.txt','native-common.ps1','manage-native.ps1','README.md','smartassist.ico')) {
         $File = Join-Path $Payload $Name
         [IO.File]::WriteAllText($File,'synthetic packaging fixture')
         $Files[$Name] = Get-Digest $File

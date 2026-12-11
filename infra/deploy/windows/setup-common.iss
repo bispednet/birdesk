@@ -50,10 +50,10 @@ italian.ModeDescription=Scegliere come utilizzare questo computer.
 english.ModeDescription=Choose how this computer will be used.
 italian.ModeHint=I dati esistenti vengono conservati. La modalita di un'installazione esistente non viene sostituita.
 english.ModeHint=Existing data is preserved. An existing installation's mode is not replaced.
-italian.Standalone=Un solo PC: gestionale locale su 127.0.0.1:8095
-english.Standalone=One PC: local workspace on 127.0.0.1:8095
-italian.Network=Negozio/LAN: gestionale dietro un ingresso HTTPS configurato separatamente
-english.Network=Shop/LAN: workspace behind a separately configured HTTPS ingress
+italian.Standalone=Postazione singola (questo PC): tutto locale, pronto subito
+english.Standalone=Single PC (this workstation): local database, ready immediately
+italian.Network=Server di rete LAN (piu postazioni): condividi il gestionale in negozio
+english.Network=LAN network server (multi-workstation): share workspace across the shop
 italian.Monolith=Server completo: assistenza remota, account e gestionale
 english.Monolith=Full server: remote support, accounts and workspace
 italian.Relay=Solo rendezvous/relay: trasporto remoto senza gestionale
@@ -102,8 +102,13 @@ italian.FirstAccess=Apri le istruzioni per credenziali e primo accesso
 english.FirstAccess=Open credentials and first-access instructions
 italian.StartService=Avvia il servizio dopo configurazione e importazione
 english.StartService=Start the service after configuration and import
+#if ProductKind == "store"
+italian.OpenWorkspace=Avvia SmartAssist
+english.OpenWorkspace=Launch SmartAssist
+#else
 italian.OpenWorkspace=Apri il gestionale nel browser
 english.OpenWorkspace=Open the workspace in the browser
+#endif
 italian.ReadManual=Manuale locale e manutenzione
 english.ReadManual=Local manual and maintenance
 
@@ -111,18 +116,27 @@ english.ReadManual=Local manual and maintenance
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
+#if ProductKind == "store"
+Name: "{group}\{#ProductName}"; Filename: "{app}\SmartAssist.exe"; WorkingDir: "{app}"; IconFilename: "{app}\SmartAssist.exe"
+Name: "{group}\{cm:ReadManual}"; Filename: "{app}\README.md"
+Name: "{autodesktop}\SmartAssist"; Filename: "{app}\SmartAssist.exe"; WorkingDir: "{app}"; IconFilename: "{app}\SmartAssist.exe"
+#else
 Name: "{group}\{#ProductName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\smartassist.ico"; Check: HasWorkspace
 Name: "{group}\{cm:FirstAccess}"; Filename: "{app}\FIRST-ACCESS.txt"
 Name: "{group}\{cm:ReadManual}"; Filename: "{app}\README.md"
-#if ProductKind == "store"
-Name: "{autodesktop}\SmartAssist"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\smartassist.ico"
 #endif
 
 [Run]
+#if ProductKind == "store"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Flags: skipifsilent 64bit runascurrentuser runhidden waituntilterminated; Check: CanStartStandalone
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated unchecked; Check: CanStartNetworkOrServer
+Filename: "{app}\SmartAssist.exe"; Description: "{cm:OpenWorkspace}"; Flags: postinstall skipifsilent nowait runasoriginaluser; Check: CanOpenWorkspace
+#else
 Filename: "{sys}\notepad.exe"; Parameters: """{app}\FIRST-ACCESS.txt"""; Description: "{cm:FirstAccess}"; Flags: postinstall skipifsilent runasoriginaluser; Check: ConfigurationSucceeded
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated; Check: CanStartStandalone
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated unchecked; Check: CanStartNetworkOrServer
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; Description: "{cm:OpenWorkspace}"; Flags: postinstall skipifsilent 64bit runasoriginaluser unchecked; Check: CanOpenWorkspace
+#endif
 
 [UninstallDelete]
 Type: files; Name: "{app}\BirdeskService.xml"

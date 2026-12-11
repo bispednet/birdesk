@@ -143,3 +143,37 @@ html[data-theme="light"] .backup-tag{background:#f1edf6;color:#725494;border-col
   .inbox-controls { width: 100%; }
   .inbox-controls input { min-width: 0; width: 100%; }
 }
+
+/* === COMMERCIAL DESKTOP APP, ONBOARDING WIZARD & SUPREMO-STYLE OPTIONS === */
+.theme-toggle-sa{width:34px;padding:0;justify-content:center}
+.pw-label-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.pw-counter{font-size:11px;font-weight:700;color:var(--text-muted);font-family:var(--font-display)}
+.pw-counter.ok{color:var(--success)}
+.pw-tools-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:45px}
+.auth-pw-row{margin-bottom:18px}
+.auth-pw-row input{margin-bottom:0!important}
+.auth-main-wide{padding:36px 40px}
+.auth-setup-card{max-width:560px}
+.setup-section{margin-top:20px;padding:16px 18px;border:1px solid var(--border);border-radius:11px;background:var(--bg-secondary)}
+.setup-section h3{font-size:13px;font-weight:700;letter-spacing:.02em;margin-bottom:12px;color:var(--c-acc)}
+.setup-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.setup-grid .full-width{grid-column:1/-1}
+.setup-grid label{margin-bottom:6px;font-size:11px}
+.setup-grid input{min-height:38px;margin-bottom:0;font-size:12.5px}
+.options-layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;align-items:start}
+.options-sidebar{padding:10px;display:flex;flex-direction:column;gap:4px;position:sticky;top:98px}
+.options-nav-btn{appearance:none;border:1px solid transparent;background:transparent;color:var(--text-primary);text-align:left;padding:11px 13px;border-radius:8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;transition:background .15s,border-color .15s}
+.options-nav-btn strong{font-size:12.5px;font-weight:700}
+.options-nav-btn span{font-size:11px;color:var(--text-secondary)}
+.options-nav-btn:hover{background:var(--bg-secondary)}
+.options-nav-btn.active{background:var(--primary-light);border-color:rgba(209,25,32,.4)}
+.options-nav-btn.active strong{color:var(--primary)}
+.options-main{min-width:0}
+.desktop-app .workspace-header{height:66px}
+.desktop-app .container{padding-top:24px}
+@media (max-width: 900px) {
+  .options-layout{grid-template-columns:1fr}
+  .options-sidebar{position:static;flex-direction:row;flex-wrap:wrap}
+  .options-nav-btn{flex:1 1 180px}
+  .setup-grid{grid-template-columns:1fr}
+}

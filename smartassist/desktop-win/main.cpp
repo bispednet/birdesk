@@ -1,0 +1,1163 @@
+// SPDX-License-Identifier: MIT
+// Native Windows x64 Desktop Application host for SmartAssist (Win32 + Static WebView2).
+
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <dwmapi.h>
+#include <winhttp.h>
+#include <objbase.h>
+
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <cwctype>
+#include <functional>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "WebView2.h"
+#include "resource.h"
+
+#ifndef SMARTASSIST_VERSION_WSTR
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.8"
+#endif
+
+namespace {
+
+constexpr wchar_t kMainWindowClass[] = L"BirdeskSmartAssistMainWindow";
+constexpr wchar_t kSvcDialogClass[] = L"BirdeskSmartAssistServiceDialog";
+constexpr wchar_t kSingleInstanceMutex[] = L"Local\\BirdeskSmartAssistDesktopV2";
+
+constexpr UINT WM_APP_READY_PROBE = WM_APP + 10;
+constexpr UINT WM_APP_SERVICE_DONE = WM_APP + 11;
+constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 12;
+constexpr UINT_PTR kSvcRefreshTimerId = 1;
+
+struct AppConfig {
+    std::wstring appDir;
+    std::wstring targetUrl = L"http://127.0.0.1:8095/smartassist/";
+    std::wstring readyUrl = L"http://127.0.0.1:8095/readyz";
+    std::wstring hostHeader = L"127.0.0.1:8095";
+    std::wstring storeMode = L"standalone";
+    std::wstring serviceName = L"BirdeskStore";
+    std::wstring dataDir = L"C:\\ProgramData\\Birdesk\\store";
+    bool readyHostUseHttps = false;
+    INTERNET_PORT readyPort = 8095;
+    std::wstring readyHost = L"127.0.0.1";
+    std::wstring readyPath = L"/readyz";
+};
+
+AppConfig g_cfg;
+HWND g_hwndMain = nullptr;
+HWND g_hwndSvcDlg = nullptr;
+HFONT g_uiFont = nullptr;
+HICON g_appIcon = nullptr;
+HBRUSH g_bgBrush = nullptr;
+ICoreWebView2Controller* g_controller = nullptr;
+ICoreWebView2* g_webview = nullptr;
+bool g_darkTheme = true;
+bool g_appLoaded = false;
+bool g_probeRunning = false;
+bool g_serviceActionBusy = false;
+
+std::wstring TrimWide(const std::wstring& s) {
+    size_t a = 0;
+    while (a < s.size() && iswspace(s[a])) ++a;
+    size_t b = s.size();
+    while (b > a && iswspace(s[b - 1])) --b;
+    return s.substr(a, b - a);
+}
+
+std::wstring Utf8ToWide(const std::string& utf8) {
+    if (utf8.empty()) return {};
+    int needed = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)utf8.size(), nullptr, 0);
+    if (needed <= 0) return {};
+    std::wstring out((size_t)needed, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)utf8.size(), out.data(), needed);
+    return out;
+}
+
+std::string WideToUtf8(const std::wstring& wide) {
+    if (wide.empty()) return {};
+    int needed = WideCharToMultiByte(CP_UTF8, 0, wide.data(), (int)wide.size(), nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) return {};
+    std::string out((size_t)needed, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), (int)wide.size(), out.data(), needed, nullptr, nullptr);
+    return out;
+}
+
+std::string ReadFileUtf8(const std::wstring& path) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    LARGE_INTEGER sz{};
+    std::string out;
+    if (GetFileSizeEx(h, &sz) && sz.QuadPart > 0 && sz.QuadPart <= 1048576) {
+        out.resize((size_t)sz.QuadPart);
+        DWORD read = 0;
+        if (!ReadFile(h, out.data(), (DWORD)out.size(), &read, nullptr)) {
+            out.clear();
+        } else {
+            out.resize(read);
+        }
+    }
+    CloseHandle(h);
+    return out;
+}
+
+// Minimal JSON string field extractor for local installer-written JSON files.
+std::string ExtractJsonStringField(const std::string& json, const char* key) {
+    std::string pattern = std::string("\"") + key + "\"";
+    size_t pos = json.find(pattern);
+    if (pos == std::string::npos) return {};
+    pos += pattern.size();
+    while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n' || json[pos] == ':')) ++pos;
+    if (pos >= json.size() || json[pos] != '"') return {};
+    ++pos;
+    std::string out;
+    while (pos < json.size()) {
+        char c = json[pos++];
+        if (c == '"') return out;
+        if (c == '\\' && pos < json.size()) {
+            char esc = json[pos++];
+            switch (esc) {
+                case '"': out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/': out.push_back('/'); break;
+                case 'n': out.push_back('\n'); break;
+                case 'r': out.push_back('\r'); break;
+                case 't': out.push_back('\t'); break;
+                default: out.push_back(esc); break;
+            }
+        } else {
+            out.push_back(c);
+        }
+    }
+    return {};
+}
+
+std::wstring HtmlEscape(const std::wstring& s) {
+    std::wstring out;
+    out.reserve(s.size() + 16);
+    for (wchar_t c : s) {
+        switch (c) {
+            case L'&': out += L"&amp;"; break;
+            case L'<': out += L"&lt;"; break;
+            case L'>': out += L"&gt;"; break;
+            case L'"': out += L"&quot;"; break;
+            case L'\'': out += L"&#39;"; break;
+            default: out.push_back(c); break;
+        }
+    }
+    return out;
+}
+
+std::wstring JsonEscape(const std::wstring& s) {
+    std::wstring out;
+    out.reserve(s.size() + 8);
+    for (wchar_t c : s) {
+        if (c == L'\\' || c == L'"') {
+            out.push_back(L'\\');
+            out.push_back(c);
+        } else if (c == L'\n') {
+            out += L"\\n";
+        } else if (c == L'\r') {
+            out += L"\\r";
+        } else if (c >= 0x20) {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+bool ValidateSafeHttpUrl(const std::wstring& url) {
+    if (url.empty() || url.size() > 512) return false;
+    for (wchar_t c : url) {
+        if (c <= 0x20) return false;
+    }
+    URL_COMPONENTS uc{};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t scheme[16]{};
+    wchar_t host[256]{};
+    wchar_t user[64]{};
+    wchar_t extra[256]{};
+    uc.lpszScheme = scheme; uc.dwSchemeLength = 16;
+    uc.lpszHostName = host; uc.dwHostNameLength = 256;
+    uc.lpszUserName = user; uc.dwUserNameLength = 64;
+    uc.lpszExtraInfo = extra; uc.dwExtraInfoLength = 256;
+    if (!WinHttpCrackUrl(url.c_str(), (DWORD)url.size(), 0, &uc)) return false;
+    if (uc.dwUserNameLength > 0) return false;
+    std::wstring sc(scheme);
+    std::wstring h(host);
+    if (sc == L"https") return !h.empty();
+    if (sc == L"http") return (h == L"127.0.0.1" || h == L"localhost");
+    return false;
+}
+
+bool ValidateExternalUrl(const std::wstring& url) {
+    if (url.empty() || url.size() > 1024) return false;
+    for (wchar_t c : url) {
+        if (c <= 0x20) return false;
+    }
+    if (_wcsnicmp(url.c_str(), L"https://", 8) == 0) return ValidateSafeHttpUrl(url);
+    if (_wcsnicmp(url.c_str(), L"birdesk://", 10) == 0) {
+        if (url.find(L'@') != std::wstring::npos || url.find(L'?') != std::wstring::npos || url.find(L'#') != std::wstring::npos) {
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+std::wstring GetLocalAppDataDir() {
+    wchar_t* path = nullptr;
+    std::wstring res;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)) && path) {
+        res = path;
+        CoTaskMemFree(path);
+    } else {
+        wchar_t buf[MAX_PATH]{};
+        DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) res.assign(buf, n);
+    }
+    if (!res.empty()) {
+        std::wstring b = res + L"\\Birdesk";
+        CreateDirectoryW(b.c_str(), nullptr);
+        std::wstring sa = b + L"\\SmartAssist";
+        CreateDirectoryW(sa.c_str(), nullptr);
+        return sa;
+    }
+    return g_cfg.appDir;
+}
+
+void LoadConfig() {
+    wchar_t exePath[MAX_PATH]{};
+    DWORD n = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+        PathRemoveFileSpecW(exePath);
+        g_cfg.appDir = exePath;
+    }
+
+    std::string launchJson = ReadFileUtf8(g_cfg.appDir + L"\\launch.json");
+    if (!launchJson.empty()) {
+        std::wstring url = TrimWide(Utf8ToWide(ExtractJsonStringField(launchJson, "url")));
+        if (ValidateSafeHttpUrl(url)) {
+            g_cfg.targetUrl = url;
+        }
+    }
+
+    std::string instJson = ReadFileUtf8(g_cfg.appDir + L"\\installation.json");
+    if (!instJson.empty()) {
+        std::wstring mode = TrimWide(Utf8ToWide(ExtractJsonStringField(instJson, "store_mode")));
+        if (!mode.empty()) g_cfg.storeMode = mode;
+        std::wstring svc = TrimWide(Utf8ToWide(ExtractJsonStringField(instJson, "service")));
+        if (!svc.empty()) g_cfg.serviceName = svc;
+        std::wstring dd = TrimWide(Utf8ToWide(ExtractJsonStringField(instJson, "data_dir")));
+        if (!dd.empty()) g_cfg.dataDir = dd;
+        std::wstring pub = TrimWide(Utf8ToWide(ExtractJsonStringField(instJson, "public_url")));
+        if (ValidateSafeHttpUrl(pub)) {
+            URL_COMPONENTS uc{};
+            uc.dwStructSize = sizeof(uc);
+            wchar_t host[256]{};
+            uc.lpszHostName = host; uc.dwHostNameLength = 256;
+            if (WinHttpCrackUrl(pub.c_str(), (DWORD)pub.size(), 0, &uc)) {
+                g_cfg.hostHeader = host;
+                if ((uc.nScheme == INTERNET_SCHEME_HTTPS && uc.nPort != 443) ||
+                    (uc.nScheme == INTERNET_SCHEME_HTTP && uc.nPort != 80)) {
+                    g_cfg.hostHeader += L":" + std::to_wstring(uc.nPort);
+                }
+            }
+        }
+    }
+
+    // Local store daemon always binds 127.0.0.1:8095 in SmartAssist setup.
+    // Even in network mode, probe 127.0.0.1:8095 with the configured Host header.
+    URL_COMPONENTS tc{};
+    tc.dwStructSize = sizeof(tc);
+    wchar_t thost[256]{};
+    tc.lpszHostName = thost; tc.dwHostNameLength = 256;
+    if (WinHttpCrackUrl(g_cfg.targetUrl.c_str(), (DWORD)g_cfg.targetUrl.size(), 0, &tc)) {
+        if (_wcsicmp(thost, L"127.0.0.1") == 0 || _wcsicmp(thost, L"localhost") == 0) {
+            g_cfg.readyHost = L"127.0.0.1";
+            g_cfg.readyPort = tc.nPort ? tc.nPort : 8095;
+            g_cfg.readyHostUseHttps = (tc.nScheme == INTERNET_SCHEME_HTTPS);
+            g_cfg.hostHeader = std::wstring(thost) + L":" + std::to_wstring(g_cfg.readyPort);
+        }
+    }
+}
+
+void ApplyTitleBarTheme(HWND hwnd, bool dark) {
+    if (!hwnd) return;
+    BOOL useDark = dark ? TRUE : FALSE;
+    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &useDark, sizeof(useDark));
+    DwmSetWindowAttribute(hwnd, 19 /* legacy Win10 1809 fallback */, &useDark, sizeof(useDark));
+}
+
+enum class ServiceStateKind {
+    Unknown,
+    NotInstalled,
+    Stopped,
+    Starting,
+    Stopping,
+    Running
+};
+
+struct ServiceStatusInfo {
+    ServiceStateKind kind = ServiceStateKind::Unknown;
+    std::wstring label = L"Sconosciuto";
+};
+
+ServiceStatusInfo QueryOwnedServiceStatus() {
+    ServiceStatusInfo info;
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!scm) {
+        info.label = L"Accesso ai servizi non disponibile";
+        return info;
+    }
+    SC_HANDLE svc = OpenServiceW(scm, g_cfg.serviceName.c_str(), SERVICE_QUERY_STATUS);
+    if (!svc) {
+        DWORD err = GetLastError();
+        CloseServiceHandle(scm);
+        if (err == ERROR_SERVICE_DOES_NOT_EXIST) {
+            info.kind = ServiceStateKind::NotInstalled;
+            info.label = L"Servizio non installato";
+        } else {
+            info.label = L"Stato non leggibile";
+        }
+        return info;
+    }
+    SERVICE_STATUS_PROCESS ssp{};
+    DWORD needed = 0;
+    if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp), &needed)) {
+        switch (ssp.dwCurrentState) {
+            case SERVICE_RUNNING:
+                info.kind = ServiceStateKind::Running;
+                info.label = L"In esecuzione";
+                break;
+            case SERVICE_STOPPED:
+                info.kind = ServiceStateKind::Stopped;
+                info.label = L"Fermo";
+                break;
+            case SERVICE_START_PENDING:
+                info.kind = ServiceStateKind::Starting;
+                info.label = L"Avvio in corso…";
+                break;
+            case SERVICE_STOP_PENDING:
+                info.kind = ServiceStateKind::Stopping;
+                info.label = L"Arresto in corso…";
+                break;
+            default:
+                info.kind = ServiceStateKind::Unknown;
+                info.label = L"Transizione…";
+                break;
+        }
+    }
+    CloseServiceHandle(svc);
+    CloseServiceHandle(scm);
+    return info;
+}
+
+bool ProbeLocalStoreReady(int timeoutMs) {
+    HINTERNET session = WinHttpOpen(L"SmartAssistDesktop/2.0", WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return false;
+    WinHttpSetTimeouts(session, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+    HINTERNET conn = WinHttpConnect(session, g_cfg.readyHost.c_str(), g_cfg.readyPort, 0);
+    bool ready = false;
+    if (conn) {
+        DWORD flags = g_cfg.readyHostUseHttps ? WINHTTP_FLAG_SECURE : 0;
+        HINTERNET req = WinHttpOpenRequest(conn, L"GET", g_cfg.readyPath.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+        if (req) {
+            std::wstring hdr = L"Host: " + g_cfg.hostHeader + L"\r\n";
+            if (WinHttpSendRequest(req, hdr.c_str(), (DWORD)hdr.size(), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                WinHttpReceiveResponse(req, nullptr)) {
+                DWORD status = 0;
+                DWORD statusLen = sizeof(status);
+                if (WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusLen, WINHTTP_NO_HEADER_INDEX) &&
+                    status == 200) {
+                    std::string body;
+                    DWORD avail = 0;
+                    while (WinHttpQueryDataAvailable(req, &avail) && avail > 0) {
+                        std::string chunk(avail, '\0');
+                        DWORD got = 0;
+                        if (!WinHttpReadData(req, chunk.data(), avail, &got) || got == 0) break;
+                        chunk.resize(got);
+                        body += chunk;
+                        if (body.size() > 4096) break;
+                    }
+                    if (body.find("\"ready\":true") != std::string::npos || body.find("\"ready\": true") != std::string::npos) {
+                        ready = true;
+                    }
+                }
+            }
+            WinHttpCloseHandle(req);
+        }
+        WinHttpCloseHandle(conn);
+    }
+    WinHttpCloseHandle(session);
+    return ready;
+}
+
+std::wstring PowerShell64Path() {
+    wchar_t sysDir[MAX_PATH]{};
+    UINT n = GetSystemDirectoryW(sysDir, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return L"powershell.exe";
+    return std::wstring(sysDir) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+}
+
+void RunServiceActionAsync(const std::wstring& actionName) {
+    if (g_serviceActionBusy) return;
+    g_serviceActionBusy = true;
+    std::wstring script = g_cfg.appDir + L"\\manage-native.ps1";
+    std::wstring args = L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script +
+                        L"\" -Action " + actionName + L" -Profile store -AppDir \"" + g_cfg.appDir + L"\" -ShowErrors";
+    std::wstring psExe = PowerShell64Path();
+    std::wstring workDir = g_cfg.appDir;
+
+    std::thread([actionName, psExe, args, workDir]() {
+        SHELLEXECUTEINFOW sei{};
+        sei.cbSize = sizeof(sei);
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+        sei.hwnd = g_hwndMain;
+        sei.lpVerb = L"runas";
+        sei.lpFile = psExe.c_str();
+        sei.lpParameters = args.c_str();
+        sei.lpDirectory = workDir.c_str();
+        sei.nShow = SW_HIDE;
+
+        DWORD exitCode = 1;
+        if (ShellExecuteExW(&sei)) {
+            if (sei.hProcess) {
+                WaitForSingleObject(sei.hProcess, 120000);
+                GetExitCodeProcess(sei.hProcess, &exitCode);
+                CloseHandle(sei.hProcess);
+            } else {
+                exitCode = 0;
+            }
+        } else {
+            exitCode = GetLastError();
+        }
+        WPARAM kind = (actionName == L"Start") ? 1 : (actionName == L"Restart" ? 2 : 3);
+        if (g_hwndMain) PostMessageW(g_hwndMain, WM_APP_SERVICE_DONE, kind, (LPARAM)exitCode);
+    }).detach();
+}
+
+void NavigateToSplash() {
+    if (!g_webview) return;
+    std::wstring html =
+        L"<!DOCTYPE html><html lang='it'><head><meta charset='UTF-8'><style>"
+        L"*{box-sizing:border-box;margin:0;padding:0}"
+        L"body{background:#0A0A0F;color:#EEEDF0;font-family:'Segoe UI',system-ui,sans-serif;height:100vh;display:flex;align-items:center;justify-content:center;}"
+        L".card{width:460px;max-width:90vw;background:#161626;border:1px solid rgba(255,255,255,.12);border-top:3px solid #D11920;border-radius:14px;padding:34px 32px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,.55)}"
+        L".logo{font-size:22px;font-weight:800;letter-spacing:-.03em;margin-bottom:6px}"
+        L".logo span{color:#D11920}"
+        L".sub{font-size:13px;color:#A2A2B4;line-height:1.5;margin-bottom:24px}"
+        L".spinner{width:34px;height:34px;border:3px solid rgba(255,255,255,.12);border-top-color:#D11920;border-radius:50%;margin:0 auto 16px;animation:spin .85s linear infinite}"
+        L"@keyframes spin{to{transform:rotate(360deg)}}"
+        L"</style></head><body><div class='card'>"
+        L"<div class='spinner'></div>"
+        L"<div class='logo'>Smart<span>Assist</span></div>"
+        L"<div class='sub'>Avvio applicazione e connessione al servizio locale…</div>"
+        L"</div></body></html>";
+    g_webview->NavigateToString(html.c_str());
+}
+
+void NavigateToRecoveryScreen() {
+    if (!g_webview) return;
+    g_appLoaded = false;
+    ServiceStatusInfo svc = QueryOwnedServiceStatus();
+    std::wstring html =
+        L"<!DOCTYPE html><html lang='it'><head><meta charset='UTF-8'><style>"
+        L"*{box-sizing:border-box;margin:0;padding:0}"
+        L"body{background:#0A0A0F;color:#EEEDF0;font-family:'Segoe UI',system-ui,sans-serif;height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}"
+        L".card{width:540px;max-width:95vw;background:#161626;border:1px solid rgba(255,255,255,.14);border-top:3px solid #D11920;border-radius:14px;padding:34px;box-shadow:0 24px 64px rgba(0,0,0,.55)}"
+        L"h1{font-size:22px;font-weight:700;margin-bottom:10px}"
+        L"p{font-size:13.5px;color:#A2A2B4;line-height:1.6;margin-bottom:18px}"
+        L".info{background:#10101C;border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:14px 16px;font-size:12.5px;margin-bottom:22px;line-height:1.8}"
+        L".info strong{color:#fff}"
+        L".actions{display:flex;flex-wrap:wrap;gap:10px}"
+        L"button{border:0;border-radius:8px;padding:11px 16px;font-size:13px;font-weight:600;cursor:pointer}"
+        L".primary{background:#D11920;color:#fff}.primary:hover{background:#B01419}"
+        L".secondary{background:#232338;color:#EEEDF0;border:1px solid rgba(255,255,255,.14)}.secondary:hover{background:#2D2D46}"
+        L"</style></head><body><div class='card'>"
+        L"<h1>Servizio SmartAssist non attivo</h1>"
+        L"<p>SmartAssist non riesce ancora a raggiungere il database locale su questo computer. Puoi avviare il servizio con un clic qui sotto.</p>"
+        L"<div class='info'>"
+        L"<div><strong>Stato servizio Windows (" + HtmlEscape(g_cfg.serviceName) + L"):</strong> " + HtmlEscape(svc.label) + L"</div>"
+        L"<div><strong>Modalita:</strong> " + HtmlEscape(g_cfg.storeMode) + L"</div>"
+        L"<div><strong>Indirizzo:</strong> " + HtmlEscape(g_cfg.targetUrl) + L"</div>"
+        L"</div>"
+        L"<div class='actions'>"
+        L"<button class='primary' id='btnStart'>Avvia servizio SmartAssist</button>"
+        L"<button class='secondary' id='btnRetry'>Riprova connessione</button>"
+        L"<button class='secondary' id='btnMgr'>Gestione servizio Windows</button>"
+        L"</div></div>"
+        L"<script>"
+        L"document.getElementById('btnStart').onclick=function(){this.disabled=true;window.chrome.webview.postMessage(JSON.stringify({type:'service',action:'start'}));};"
+        L"document.getElementById('btnRetry').onclick=function(){this.disabled=true;window.chrome.webview.postMessage(JSON.stringify({type:'retry'}));};"
+        L"document.getElementById('btnMgr').onclick=function(){window.chrome.webview.postMessage(JSON.stringify({type:'service',action:'dialog'}));};"
+        L"</script></body></html>";
+    g_webview->NavigateToString(html.c_str());
+}
+
+void StartReadinessProbe(int maxWaitMs) {
+    if (g_probeRunning) return;
+    g_probeRunning = true;
+    NavigateToSplash();
+    std::thread([maxWaitMs]() {
+        ULONGLONG start = GetTickCount64();
+        bool ok = false;
+        while (true) {
+            if (ProbeLocalStoreReady(1500)) {
+                ok = true;
+                break;
+            }
+            if ((int)(GetTickCount64() - start) >= maxWaitMs) break;
+            Sleep(400);
+        }
+        if (g_hwndMain) {
+            PostMessageW(g_hwndMain, WM_APP_READY_PROBE, ok ? 1 : 0, 0);
+        }
+    }).detach();
+}
+
+void ExecWebScript(const std::wstring& js) {
+    if (!g_webview || !g_appLoaded) return;
+    g_webview->ExecuteScript(js.c_str(), nullptr);
+}
+
+void CheckForUpdatesAsync() {
+    std::thread([]() {
+        HINTERNET session = WinHttpOpen(L"SmartAssistDesktop/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        std::wstring remoteVer;
+        if (session) {
+            WinHttpSetTimeouts(session, 5000, 5000, 8000, 8000);
+            HINTERNET conn = WinHttpConnect(session, L"rd.bisped.net", INTERNET_DEFAULT_HTTPS_PORT, 0);
+            if (conn) {
+                HINTERNET req = WinHttpOpenRequest(conn, L"GET", L"/api/latest.php", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+                if (req) {
+                    if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                        WinHttpReceiveResponse(req, nullptr)) {
+                        DWORD status = 0;
+                        DWORD len = sizeof(status);
+                        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX);
+                        if (status == 200) {
+                            std::string body;
+                            DWORD avail = 0;
+                            while (WinHttpQueryDataAvailable(req, &avail) && avail > 0) {
+                                std::string chunk(avail, '\0');
+                                DWORD got = 0;
+                                if (!WinHttpReadData(req, chunk.data(), avail, &got) || got == 0) break;
+                                chunk.resize(got);
+                                body += chunk;
+                                if (body.size() > 65536) break;
+                            }
+                            size_t storePos = body.find("\"store\"");
+                            if (storePos != std::string::npos) {
+                                remoteVer = Utf8ToWide(ExtractJsonStringField(body.substr(storePos), "version"));
+                            }
+                        }
+                    }
+                    WinHttpCloseHandle(req);
+                }
+                WinHttpCloseHandle(conn);
+            }
+            WinHttpCloseHandle(session);
+        }
+        auto* verCopy = new std::wstring(remoteVer);
+        if (g_hwndMain) {
+            PostMessageW(g_hwndMain, WM_APP_UPDATE_RESULT, 0, reinterpret_cast<LPARAM>(verCopy));
+        } else {
+            delete verCopy;
+        }
+    }).detach();
+}
+
+void UpdateServiceDialogStatus() {
+    if (!g_hwndSvcDlg) return;
+    ServiceStatusInfo svc = QueryOwnedServiceStatus();
+    SetDlgItemTextW(g_hwndSvcDlg, IDC_SVC_STATUS_VAL, svc.label.c_str());
+    EnableWindow(GetDlgItem(g_hwndSvcDlg, IDC_SVC_START), !g_serviceActionBusy && svc.kind != ServiceStateKind::Running && svc.kind != ServiceStateKind::NotInstalled);
+    EnableWindow(GetDlgItem(g_hwndSvcDlg, IDC_SVC_RESTART), !g_serviceActionBusy && svc.kind != ServiceStateKind::NotInstalled);
+    EnableWindow(GetDlgItem(g_hwndSvcDlg, IDC_SVC_STOP), !g_serviceActionBusy && svc.kind == ServiceStateKind::Running);
+}
+
+LRESULT CALLBACK SvcDialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_CREATE: {
+            ApplyTitleBarTheme(hwnd, g_darkTheme);
+            auto addLabel = [&](const wchar_t* text, int x, int y, int w, int h, int id = 0) {
+                HWND ctl = CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_LEFT, x, y, w, h, hwnd, reinterpret_cast<HMENU>((INT_PTR)id), nullptr, nullptr);
+                if (g_uiFont) SendMessageW(ctl, WM_SETFONT, (WPARAM)g_uiFont, TRUE);
+                return ctl;
+            };
+            auto addBtn = [&](const wchar_t* text, int x, int y, int w, int h, int id, bool def = false) {
+                HWND ctl = CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | (def ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON), x, y, w, h, hwnd, reinterpret_cast<HMENU>((INT_PTR)id), nullptr, nullptr);
+                if (g_uiFont) SendMessageW(ctl, WM_SETFONT, (WPARAM)g_uiFont, TRUE);
+                return ctl;
+            };
+
+            addLabel(L"Servizio Windows:", 20, 20, 140, 20);
+            addLabel(L"Verifica…", 170, 20, 290, 20, IDC_SVC_STATUS_VAL);
+
+            addLabel(L"Modalità negozio:", 20, 48, 140, 20);
+            addLabel(g_cfg.storeMode.c_str(), 170, 48, 290, 20, IDC_SVC_MODE_VAL);
+
+            addLabel(L"Indirizzo locale:", 20, 76, 140, 20);
+            addLabel(g_cfg.targetUrl.c_str(), 170, 76, 290, 20, IDC_SVC_URL_VAL);
+
+            addLabel(L"Cartella dati:", 20, 104, 140, 20);
+            addLabel(g_cfg.dataDir.c_str(), 170, 104, 290, 36, IDC_SVC_DATA_VAL);
+
+            addBtn(L"Avvia servizio", 20, 156, 130, 32, IDC_SVC_START, true);
+            addBtn(L"Riavvia servizio", 160, 156, 130, 32, IDC_SVC_RESTART);
+            addBtn(L"Ferma servizio", 300, 156, 130, 32, IDC_SVC_STOP);
+
+            addBtn(L"Apri cartella dati", 20, 200, 150, 30, IDC_SVC_OPEN_DATA);
+            addBtn(L"Aggiorna stato", 180, 200, 120, 30, IDC_SVC_REFRESH);
+            addBtn(L"Chiudi", 340, 200, 90, 30, IDC_SVC_CLOSE);
+
+            SetTimer(hwnd, kSvcRefreshTimerId, 1500, nullptr);
+            UpdateServiceDialogStatus();
+            return 0;
+        }
+        case WM_TIMER:
+            if (wParam == kSvcRefreshTimerId) UpdateServiceDialogStatus();
+            return 0;
+        case WM_COMMAND: {
+            int id = LOWORD(wParam);
+            if (id == IDC_SVC_START) { RunServiceActionAsync(L"Start"); UpdateServiceDialogStatus(); }
+            else if (id == IDC_SVC_RESTART) { RunServiceActionAsync(L"Restart"); UpdateServiceDialogStatus(); }
+            else if (id == IDC_SVC_STOP) { RunServiceActionAsync(L"Stop"); UpdateServiceDialogStatus(); }
+            else if (id == IDC_SVC_REFRESH) { UpdateServiceDialogStatus(); }
+            else if (id == IDC_SVC_OPEN_DATA) {
+                ShellExecuteW(hwnd, L"open", g_cfg.dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            } else if (id == IDC_SVC_CLOSE || id == IDCANCEL) {
+                DestroyWindow(hwnd);
+            }
+            return 0;
+        }
+        case WM_CLOSE:
+            DestroyWindow(hwnd);
+            return 0;
+        case WM_DESTROY:
+            KillTimer(hwnd, kSvcRefreshTimerId);
+            g_hwndSvcDlg = nullptr;
+            if (g_hwndMain) {
+                EnableWindow(g_hwndMain, TRUE);
+                SetForegroundWindow(g_hwndMain);
+            }
+            return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+void ShowServiceDialog() {
+    if (g_hwndSvcDlg) {
+        SetForegroundWindow(g_hwndSvcDlg);
+        return;
+    }
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = SvcDialogProc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.lpszClassName = kSvcDialogClass;
+    wc.hIcon = g_appIcon;
+    RegisterClassW(&wc);
+
+    RECT rc{0, 0, 480, 252};
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+    AdjustWindowRectEx(&rc, style, FALSE, WS_EX_DLGMODALFRAME);
+    int w = rc.right - rc.left;
+    int h = rc.bottom - rc.top;
+    RECT parentRc{};
+    GetWindowRect(g_hwndMain, &parentRc);
+    int x = parentRc.left + ((parentRc.right - parentRc.left) - w) / 2;
+    int y = parentRc.top + ((parentRc.bottom - parentRc.top) - h) / 2;
+
+    EnableWindow(g_hwndMain, FALSE);
+    g_hwndSvcDlg = CreateWindowExW(
+        WS_EX_DLGMODALFRAME, kSvcDialogClass, L"SmartAssist — Servizio Windows",
+        style, x, y, w, h, g_hwndMain, nullptr, GetModuleHandleW(nullptr), nullptr);
+    ShowWindow(g_hwndSvcDlg, SW_SHOW);
+}
+
+// Lightweight COM handler template without WRL dependency.
+template <typename Interface, typename... Args>
+class ComCallback final : public Interface {
+public:
+    using Func = std::function<HRESULT(Args...)>;
+    explicit ComCallback(Func fn) : fn_(std::move(fn)) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (riid == IID_IUnknown || riid == __uuidof(Interface)) {
+            *ppv = static_cast<Interface*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refCount_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG n = --refCount_;
+        if (n == 0) delete this;
+        return n;
+    }
+
+    HRESULT STDMETHODCALLTYPE Invoke(Args... args) override {
+        return fn_(args...);
+    }
+
+private:
+    ~ComCallback() = default;
+    std::atomic<ULONG> refCount_{1};
+    Func fn_;
+};
+
+template <typename Interface, typename... Args, typename Fn>
+Interface* MakeComCallback(Fn&& fn) {
+    return new ComCallback<Interface, Args...>(std::forward<Fn>(fn));
+}
+
+void ResizeWebView() {
+    if (!g_controller || !g_hwndMain) return;
+    RECT bounds{};
+    GetClientRect(g_hwndMain, &bounds);
+    g_controller->put_Bounds(bounds);
+}
+
+void SetupWebViewHandlers() {
+    if (!g_webview) return;
+
+    ICoreWebView2Settings* settings = nullptr;
+    if (SUCCEEDED(g_webview->get_Settings(&settings)) && settings) {
+        settings->put_IsStatusBarEnabled(FALSE);
+        settings->put_IsBuiltInErrorPageEnabled(FALSE);
+        settings->put_AreDevToolsEnabled(FALSE);
+        settings->put_IsZoomControlEnabled(FALSE);
+        settings->put_AreDefaultContextMenusEnabled(TRUE);
+        settings->Release();
+    }
+
+    g_webview->AddScriptToExecuteOnDocumentCreated(
+        L"window.__BIRDESK_DESKTOP_APP__ = true; document.documentElement.classList.add('desktop-app');",
+        nullptr);
+
+    EventRegistrationToken tok{};
+    g_webview->add_DocumentTitleChanged(
+        MakeComCallback<ICoreWebView2DocumentTitleChangedEventHandler, ICoreWebView2*, IUnknown*>(
+            [](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                LPWSTR title = nullptr;
+                if (SUCCEEDED(sender->get_DocumentTitle(&title)) && title) {
+                    std::wstring t(title);
+                    CoTaskMemFree(title);
+                    if (!t.empty() && g_hwndMain && g_appLoaded) {
+                        SetWindowTextW(g_hwndMain, t.c_str());
+                    }
+                }
+                return S_OK;
+            }),
+        &tok);
+
+    g_webview->add_NewWindowRequested(
+        MakeComCallback<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(
+            [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                LPWSTR uri = nullptr;
+                if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
+                    std::wstring u(uri);
+                    CoTaskMemFree(uri);
+                    if (ValidateExternalUrl(u)) {
+                        ShellExecuteW(g_hwndMain, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    }
+                }
+                args->put_Handled(TRUE);
+                return S_OK;
+            }),
+        &tok);
+
+    g_webview->add_WebMessageReceived(
+        MakeComCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
+            [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                LPWSTR raw = nullptr;
+                if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                    std::string json = WideToUtf8(raw);
+                    CoTaskMemFree(raw);
+                    std::string type = ExtractJsonStringField(json, "type");
+                    if (type == "theme") {
+                        std::string val = ExtractJsonStringField(json, "value");
+                        g_darkTheme = (val != "light");
+                        ApplyTitleBarTheme(g_hwndMain, g_darkTheme);
+                        ApplyTitleBarTheme(g_hwndSvcDlg, g_darkTheme);
+                    } else if (type == "service") {
+                        std::string action = ExtractJsonStringField(json, "action");
+                        if (action == "start") RunServiceActionAsync(L"Start");
+                        else if (action == "restart") RunServiceActionAsync(L"Restart");
+                        else if (action == "stop") RunServiceActionAsync(L"Stop");
+                        else if (action == "dialog") ShowServiceDialog();
+                    } else if (type == "retry") {
+                        StartReadinessProbe(5000);
+                    } else if (type == "open-external") {
+                        std::wstring u = Utf8ToWide(ExtractJsonStringField(json, "url"));
+                        if (ValidateExternalUrl(u)) {
+                            ShellExecuteW(g_hwndMain, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                        }
+                    }
+                }
+                return S_OK;
+            }),
+        &tok);
+
+    g_webview->add_NavigationCompleted(
+        MakeComCallback<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*>(
+            [](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                BOOL success = FALSE;
+                args->get_IsSuccess(&success);
+                LPWSTR uri = nullptr;
+                std::wstring currentUri;
+                if (SUCCEEDED(sender->get_Source(&uri)) && uri) {
+                    currentUri = uri;
+                    CoTaskMemFree(uri);
+                }
+                if (currentUri.rfind(L"http", 0) == 0) {
+                    if (success) {
+                        g_appLoaded = true;
+                    } else {
+                        NavigateToRecoveryScreen();
+                    }
+                }
+                return S_OK;
+            }),
+        &tok);
+}
+
+void InitWebView(HWND hwnd) {
+    std::wstring udf = GetLocalAppDataDir() + L"\\WebView2";
+    HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
+        nullptr, udf.c_str(), nullptr,
+        MakeComCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
+            [hwnd](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+                if (FAILED(result) || !env) {
+                    int btn = MessageBoxW(
+                        hwnd,
+                        L"Per aprire SmartAssist Desktop serve Microsoft Edge WebView2 Runtime.\n\nVuoi aprire la pagina ufficiale Microsoft per installarlo ora?",
+                        L"SmartAssist — Componente WebView2 richiesto",
+                        MB_YESNO | MB_ICONWARNING);
+                    if (btn == IDYES) {
+                        ShellExecuteW(hwnd, L"open", L"https://developer.microsoft.com/microsoft-edge/webview2/", nullptr, nullptr, SW_SHOWNORMAL);
+                    }
+                    return S_OK;
+                }
+                env->CreateCoreWebView2Controller(
+                    hwnd,
+                    MakeComCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
+                        [](HRESULT hrCtrl, ICoreWebView2Controller* ctrl) -> HRESULT {
+                            if (FAILED(hrCtrl) || !ctrl) return S_OK;
+                            g_controller = ctrl;
+                            g_controller->AddRef();
+                            g_controller->get_CoreWebView2(&g_webview);
+                            ResizeWebView();
+                            g_controller->put_IsVisible(TRUE);
+                            SetupWebViewHandlers();
+                            StartReadinessProbe(15000);
+                            return S_OK;
+                        }));
+                return S_OK;
+            }));
+    if (FAILED(hr)) {
+        MessageBoxW(hwnd, L"Impossibile inizializzare l'ambiente WebView2.", L"SmartAssist", MB_OK | MB_ICONERROR);
+    }
+}
+
+void BuildMainMenu(HWND hwnd) {
+    HMENU bar = CreateMenu();
+
+    HMENU fileMenu = CreatePopupMenu();
+    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_NEW_INTAKE, L"&Nuovo ingresso apparato\tAlt+N");
+    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_PRINT, L"&Stampa vista / Ricevuta\tCtrl+P");
+    AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_RELOAD, L"&Ricarica\tF5");
+    AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_EXIT, L"&Esci\tAlt+F4");
+
+    HMENU viewMenu = CreatePopupMenu();
+    AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_REPAIRS, L"&Interventi");
+    AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_CUSTOMERS, L"&Clienti");
+    AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_TICKETS, L"&Richieste");
+    AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_REPORTS, L"Report e &ore");
+    AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_REMOTE, L"&Teleassistenza");
+
+    HMENU optMenu = CreatePopupMenu();
+    AppendMenuW(optMenu, MF_STRING, IDM_OPT_GENERAL, L"&Generale e Laboratorio");
+    AppendMenuW(optMenu, MF_STRING, IDM_OPT_USERS, L"&Utenti e Tecnici");
+    AppendMenuW(optMenu, MF_STRING, IDM_OPT_ACCOUNT, L"&Account e Sicurezza (2FA)");
+    AppendMenuW(optMenu, MF_STRING, IDM_OPT_ARCHIVE, L"A&rchivio (.bsa) e Rete LAN");
+    AppendMenuW(optMenu, MF_STRING, IDM_OPT_AUDIT, L"Registro &Attività");
+
+    HMENU svcMenu = CreatePopupMenu();
+    AppendMenuW(svcMenu, MF_STRING, IDM_SVC_MANAGER, L"&Stato e Gestione Servizio…");
+    AppendMenuW(svcMenu, MF_STRING, IDM_SVC_RESTART, L"&Riavvia servizio SmartAssist");
+    AppendMenuW(svcMenu, MF_STRING, IDM_SVC_DATADIR, L"Apri &cartella dati");
+
+    HMENU helpMenu = CreatePopupMenu();
+    AppendMenuW(helpMenu, MF_STRING, IDM_HELP_UPDATES, L"&Verifica aggiornamenti…");
+    AppendMenuW(helpMenu, MF_STRING, IDM_HELP_ABOUT, L"&Informazioni su SmartAssist");
+
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(fileMenu), L"&File");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(viewMenu), L"&Gestionale");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(optMenu), L"&Opzioni");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(svcMenu), L"&Servizio");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(helpMenu), L"&Aiuto");
+
+    SetMenu(hwnd, bar);
+}
+
+void SaveWindowPlacement(HWND hwnd) {
+    WINDOWPLACEMENT wp{};
+    wp.length = sizeof(wp);
+    if (!GetWindowPlacement(hwnd, &wp)) return;
+    std::wstring ini = GetLocalAppDataDir() + L"\\window.ini";
+    WritePrivateProfileStringW(L"Window", L"Left", std::to_wstring(wp.rcNormalPosition.left).c_str(), ini.c_str());
+    WritePrivateProfileStringW(L"Window", L"Top", std::to_wstring(wp.rcNormalPosition.top).c_str(), ini.c_str());
+    WritePrivateProfileStringW(L"Window", L"Width", std::to_wstring(wp.rcNormalPosition.right - wp.rcNormalPosition.left).c_str(), ini.c_str());
+    WritePrivateProfileStringW(L"Window", L"Height", std::to_wstring(wp.rcNormalPosition.bottom - wp.rcNormalPosition.top).c_str(), ini.c_str());
+    WritePrivateProfileStringW(L"Window", L"Maximized", (wp.showCmd == SW_SHOWMAXIMIZED) ? L"1" : L"0", ini.c_str());
+}
+
+void LoadWindowBounds(int& x, int& y, int& w, int& h, bool& maximized) {
+    w = 1360; h = 860;
+    RECT wa{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    x = wa.left + ((wa.right - wa.left) - w) / 2;
+    y = wa.top + ((wa.bottom - wa.top) - h) / 2;
+    maximized = false;
+
+    std::wstring ini = GetLocalAppDataDir() + L"\\window.ini";
+    int sw = GetPrivateProfileIntW(L"Window", L"Width", 0, ini.c_str());
+    int sh = GetPrivateProfileIntW(L"Window", L"Height", 0, ini.c_str());
+    int sx = GetPrivateProfileIntW(L"Window", L"Left", x, ini.c_str());
+    int sy = GetPrivateProfileIntW(L"Window", L"Top", y, ini.c_str());
+    int sm = GetPrivateProfileIntW(L"Window", L"Maximized", 0, ini.c_str());
+    if (sw >= 960 && sh >= 640) {
+        RECT testRc{sx, sy, sx + sw, sy + sh};
+        if (MonitorFromRect(&testRc, MONITOR_DEFAULTTONULL) != nullptr) {
+            x = sx; y = sy; w = sw; h = sh;
+        }
+    }
+    maximized = (sm == 1);
+}
+
+LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_CREATE:
+            BuildMainMenu(hwnd);
+            ApplyTitleBarTheme(hwnd, g_darkTheme);
+            InitWebView(hwnd);
+            return 0;
+        case WM_SIZE:
+            ResizeWebView();
+            return 0;
+        case WM_SETFOCUS:
+            if (g_controller) g_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            return 0;
+        case WM_GETMINMAXINFO: {
+            auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+            mmi->ptMinTrackSize.x = 960;
+            mmi->ptMinTrackSize.y = 640;
+            return 0;
+        }
+        case WM_COMMAND: {
+            switch (LOWORD(wParam)) {
+                case IDM_FILE_NEW_INTAKE: ExecWebScript(L"window.openWizard?.();"); break;
+                case IDM_FILE_PRINT: ExecWebScript(L"window.print();"); break;
+                case IDM_FILE_RELOAD:
+                    if (g_appLoaded && g_webview) g_webview->Reload();
+                    else StartReadinessProbe(5000);
+                    break;
+                case IDM_FILE_EXIT: PostMessageW(hwnd, WM_CLOSE, 0, 0); break;
+                case IDM_VIEW_REPAIRS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('repairs');"); break;
+                case IDM_VIEW_CUSTOMERS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('customers');"); break;
+                case IDM_VIEW_TICKETS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('tickets');"); break;
+                case IDM_VIEW_REPORTS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('reports');"); break;
+                case IDM_VIEW_REMOTE: ExecWebScript(L"window.BirdeskWorkspace?.switchView('remote');"); break;
+                case IDM_OPT_GENERAL: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('general');"); break;
+                case IDM_OPT_USERS: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('users');"); break;
+                case IDM_OPT_ACCOUNT: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('account');"); break;
+                case IDM_OPT_ARCHIVE: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('archive');"); break;
+                case IDM_OPT_AUDIT: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('audit');"); break;
+                case IDM_SVC_MANAGER: ShowServiceDialog(); break;
+                case IDM_SVC_RESTART: RunServiceActionAsync(L"Restart"); break;
+                case IDM_SVC_DATADIR: ShellExecuteW(hwnd, L"open", g_cfg.dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
+                case IDM_HELP_UPDATES: CheckForUpdatesAsync(); break;
+                case IDM_HELP_ABOUT: {
+                    std::wstring msgText = L"SmartAssist Desktop v" + std::wstring(SMARTASSIST_VERSION_WSTR) +
+                        L"\nGestionale laboratorio e assistenza tecnica Bisped\n\n"
+                        L"Modalità: " + g_cfg.storeMode + L"\n"
+                        L"Servizio locale: " + g_cfg.serviceName + L"\n"
+                        L"Indirizzo: " + g_cfg.targetUrl;
+                    MessageBoxW(hwnd, msgText.c_str(), L"Informazioni su SmartAssist", MB_OK | MB_ICONINFORMATION);
+                    break;
+                }
+            }
+            return 0;
+        }
+        case WM_APP_READY_PROBE:
+            g_probeRunning = false;
+            if (wParam == 1 && g_webview) {
+                g_webview->Navigate(g_cfg.targetUrl.c_str());
+            } else {
+                NavigateToRecoveryScreen();
+            }
+            return 0;
+        case WM_APP_SERVICE_DONE:
+            g_serviceActionBusy = false;
+            UpdateServiceDialogStatus();
+            if (wParam == 1 || wParam == 2) {
+                StartReadinessProbe(15000);
+            }
+            return 0;
+        case WM_APP_UPDATE_RESULT: {
+            auto* ver = reinterpret_cast<std::wstring*>(lParam);
+            std::wstring remote = ver ? *ver : L"";
+            delete ver;
+            if (remote.empty()) {
+                MessageBoxW(hwnd, L"Impossibile verificare gli aggiornamenti su rd.bisped.net al momento.", L"Aggiornamento SmartAssist", MB_OK | MB_ICONWARNING);
+            } else if (remote == SMARTASSIST_VERSION_WSTR) {
+                std::wstring okMsg = L"SmartAssist è già aggiornato all'ultima versione disponibile (" + remote + L").";
+                MessageBoxW(hwnd, okMsg.c_str(), L"Aggiornamento SmartAssist", MB_OK | MB_ICONINFORMATION);
+            } else {
+                std::wstring upMsg = L"È disponibile una versione aggiornata di SmartAssist: " + remote +
+                    L"\nVersione attuale: " + std::wstring(SMARTASSIST_VERSION_WSTR) +
+                    L"\n\nVuoi aprire rd.bisped.net per scaricarla?";
+                if (MessageBoxW(hwnd, upMsg.c_str(), L"Aggiornamento disponibile", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+                    ShellExecuteW(hwnd, L"open", L"https://rd.bisped.net/", nullptr, nullptr, SW_SHOWNORMAL);
+                }
+            }
+            return 0;
+        }
+        case WM_CLOSE:
+            SaveWindowPlacement(hwnd);
+            DestroyWindow(hwnd);
+            return 0;
+        case WM_DESTROY:
+            if (g_controller) { g_controller->Close(); g_controller->Release(); g_controller = nullptr; }
+            if (g_webview) { g_webview->Release(); g_webview = nullptr; }
+            PostQuitMessage(0);
+            return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+void PrintCliText(const std::string& text) {
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (hOut == INVALID_HANDLE_VALUE || hOut == nullptr) {
+        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+            hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+        }
+    }
+    if (hOut != INVALID_HANDLE_VALUE && hOut != nullptr) {
+        DWORD written = 0;
+        WriteFile(hOut, text.data(), (DWORD)text.size(), &written, nullptr);
+    }
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argv) {
+        for (int i = 1; i < argc; ++i) {
+            if (_wcsicmp(argv[i], L"--help") == 0 || _wcsicmp(argv[i], L"-h") == 0 || wcscmp(argv[i], L"/?") == 0) {
+                PrintCliText(
+                    "SmartAssist Desktop Host " + WideToUtf8(SMARTASSIST_VERSION_WSTR) + "\n"
+                    "Usage: SmartAssist.exe [--help | --version]\n"
+                    "Opens the local or LAN SmartAssist desktop workspace.\n");
+                LocalFree(argv);
+                return 0;
+            }
+            if (_wcsicmp(argv[i], L"--version") == 0 || _wcsicmp(argv[i], L"-v") == 0) {
+                PrintCliText("SmartAssist " + WideToUtf8(SMARTASSIST_VERSION_WSTR) + "\n");
+                LocalFree(argv);
+                return 0;
+            }
+        }
+        LocalFree(argv);
+    }
+
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, kSingleInstanceMutex);
+    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        HWND existing = FindWindowW(kMainWindowClass, nullptr);
+        if (existing) {
+            if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
+            SetForegroundWindow(existing);
+        }
+        CloseHandle(mutex);
+        return 0;
+    }
+
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    LoadConfig();
+
+    NONCLIENTMETRICSW ncm{};
+    ncm.cbSize = sizeof(ncm);
+    if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) {
+        g_uiFont = CreateFontIndirectW(&ncm.lfMessageFont);
+    }
+    g_appIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_SMARTASSIST));
+    g_bgBrush = CreateSolidBrush(RGB(10, 10, 15));
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = MainWndProc;
+    wc.hInstance = hInstance;
+    wc.hIcon = g_appIcon;
+    wc.hIconSm = g_appIcon;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = g_bgBrush;
+    wc.lpszClassName = kMainWindowClass;
+    RegisterClassExW(&wc);
+
+    int x = CW_USEDEFAULT, y = CW_USEDEFAULT, w = 1360, h = 860;
+    bool maximized = false;
+    LoadWindowBounds(x, y, w, h, maximized);
+
+    g_hwndMain = CreateWindowExW(
+        0, kMainWindowClass, L"SmartAssist — Gestionale",
+        WS_OVERLAPPEDWINDOW, x, y, w, h,
+        nullptr, nullptr, hInstance, nullptr);
+
+    if (!g_hwndMain) {
+        if (mutex) CloseHandle(mutex);
+        CoUninitialize();
+        return 1;
+    }
+
+    ShowWindow(g_hwndMain, maximized ? SW_SHOWMAXIMIZED : nCmdShow);
+    UpdateWindow(g_hwndMain);
+
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (g_hwndSvcDlg && IsDialogMessageW(g_hwndSvcDlg, &msg)) continue;
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+
+    if (g_bgBrush) DeleteObject(g_bgBrush);
+    if (g_uiFont) DeleteObject(g_uiFont);
+    if (mutex) CloseHandle(mutex);
+    CoUninitialize();
+    return (int)msg.wParam;
+}

@@ -10,7 +10,7 @@ window.BirdeskWorkspace = (function () {
   const isEn = () => typeof window !== 'undefined' && window.BirdeskI18n?.get?.() === 'en';
   const locale = () => (isEn() ? 'en-GB' : 'it-IT');
 
-  let view = 'repairs', initialized = false, poller = null, user = null;
+  let view = 'repairs', securityTab = 'general', initialized = false, poller = null, user = null;
   let devices = [], sessions = [], selectedCustomer = null, customerTarget = null, report = null;
   let selectedBilling = null, refreshing = false, reportFilters = {};
   let modalFocus = new Map(), customerDebounce = null, toastTimer = null;
@@ -63,7 +63,7 @@ window.BirdeskWorkspace = (function () {
           <div class="connection-customer"><div><label>${en ? 'Link intervention' : 'Associa l’intervento'}</label><span id="connectionCustomer"></span></div><button type="button" class="text-button" data-action="choose-launch-customer">${en ? 'Select customer' : 'Scegli cliente'}</button></div>
           <div class="connection-options"><label class="check-label"><input type="checkbox" id="rememberCustomer" disabled>${en ? 'Remember customer link in directory' : 'Ricorda l’associazione in rubrica'}</label><button class="text-button" type="button" id="clearLaunchCustomer" hidden>${en ? 'Unassigned' : 'Senza anagrafica'}</button></div><label class="sr-only" for="connectionNote">${en ? 'Session reason' : 'Motivo dell’intervento'}</label><input id="connectionNote" class="connection-note" maxlength="2000" placeholder="${en ? 'Reason for support (optional)' : 'Motivo dell’intervento (facoltativo)'}"></form>
         </section>
-        <aside class="overview-card panel"><div class="panel-kicker">${en ? 'STATUS RIGHT NOW' : 'LA SITUAZIONE, ADESSO'}</div><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><p class="overview-note">${icon('shield', 18)}${en ? 'Each remote session tracks its own customer and verified duration.' : 'Ogni sessione mantiene il proprio cliente e il proprio conteggio.'}</p><a class="text-button" href="/" target="_blank" rel="noopener">${en ? 'Open customer download portal ↗' : 'Apri il portale download clienti ↗'}</a></aside>
+        <aside class="overview-card panel"><div class="panel-kicker">${en ? 'STATUS RIGHT NOW' : 'LA SITUAZIONE, ADESSO'}</div><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><p class="overview-note">${icon('shield', 18)}${en ? 'Each remote session tracks its own customer and verified duration.' : 'Ogni sessione mantiene il proprio cliente e il proprio conteggio.'}</p><a class="text-button" href="https://rd.bisped.net/" target="_blank" rel="noopener">${en ? 'Open customer download portal ↗' : 'Apri il portale download clienti ↗'}</a></aside>
       </div>
       <section class="workspace-section"><div class="section-heading"><h2>${en ? 'Your remote sessions' : 'Le tue connessioni'} <span class="muted-count" id="sessionCount">0</span></h2><span class="field-help">${en ? 'Device-verified time · refreshes every 20s' : 'Tempo verificato dal dispositivo · aggiornamento ogni 20 s'}</span></div><div id="sessionCards" class="session-grid">${empty(en ? 'Loading sessions' : 'Caricamento connessioni', en ? 'Fetching active sessions from server.' : 'Recupero delle sessioni dal server.')}</div></section>
       <section class="workspace-section panel directory"><div class="section-heading"><div><h2>${en ? 'Device Directory' : 'Rubrica dispositivi'}</h2><p>${en ? 'Find customer endpoints or assign newly registered IDs.' : 'Ritrova le postazioni dei clienti o associa quelle appena arrivate.'}</p></div><div class="directory-search">${icon('search', 18)}<input id="deviceSearch" type="search" placeholder="${en ? 'ID, alias or customer…' : 'ID, nome o cliente…'}" aria-label="${en ? 'Search device directory' : 'Cerca nella rubrica dispositivi'}"></div></div><div id="newDevicesNotice" class="device-notice" hidden></div><div class="table-responsive"><table><thead><tr><th>${en ? 'Device / ID' : 'Dispositivo / ID'}</th><th>${en ? 'Customer' : 'Cliente'}</th><th>${en ? 'Last seen' : 'Ultima attività'}</th><th>${en ? 'Presence' : 'Presenza'}</th><th class="text-right">${en ? 'Actions' : 'Azioni'}</th></tr></thead><tbody id="devicesBody"><tr><td colspan="5">${en ? 'Loading directory…' : 'Caricamento rubrica…'}</td></tr></tbody></table></div><p class="table-footnote">${en ? 'Presence shows recent server check-in activity. You can still connect even if status is stale.' : 'La presenza indica un’attività rilevata di recente. Se manca un dato aggiornato, puoi comunque provare a collegarti.'}</p></section>`;
@@ -443,54 +443,191 @@ window.BirdeskWorkspace = (function () {
     return btoa(bin);
   }
 
+  function openOptionsTab(tab) {
+    const allowed = C.isAdmin(user) && !enrollmentRequired()
+      ? ['general', 'users', 'account', 'archive', 'audit']
+      : (enrollmentRequired() ? ['account'] : ['general', 'account']);
+    securityTab = allowed.includes(tab) ? tab : allowed[0];
+    if (view === 'security') {
+      activateSecurityTab(securityTab);
+    } else {
+      switchView('security');
+    }
+  }
+
+  function activateSecurityTab(tab) {
+    const allowed = C.isAdmin(user) && !enrollmentRequired()
+      ? ['general', 'users', 'account', 'archive', 'audit']
+      : (enrollmentRequired() ? ['account'] : ['general', 'account']);
+    securityTab = allowed.includes(tab) ? tab : allowed[0];
+    document.querySelectorAll('[data-opt-tab]').forEach(btn => {
+      const active = btn.dataset.optTab === securityTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    document.querySelectorAll('[data-opt-pane]').forEach(pane => {
+      pane.hidden = pane.dataset.optPane !== securityTab;
+    });
+    if (securityTab === 'audit') loadAuditEvents();
+  }
+
+  async function loadAuditEvents() {
+    const box = byId('auditEventsList');
+    if (!box || !C.isAdmin(user)) return;
+    const en = isEn();
+    box.innerHTML = `<p class="field-help">${en ? 'Loading activity log…' : 'Caricamento registro attività…'}</p>`;
+    try {
+      const res = await authApi('/audit-events');
+      const items = Array.isArray(res) ? res : (res.items || []);
+      if (!items.length) {
+        box.innerHTML = `<p class="field-help">${en ? 'No recorded events yet.' : 'Nessuna attività registrata.'}</p>`;
+        return;
+      }
+      box.innerHTML = `<div class="table-responsive"><table><thead><tr><th>${en ? 'Timestamp' : 'Data / Ora'}</th><th>${en ? 'Actor' : 'Operatore'}</th><th>${en ? 'Action' : 'Azione'}</th><th>${en ? 'Target' : 'Dettaglio'}</th></tr></thead><tbody>${items.map(ev => `<tr><td class="mono">${esc(C.dateTime(ev.created))}</td><td><strong>${esc(ev.actor || '')}</strong></td><td><code>${esc(ev.action || '')}</code></td><td class="mono">${esc(ev.target || '')}</td></tr>`).join('')}</tbody></table></div>`;
+    } catch (err) {
+      box.innerHTML = `<p class="form-error">${esc(err.message)}</p>`;
+    }
+  }
+
   async function loadSecurity() {
     const version = ++securityVersion;
     const stillCurrent = () => version === securityVersion && BirdeskAuth.authenticated && view === 'security';
     const en = isEn();
+    const admin = C.isAdmin(user);
+    const mustMfa = enrollmentRequired();
+    const isDesktop = Boolean(window.__BIRDESK_DESKTOP_APP__);
     const curLang = window.BirdeskI18n?.get?.() || 'it';
     const curTheme = window.BirdeskTheme?.get?.() || 'dark';
     const curPageSize = window.BirdeskI18n?.getDefaultPageSize?.() || 25;
+    const shop = (typeof meta !== 'undefined' && meta?.shop) ? meta.shop : {};
+    const validTabs = admin && !mustMfa
+      ? ['general', 'users', 'account', 'archive', 'audit']
+      : (mustMfa ? ['account'] : ['general', 'account']);
+    if (!validTabs.includes(securityTab)) securityTab = validTabs[0];
+
+    const navBtn = (key, title, desc) => `<button type="button" class="options-nav-btn${securityTab === key ? ' active' : ''}" data-opt-tab="${key}" role="tab" aria-selected="${securityTab === key}"><strong>${esc(title)}</strong><span>${esc(desc)}</span></button>`;
 
     byId('securityView').innerHTML = `
-      ${enrollmentRequired() ? `<section class="panel security-card" role="status"><h2>${en ? 'Two-factor setup required' : 'Attiva il secondo fattore'}</h2><p>${en ? 'Your account must complete authenticator enrollment before opening shop records. Use Enable 2FA below, save the recovery codes and sign in again.' : 'Per aprire i dati del negozio devi completare l’attivazione dell’autenticatore. Premi Attiva secondo fattore, salva i codici di recupero e accedi nuovamente.'}</p></section>` : ''}
-      <section class="panel admin-users" style="margin-top:0;margin-bottom:22px">
-        <div class="section-heading"><div><h2>${esc(tr('opt_pref_title', 'Preferenze di utilizzo'))}</h2><p>${esc(tr('opt_pref_desc', 'Imposta lingua dell’interfaccia, tema visivo e numero predefinito di interventi per pagina.'))}</p></div></div>
-        <div style="padding:12px 24px 24px">
-          <div class="options-card-form">
-            <div class="form-group">
-              <label for="optLangSelect">${esc(tr('opt_lang_lbl', 'Lingua interfaccia / Language'))}</label>
-              <select id="optLangSelect">
-                <option value="it" ${curLang === 'it' ? 'selected' : ''}>Italiano (IT)</option>
-                <option value="en" ${curLang === 'en' ? 'selected' : ''}>English (EN)</option>
-              </select>
+      ${mustMfa ? `<section class="panel security-card" style="margin-bottom:18px" role="status"><h2>${en ? 'Two-factor setup required' : 'Attiva il secondo fattore'}</h2><p>${en ? 'Your account must complete authenticator enrollment before opening shop records. Use Enable 2FA below, save the recovery codes and sign in again.' : 'Per aprire i dati del negozio devi completare l’attivazione dell’autenticatore. Premi Attiva secondo fattore, salva i codici di recupero e accedi nuovamente.'}</p></section>` : ''}
+      <div class="options-layout">
+        <aside class="options-sidebar panel" role="tablist" aria-label="${esc(tr('nav_options', 'Opzioni'))}">
+          ${!mustMfa ? navBtn('general', en ? 'General & Shop' : 'Generale e Laboratorio', en ? 'Language, theme, receipts' : 'Lingua, tema e dati negozio') : ''}
+          ${admin && !mustMfa ? navBtn('users', en ? 'Users & Technicians' : 'Utenti e Tecnici', en ? 'Create, edit, reset passwords' : 'Crea operatori e password') : ''}
+          ${navBtn('account', en ? 'Account & Security' : 'Account e Sicurezza', en ? 'Password and 2FA' : 'Password personale e 2FA')}
+          ${admin && !mustMfa ? navBtn('archive', en ? 'Backup, LAN & Service' : 'Archivio, LAN e Servizio', en ? '.bsa backups, mode, Windows service' : 'Backup .bsa, rete LAN, servizio') : ''}
+          ${admin && !mustMfa ? navBtn('audit', en ? 'Activity Log' : 'Registro Attività', en ? 'Security & operator audit' : 'Accessi e modifiche registrate') : ''}
+        </aside>
+        <div class="options-main">
+          <div class="options-pane" data-opt-pane="general" ${securityTab !== 'general' ? 'hidden' : ''}>
+            <section class="panel admin-users" style="margin-top:0">
+              <div class="section-heading"><div><h2>${esc(tr('opt_pref_title', 'Preferenze di utilizzo'))}</h2><p>${esc(tr('opt_pref_desc', 'Imposta lingua dell’interfaccia, tema visivo e numero predefinito di interventi per pagina.'))}</p></div></div>
+              <div style="padding:12px 24px 24px">
+                <div class="options-card-form">
+                  <div class="form-group">
+                    <label for="optLangSelect">${esc(tr('opt_lang_lbl', 'Lingua interfaccia / Language'))}</label>
+                    <select id="optLangSelect">
+                      <option value="it" ${curLang === 'it' ? 'selected' : ''}>Italiano (IT)</option>
+                      <option value="en" ${curLang === 'en' ? 'selected' : ''}>English (EN)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="optThemeSelect">${esc(tr('opt_theme_lbl', 'Tema grafico'))}</label>
+                    <select id="optThemeSelect">
+                      <option value="dark" ${curTheme === 'dark' ? 'selected' : ''}>Bisped Dark</option>
+                      <option value="light" ${curTheme === 'light' ? 'selected' : ''}>Bisped Light</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="optPageSizeSelect">${esc(tr('opt_pagesize_lbl', 'Interventi per pagina (predefinito)'))}</label>
+                    <select id="optPageSizeSelect">
+                      <option value="25" ${curPageSize === 25 ? 'selected' : ''}>${esc(tr('page_size_25', '25 per pagina'))}</option>
+                      <option value="50" ${curPageSize === 50 ? 'selected' : ''}>${esc(tr('page_size_50', '50 per pagina'))}</option>
+                      <option value="100" ${curPageSize === 100 ? 'selected' : ''}>${esc(tr('page_size_100', '100 per pagina'))}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </section>
+            ${admin && !mustMfa ? `
+            <section class="panel admin-users">
+              <div class="section-heading"><div><h2>${en ? 'Laboratory Header, Receipts & WhatsApp' : 'Dati Laboratorio, Ricevute e WhatsApp'}</h2><p>${en ? 'Details printed on customer intake receipts and used in WhatsApp templates.' : 'Informazioni intestazione stampate sulle ricevute A4 e nei messaggi WhatsApp.'}</p></div></div>
+              <form id="inlineShopForm" style="padding:12px 24px 24px">
+                <div class="options-card-form">
+                  <div class="form-group"><label for="optShopName">${en ? 'Shop / Business Name *' : 'Nome / Ragione Sociale *'}</label><input id="optShopName" value="${esc(shop.name || '')}" required maxlength="160"></div>
+                  <div class="form-group"><label for="optShopTag">${en ? 'Subtitle / Activity' : 'Sottotitolo / Attività'}</label><input id="optShopTag" value="${esc(shop.tagline || '')}" maxlength="160"></div>
+                  <div class="form-group"><label for="optShopPhone">${en ? 'Phone / WhatsApp' : 'Telefono / WhatsApp'}</label><input id="optShopPhone" value="${esc(shop.phone || '')}" maxlength="80"></div>
+                  <div class="form-group"><label for="optShopEmail">${en ? 'Shop Email' : 'Email laboratorio'}</label><input id="optShopEmail" type="email" value="${esc(shop.email || '')}" maxlength="200"></div>
+                  <div class="form-group"><label for="optShopVat">${en ? 'VAT / Tax ID' : 'Partita IVA / Codice Fiscale'}</label><input id="optShopVat" value="${esc(shop.vat || '')}" maxlength="80"></div>
+                  <div class="form-group"><label for="optShopAddr">${en ? 'Full Address' : 'Indirizzo Completo'}</label><input id="optShopAddr" value="${esc(shop.address || '')}" maxlength="240"></div>
+                  <div class="form-group full-width"><label for="optShopSms">${en ? 'WhatsApp Notification Template ([NOME], [ID_RPR_NO], [MODEL], [DUE], [SHOP])' : 'Template Notifica WhatsApp ([NOME], [ID_RPR_NO], [MODEL], [DUE], [SHOP])'}</label><textarea id="optShopSms" rows="2">${esc(shop.sms_text || '')}</textarea></div>
+                </div>
+                <div style="margin-top:14px"><button type="submit" class="btn btn-primary" id="saveInlineShopBtn">${en ? 'Save shop details' : 'Salva dati laboratorio'}</button></div>
+              </form>
+            </section>` : ''}
+          </div>
+          <div class="options-pane" data-opt-pane="users" ${securityTab !== 'users' ? 'hidden' : ''}>
+            <section id="adminUsers" class="panel admin-users" style="margin-top:0" hidden></section>
+          </div>
+          <div class="options-pane" data-opt-pane="account" ${securityTab !== 'account' ? 'hidden' : ''}>
+            <div class="security-grid">
+              <section class="panel security-card"><div class="security-icon">${icon('shield', 28)}</div><h2>${en ? 'Two-Factor Authentication (2FA)' : 'Accesso protetto (2FA)'}</h2><p id="mfaStatus">${en ? 'Checking 2FA status…' : 'Verifica del secondo fattore…'}</p><div id="mfaControls"></div></section>
+              <section class="panel security-card"><div class="security-icon">${icon('people', 28)}</div><h2>${esc(user?.name || (en ? 'Your account' : 'Il tuo account'))}</h2><p>${admin ? (en ? 'Administrator · full control of shop archive, customers, options and staff.' : 'Amministratore · gestione completa del negozio, anagrafiche, archivi e operatori.') : (en ? 'Technician · repair tickets, customers and remote sessions.' : 'Tecnico · interventi, anagrafiche e sessioni remote.')}</p><p class="field-help">${en ? 'Permissions are enforced server-side on every API request.' : 'I permessi vengono verificati sul server del negozio ad ogni operazione.'}</p>${admin && !mustMfa ? `<button class="btn btn-secondary" id="shopSettingsButton">${en ? 'Edit shop details (Modal)' : 'Finestra dati laboratorio'}</button>` : ''}<a class="text-button" href="/smartassist/track.html" target="_blank" rel="noopener">${en ? 'Open customer tracking portal ↗' : 'Apri tracciamento clienti ↗'}</a></section>
             </div>
-            <div class="form-group">
-              <label for="optThemeSelect">${esc(tr('opt_theme_lbl', 'Tema grafico'))}</label>
-              <select id="optThemeSelect">
-                <option value="dark" ${curTheme === 'dark' ? 'selected' : ''}>Bisped Dark</option>
-                <option value="light" ${curTheme === 'light' ? 'selected' : ''}>Bisped Light</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="optPageSizeSelect">${esc(tr('opt_pagesize_lbl', 'Interventi per pagina (predefinito)'))}</label>
-              <select id="optPageSizeSelect">
-                <option value="25" ${curPageSize === 25 ? 'selected' : ''}>${esc(tr('page_size_25', '25 per pagina'))}</option>
-                <option value="50" ${curPageSize === 50 ? 'selected' : ''}>${esc(tr('page_size_50', '50 per pagina'))}</option>
-                <option value="100" ${curPageSize === 100 ? 'selected' : ''}>${esc(tr('page_size_100', '100 per pagina'))}</option>
-              </select>
-            </div>
+            <div id="securityResult" class="panel recovery-panel" hidden></div>
+            <section class="panel security-card account-password"><h2>${en ? 'Change your password' : 'Cambia la tua password'}</h2><p>${en ? 'Use at least 14 characters (maximum 72 UTF-8 bytes). Changing the password signs your account out on every device.' : 'Usa almeno 14 caratteri (massimo 72 byte UTF-8). Il cambio password disconnette il tuo account da tutti i dispositivi.'}</p><form id="changePasswordForm"><div class="form-grid"><div class="form-group"><label for="currentPassword">${en ? 'Current password' : 'Password attuale'}</label><input id="currentPassword" type="password" autocomplete="current-password" required></div><div class="form-group"><label for="newPassword">${en ? 'New password' : 'Nuova password'}</label><input id="newPassword" type="password" autocomplete="new-password" minlength="14" maxlength="72" required></div><div class="form-group"><label for="confirmPassword">${en ? 'Confirm new password' : 'Conferma nuova password'}</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="14" maxlength="72" required></div></div><p id="changePasswordError" class="form-error" role="alert"></p><button class="btn btn-primary" type="submit">${en ? 'Change password and sign out' : 'Cambia password ed esci'}</button></form></section>
+          </div>
+          <div class="options-pane" data-opt-pane="archive" ${securityTab !== 'archive' ? 'hidden' : ''}>
+            ${isDesktop && admin ? `
+            <section class="panel admin-users" style="margin-top:0;margin-bottom:22px">
+              <div class="section-heading"><div><h2>${en ? 'Windows Background Service' : 'Servizio di Sistema Windows'}</h2><p>${en ? 'Manage the local SmartAssist background database engine directly from Windows.' : 'Controlla il servizio Windows locale che ospita i dati e le sessioni SmartAssist.'}</p></div><div class="table-actions"><button type="button" class="btn btn-secondary" id="desktopSvcDialogBtn">${en ? 'Service window' : 'Stato e gestione servizio'}</button><button type="button" class="btn btn-primary" id="desktopSvcRestartBtn">${en ? 'Restart service' : 'Riavvia servizio'}</button></div></div>
+            </section>` : ''}
+            <section id="storeArchivePanel" class="panel admin-users" style="margin-top:0" hidden></section>
+            <section id="nativeDownloads" class="panel admin-users"></section>
+          </div>
+          <div class="options-pane" data-opt-pane="audit" ${securityTab !== 'audit' ? 'hidden' : ''}>
+            <section class="panel admin-users" style="margin-top:0">
+              <div class="section-heading"><div><h2>${en ? 'Security & Store Activity Log' : 'Registro Attività e Sicurezza'}</h2><p>${en ? 'Latest sign-ins, user changes, archive exports and configuration updates.' : 'Ultimi accessi, modifiche account, backup esportati ed eventi di sicurezza.'}</p></div><button type="button" class="btn btn-secondary btn-sm" id="refreshAuditBtn">${en ? '↻ Refresh' : '↻ Aggiorna'}</button></div>
+              <div id="auditEventsList" style="padding:12px 24px 24px"></div>
+            </section>
           </div>
         </div>
-      </section>
-      <div class="security-grid">
-        <section class="panel security-card"><div class="security-icon">${icon('shield', 28)}</div><h2>${en ? 'Two-Factor Authentication (2FA)' : 'Accesso protetto (2FA)'}</h2><p id="mfaStatus">${en ? 'Checking 2FA status…' : 'Verifica del secondo fattore…'}</p><div id="mfaControls"></div></section>
-        <section class="panel security-card"><div class="security-icon">${icon('people', 28)}</div><h2>${esc(user?.name || (en ? 'Your account' : 'Il tuo account'))}</h2><p>${C.isAdmin(user) ? (en ? 'Administrator · full control of shop archive, customers, options and staff.' : 'Amministratore · gestione completa del negozio, anagrafiche, archivi e operatori.') : (en ? 'Technician · repair tickets, customers and remote sessions.' : 'Tecnico · interventi, anagrafiche e sessioni remote.')}</p><p class="field-help">${en ? 'Permissions are enforced server-side on every API request.' : 'I permessi vengono verificati sul server del negozio ad ogni operazione.'}</p>${C.isAdmin(user) && !enrollmentRequired() ? `<button class="btn btn-secondary" id="shopSettingsButton">${en ? 'Shop header & WhatsApp settings' : 'Impostazioni laboratorio'}</button>` : ''}<a class="text-button" href="/smartassist/track.html" target="_blank" rel="noopener">${en ? 'Open customer tracking portal ↗' : 'Apri tracciamento clienti ↗'}</a></section>
-      </div>
-      <div id="securityResult" class="panel recovery-panel" hidden></div>
-      <section class="panel security-card account-password"><h2>${en ? 'Change your password' : 'Cambia la tua password'}</h2><p>${en ? 'Use at least 14 characters (maximum 72 UTF-8 bytes). Changing the password signs your account out on every device.' : 'Usa almeno 14 caratteri (massimo 72 byte UTF-8). Il cambio password disconnette il tuo account da tutti i dispositivi.'}</p><form id="changePasswordForm"><div class="form-grid"><div class="form-group"><label for="currentPassword">${en ? 'Current password' : 'Password attuale'}</label><input id="currentPassword" type="password" autocomplete="current-password" required></div><div class="form-group"><label for="newPassword">${en ? 'New password' : 'Nuova password'}</label><input id="newPassword" type="password" autocomplete="new-password" minlength="14" maxlength="72" required></div><div class="form-group"><label for="confirmPassword">${en ? 'Confirm new password' : 'Conferma nuova password'}</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="14" maxlength="72" required></div></div><p id="changePasswordError" class="form-error" role="alert"></p><button class="btn btn-primary" type="submit">${en ? 'Change password and sign out' : 'Cambia password ed esci'}</button></form></section>
-      <section id="storeArchivePanel" class="panel admin-users" hidden></section>
-      <section id="nativeDownloads" class="panel admin-users"></section>
-      <section id="adminUsers" class="panel admin-users" hidden></section>`;
+      </div>`;
+
+    document.querySelectorAll('[data-opt-tab]').forEach(btn => {
+      btn.addEventListener('click', () => activateSecurityTab(btn.dataset.optTab));
+    });
+    byId('refreshAuditBtn')?.addEventListener('click', loadAuditEvents);
+    byId('desktopSvcDialogBtn')?.addEventListener('click', () => {
+      try { window.chrome?.webview?.postMessage(JSON.stringify({ type: 'service', action: 'dialog' })); } catch {}
+    });
+    byId('desktopSvcRestartBtn')?.addEventListener('click', () => {
+      try { window.chrome?.webview?.postMessage(JSON.stringify({ type: 'service', action: 'restart' })); } catch {}
+    });
+    byId('inlineShopForm')?.addEventListener('submit', singleSubmission(async () => {
+      const saveBtn = byId('saveInlineShopBtn');
+      saveBtn.disabled = true;
+      try {
+        const res = await BirdeskAuth.fetch('/smartassist/api/meta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: byId('optShopName').value.trim(),
+            tagline: byId('optShopTag').value.trim(),
+            address: byId('optShopAddr').value.trim(),
+            vat: byId('optShopVat').value.trim(),
+            phone: byId('optShopPhone').value.trim(),
+            email: byId('optShopEmail').value.trim(),
+            sms_text: byId('optShopSms').value.trim()
+          })
+        });
+        if (res.ok) {
+          if (typeof loadMetadata === 'function') await loadMetadata();
+          notify(en ? 'Shop details saved.' : 'Dati del laboratorio salvati.');
+        }
+      } finally {
+        saveBtn.disabled = false;
+      }
+    }));
 
     byId('optLangSelect')?.addEventListener('change', (ev) => {
       window.BirdeskI18n?.set?.(ev.target.value, true);
@@ -525,11 +662,12 @@ window.BirdeskWorkspace = (function () {
       byId('regenerateRecovery')?.addEventListener('click', regenerateRecovery);
     } catch (e) { if (stillCurrent() && byId('mfaStatus')) byId('mfaStatus').textContent = e.message; }
 
-    if (!stillCurrent() || enrollmentRequired()) return;
+    if (!stillCurrent() || mustMfa) return;
     await loadStorePanel();
     if (!stillCurrent()) return;
     await loadTechnicianDownloads();
-    if (stillCurrent() && C.isAdmin(user)) await loadUsers();
+    if (stillCurrent() && admin) await loadUsers();
+    if (stillCurrent() && admin && securityTab === 'audit') await loadAuditEvents();
   }
 
   function requireMfa() {
@@ -835,5 +973,5 @@ window.BirdeskWorkspace = (function () {
 
   function openCustomerReport(customer) { reportFilters.customer_id = customer.id; byId('reportCustomerButton').textContent = customer.name; switchView('reports'); }
   document.addEventListener('DOMContentLoaded', () => BirdeskAuth.boot());
-  return { start, suspend, switchView, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, download };
+  return { start, suspend, switchView, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, download };
 })();

@@ -26,6 +26,11 @@
       }
     }
     syncButtons(normalized);
+    try {
+      window.chrome?.webview?.postMessage(JSON.stringify({ type: "theme", value: normalized }));
+    } catch {
+      /* ignore non-webview environments */
+    }
   }
 
   function syncButtons(theme) {

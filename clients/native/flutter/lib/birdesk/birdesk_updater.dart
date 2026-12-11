@@ -14,7 +14,7 @@ import 'technician_switcher.dart';
 
 const String kBirdeskAppVersion = String.fromEnvironment(
   'BIRDESK_APP_VERSION',
-  defaultValue: '2.0.0-rc.7',
+  defaultValue: '2.0.0-rc.8',
 );
 
 /// Returns > 0 when [candidate] is newer than [current], 0 if equal, < 0 otherwise.

@@ -135,7 +135,7 @@ try {
         $OutsideHelper = $IssText.Replace($HelperMatch.Value, '')
         Assert-True (-not ($OutsideHelper -match "Exec\(\s*ExpandConstant\(\s*'\{sys\}\\WindowsPowerShell")) 'Found direct PowerShell Exec bypassing ExecPowerShell64.'
         Assert-True ($IssText.Contains('SetupIconFile={#PayloadDir}\smartassist.ico')) 'Missing branded SetupIconFile.'
-        Assert-True ($IssText.Contains('Name: "{autodesktop}\SmartAssist"') -and $IssText.Contains('IconFilename: "{app}\smartassist.ico"')) 'Missing branded desktop icon for SmartAssist.'
+        Assert-True ($IssText.Contains('Name: "{autodesktop}\SmartAssist"') -and $IssText.Contains('Filename: "{app}\SmartAssist.exe"')) 'Missing SmartAssist.exe desktop launcher.'
         $RunSection = [regex]::Match($IssText, "(?ms)\[Run\].*?(?=\r?\n\[)")
         Assert-True $RunSection.Success 'Missing [Run] section.'
         foreach ($Line in ($RunSection.Value -split "\r?\n")) {
@@ -144,11 +144,12 @@ try {
             }
         }
     }
-    Run-Test 'manage-native.ps1 resolves $PSScriptRoot safely when invoked via -File and setup passes -AppDir' {
+    Run-Test 'manage-native.ps1 resolves $PSScriptRoot safely when invoked via -File and supports Restart and wizard setup' {
         $MgrPath = Join-Path $Repository 'infra/deploy/windows/manage-native.ps1'
         $MgrText = Get-Content -LiteralPath $MgrPath -Raw
         Assert-True (-not ($MgrText -match 'param\([^)]*\$AppDir\s*=\s*\$PSScriptRoot')) 'manage-native.ps1 must not use $PSScriptRoot as a param default.'
         Assert-True ($MgrText.Contains('if (-not $AppDir) { $AppDir = $PSScriptRoot }')) 'manage-native.ps1 missing $AppDir fallback.'
+        Assert-True ($MgrText.Contains("'Restart'") -and $MgrText.Contains("'--wizard-setup'")) 'manage-native.ps1 missing Restart action or --wizard-setup initialization.'
         $IssText = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
         Assert-True (([regex]::Matches($IssText, '-AppDir')).Count -ge 2) 'setup-common.iss must pass -AppDir explicitly.'
         if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {

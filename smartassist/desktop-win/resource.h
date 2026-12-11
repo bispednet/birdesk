@@ -1,0 +1,38 @@
+#pragma once
+
+#define IDI_SMARTASSIST 101
+
+#define IDM_FILE_NEW_INTAKE 1001
+#define IDM_FILE_PRINT      1002
+#define IDM_FILE_RELOAD     1003
+#define IDM_FILE_EXIT       1004
+
+#define IDM_VIEW_REPAIRS    1101
+#define IDM_VIEW_CUSTOMERS  1102
+#define IDM_VIEW_TICKETS    1103
+#define IDM_VIEW_REPORTS    1104
+#define IDM_VIEW_REMOTE     1105
+
+#define IDM_OPT_GENERAL     1201
+#define IDM_OPT_USERS       1202
+#define IDM_OPT_ACCOUNT     1203
+#define IDM_OPT_ARCHIVE     1204
+#define IDM_OPT_AUDIT       1205
+
+#define IDM_SVC_MANAGER     1301
+#define IDM_SVC_RESTART     1302
+#define IDM_SVC_DATADIR     1303
+
+#define IDM_HELP_UPDATES    1401
+#define IDM_HELP_ABOUT      1402
+
+#define IDC_SVC_STATUS_VAL  2001
+#define IDC_SVC_MODE_VAL    2002
+#define IDC_SVC_URL_VAL     2003
+#define IDC_SVC_DATA_VAL    2004
+#define IDC_SVC_START       2010
+#define IDC_SVC_RESTART     2011
+#define IDC_SVC_STOP        2012
+#define IDC_SVC_OPEN_DATA   2013
+#define IDC_SVC_REFRESH     2014
+#define IDC_SVC_CLOSE       2015
