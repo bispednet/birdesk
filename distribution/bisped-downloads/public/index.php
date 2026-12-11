@@ -8,6 +8,7 @@ use Bisped\Downloads\Http;
 
 Http::headers();
 if (!Http::allowedMethod()) { return; }
+if (Http::handleConsent('./')) { return; }
 try {
     $catalog = Http::catalog();
 } catch (Throwable $error) {
@@ -16,26 +17,34 @@ try {
 }
 header('Content-Type: text/html; charset=utf-8');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') { return; }
+
 $lang = Http::language();
 $english = $lang === 'en';
 $t = static fn(string $it, string $en): string => $english ? $en : $it;
 $e = static fn(string $text): string => Http::escape($text);
+
 $latest = [];
+$byEdition = [];
 foreach ($catalog->releases() as $release) {
-    $latest[$release->edition . ':' . $release->platform . ':' . $release->architecture] ??= $release;
+    $key = $release->edition . ':' . $release->platform . ':' . $release->architecture;
+    $latest[$key] ??= $release;
+    $byEdition[$release->edition] ??= $release;
 }
 $releases = array_values($latest);
+$lite = $byEdition['lite'] ?? null;
+$technician = $byEdition['technician'] ?? null;
 
 $pageUrl = $english ? 'https://rd.bisped.net/?lang=en' : 'https://rd.bisped.net/';
 $pageTitle = $t(
-    'BIRDESK · Assistenza remota, ticketing e SmartAssist — BISPED Piombino',
-    'BIRDESK · Open-Source Remote Support, Ticketing & SmartAssist — BISPED'
+    'BIRDESK · Download Assistenza Remota Windows e SmartAssist',
+    'BIRDESK · Free Windows Remote Desktop Support & SmartAssist'
 );
 $pageDescription = $t(
-    'Software gratuito e open source per teleassistenza Windows e gestione negozio SmartAssist. Sviluppato da BISPED Piombino (oltre 20.000 clienti) per ticketing, assistenza remota e laboratori IT, aperto a tutti.',
-    'Free, open-source Windows remote desktop support, ticketing, and SmartAssist repair-shop suite. Built by BISPED Piombino (20,000+ customers) and released publicly for everyone.'
+    'Scarica gratis Birdesk Lite per ricevere assistenza remota su Windows in un clic. Suite open source BISPED con console operatore e gestionale SmartAssist.',
+    'Download Birdesk Lite free for instant consented remote support on Windows. Open-source remote desktop and SmartAssist repair-shop suite by BISPED.'
 );
 $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
+$hasConsent = Http::hasConsent();
 ?>
 <!doctype html>
 <html lang="<?= $lang ?>">
@@ -59,7 +68,7 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
   <meta property="og:image" content="<?= $ogImage ?>">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="BIRDESK remote desktop support and SmartAssist workspace by BISPED Piombino">
+  <meta property="og:image:alt" content="Birdesk Remote Desktop Support & SmartAssist by BISPED">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="<?= $e($pageTitle) ?>">
   <meta name="twitter:description" content="<?= $e($pageDescription) ?>">
@@ -69,15 +78,17 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
   <link rel="stylesheet" href="assets/product.css?v=<?= (int) filemtime(__DIR__ . '/assets/product.css') ?>">
 </head>
 <body>
-  <a class="skip" href="#downloads"><?= $t('Vai ai download', 'Skip to downloads') ?></a>
+  <a class="skip" href="#edizioni"><?= $t('Vai ai download', 'Skip to downloads') ?></a>
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="?lang=<?= $lang ?>" aria-label="BIRDESK · <?= $t('Pagina iniziale', 'Home') ?>"><img src="assets/birdesk-wordmark.svg" alt="BIRDESK · BISPED remote desktop" width="203" height="60"></a>
+      <a class="brand" href="?lang=<?= $lang ?>" aria-label="BIRDESK · <?= $t('Pagina iniziale', 'Home') ?>">
+        <img src="assets/birdesk-icon.svg" alt="" width="34" height="34">
+        <span>birdesk</span>
+      </a>
       <nav class="main-nav" aria-label="<?= $t('Navigazione principale', 'Main navigation') ?>">
-        <a href="#prodotto"><?= $t('Il prodotto', 'Suite') ?></a>
-        <a href="#bisped"><?= $t('Il progetto', 'About') ?></a>
         <a href="#come-funziona"><?= $t('Come funziona', 'How it works') ?></a>
-        <a class="nav-download" href="#downloads">Download</a>
+        <a href="#perche"><?= $t('Caratteristiche', 'Features') ?></a>
+        <a class="nav-download" href="#edizioni">Download</a>
       </nav>
       <nav class="languages" aria-label="<?= $t('Lingua', 'Language') ?>">
         <a href="?lang=it" lang="it" hreflang="it"<?= !$english ? ' aria-current="page"' : '' ?>>IT</a>
@@ -85,128 +96,168 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
       </nav>
     </header>
 
-    <section class="intro hero" aria-labelledby="page-title">
-      <div class="hero-copy">
-        <p class="eyebrow"><?= $t('BISPED PIOMBINO · OPEN SOURCE', 'BISPED PIOMBINO · OPEN SOURCE') ?></p>
-        <h1 id="page-title"><?= $t('Assistenza remota.', 'Remote support.') ?> <span><?= $t('Semplice e aperta.', 'Fast, private, open.') ?></span></h1>
-        <p class="lead"><?= $t('BIRDESK è la piattaforma gratuita e open source creata da BISPED per l’assistenza desktop, il ticketing e la gestione del laboratorio. Dal nostro negozio fisico a Piombino, libera per chiunque voglia usarla.', 'BIRDESK is the free, open-source platform built by BISPED for consented remote desktop support, ticketing, and repair-shop management. Born in our physical IT shop in Piombino, Italy, and shared openly with everyone.') ?></p>
-        <div class="hero-actions"><a class="button" href="#downloads"><?= $t('Vai ai download', 'Download for Windows') ?></a><a class="text-link" href="#come-funziona"><?= $t('Scopri come funziona', 'See how it works') ?></a></div>
-        <p class="hero-note"><?= $t('Windows x64 · Zero telemetria · Codice sorgente pubblico su GitHub', 'Windows x64 · Zero telemetry · Public source code on GitHub') ?></p>
-      </div>
-      <div class="connection" role="img" aria-label="<?= $t('Il tuo computer e il tecnico si collegano dopo la tua autorizzazione.', 'Your computer connects to your technician after you approve the session.') ?>">
-        <div class="connection-top"><img src="assets/birdesk-icon.svg" alt="" width="28" height="28"><strong>BIRDESK</strong><span><?= $t('Assistenza remota cifrata', 'Encrypted remote support') ?></span></div>
-        <div class="connection-devices">
-          <div class="device"><div class="monitor monitor-client"><div class="desktop-window"><i></i><i></i><i></i></div><div class="desktop-line"></div><div class="desktop-line short"></div></div><span class="monitor-stand"></span><strong><?= $t('Il tuo PC', 'Your PC') ?></strong><span>Birdesk Lite</span></div>
-          <div class="connection-bridge"><span></span><b aria-hidden="true">✓</b><span></span></div>
-          <div class="device"><div class="monitor monitor-technician"><div class="mini-screen"></div><div class="mini-toolbar"><i></i><i></i><i></i></div></div><span class="monitor-stand"></span><strong><?= $t('Il tuo tecnico', 'Technician') ?></strong><span>Technician &amp; SmartAssist</span></div>
+    <section class="hero-box" aria-labelledby="page-title">
+      <h1 id="page-title"><?= $t('Scarica Birdesk per Windows', 'Download Birdesk for Windows') ?></h1>
+      <p class="hero-lead"><?= $t('Assistenza remota gratuita e sicura. Nessuna installazione richiesta.', 'Free, secure remote support. No installation required.') ?></p>
+      <?php if ($lite !== null): ?>
+        <div class="cta-row">
+          <a class="cta-primary" href="<?= $e('download.php?id=' . rawurlencode($lite->id) . '&lang=' . $lang) ?>">
+            <span class="cta-title"><?= $t('Scarica Birdesk Lite', 'Download Birdesk Lite') ?></span>
+            <span class="cta-sub"><?= $t('Ricevi assistenza · Gratis', 'Get support · Free') ?></span>
+          </a>
+          <?php if ($technician !== null): ?>
+            <a class="cta-secondary" href="<?= $e('download.php?id=' . rawurlencode($technician->id) . '&lang=' . $lang) ?>">
+              <span class="cta-title">Birdesk Technician</span>
+              <span class="cta-sub"><?= $t('Console tecnico · Offri assistenza', 'Operator console · Give support') ?></span>
+            </a>
+          <?php endif; ?>
         </div>
-        <div class="permission"><b aria-hidden="true">✓</b><div><strong><?= $t('Il collegamento lo autorizzi tu.', 'You stay in control of every session.') ?></strong><span><?= $t('Sessioni cifrate end-to-end, nessuna installazione obbligatoria per ricevere aiuto.', 'End-to-end encrypted sessions with one-time approval.') ?></span></div></div>
-      </div>
+        <p class="hero-meta"><?= $t('Versione', 'Version') ?> <?= $e($lite->version) ?> · Windows 10/11 (64 bit) · <?= $e(Http::size($lite->size_bytes)) ?> · Open Source</p>
+      <?php else: ?>
+        <div class="cta-row">
+          <a class="cta-primary" href="https://github.com/bispednet/birdesk/releases" rel="noopener noreferrer">
+            <span class="cta-title"><?= $t('Vai ai download su GitHub', 'Download from GitHub Releases') ?></span>
+            <span class="cta-sub">Windows x64 · Open Source</span>
+          </a>
+        </div>
+      <?php endif; ?>
+      <p class="hero-legal"><?= $t(
+        'Scaricando Birdesk accetti i <a href="terms.php?lang=it">Termini d’uso</a>, la <a href="privacy.php?lang=it">Privacy Policy</a> e la <a href="cookie-policy.php?lang=it">Cookie Policy</a>.',
+        'By downloading Birdesk you agree to our <a href="terms.php?lang=en">Terms of Use</a>, <a href="privacy.php?lang=en">Privacy Policy</a>, and <a href="cookie-policy.php?lang=en">Cookie Policy</a>.'
+      ) ?></p>
     </section>
 
-    <section id="prodotto" class="product-section" aria-labelledby="product-title">
-      <div class="section-heading"><p class="eyebrow">BIRDESK &amp; SMARTASSIST</p><h2 id="product-title"><?= $t('Un programma per te.', 'Built for customers.') ?> <span><?= $t('Un ecosistema completo per chi fa assistenza.', 'Engineered for support teams and repair shops.') ?></span></h2><p><?= $t('Tre applicazioni integrate e gratuite: dalla richiesta rapida sul PC del cliente fino al ticketing e alla scheda intervento in negozio.', 'Three cohesive open-source applications covering instant client support, operator consoles, and local repair-shop ticketing.') ?></p></div>
-      <div class="editions">
-        <article class="edition edition-lite"><div class="edition-heading"><p class="tag"><?= $t('Per i clienti', 'For customers') ?></p><span class="edition-symbol" aria-hidden="true">L</span></div><h3>Birdesk Lite</h3><p><?= $t('Il client leggero per ricevere assistenza remota sul tuo PC. Lo apri al volo senza configurazioni, comunichi ID e password monouso al tecnico e approvi il collegamento.', 'Lightweight client to receive remote support. Launch without setup, share your one-time ID and password, and approve the connection.') ?></p><a class="text-link" href="#downloads"><?= $t('Scarica Birdesk Lite', 'Download Birdesk Lite') ?></a></article>
-        <article class="edition"><div class="edition-heading"><p class="tag"><?= $t('Per gli operatori', 'For technicians') ?></p><span class="edition-symbol technician-symbol" aria-hidden="true">T</span></div><h3>Birdesk Technician</h3><p><?= $t('La console desktop completa per operatori e laboratori: connessione rapida agli ID clienti, gestione sessioni remote, trasferimento file e integrazione diretta con SmartAssist.', 'The operator desktop console: instant customer connection, file transfer, remote display adaptation, and direct SmartAssist workflow integration.') ?></p><a class="text-link" href="#downloads"><?= $t('Scarica Birdesk Technician', 'Download Birdesk Technician') ?></a></article>
-        <article class="edition"><div class="edition-heading"><p class="tag"><?= $t('Per il negozio', 'For repair shops') ?></p><span class="edition-symbol technician-symbol" aria-hidden="true">S</span></div><h3>SmartAssist</h3><p><?= $t('Il gestionale locale per anagrafica clienti, ticketing, schede di riparazione e tracciamento interventi. Funziona su singolo PC o server LAN aziendale.', 'Local management workspace for customer records, service tickets, repair orders, and shop operations on a single PC or LAN server.') ?></p><a class="text-link" href="#downloads"><?= $t('Scarica SmartAssist', 'Download SmartAssist') ?></a></article>
-      </div>
-    </section>
-
-    <section id="bisped" class="story-section" aria-labelledby="story-title">
-      <div class="section-heading">
-        <p class="eyebrow"><?= $t('DAL NEGOZIO AL CODICE APERTO', 'FROM OUR SHOP TO THE COMMUNITY') ?></p>
-        <h2 id="story-title"><?= $t('Creato da BISPED Piombino per i nostri oltre 20.000 clienti.', 'Built by BISPED Piombino for 20,000+ real customers.') ?> <span><?= $t('Pubblicato gratuitamente per tutti.', 'Released free and open source for everyone.') ?></span></h2>
-        <p><?= $t('Nel nostro punto vendita e centro assistenza di Piombino gestiamo ogni giorno riparazioni hardware, smartphone, aziende e teleassistenza. Abbiamo sviluppato Birdesk e SmartAssist per unire ticketing, gestionale del laboratorio e desktop remoto in uno strumento affidabile, e lo mettiamo a disposizione di tutta la comunità.', 'Inside our physical IT, smartphone, and technical support store in Piombino, Italy, we handle thousands of customer repairs and remote support sessions. We built Birdesk and SmartAssist to integrate ticketing, shop workflow, and encrypted remote desktop — and made the full software publicly available for everyone.') ?></p>
-      </div>
-      <div class="story-grid">
-        <article class="story-stat">
-          <strong>20.000+</strong>
-          <h3><?= $t('Clienti serviti da BISPED', 'Customers served by BISPED') ?></h3>
-          <p><?= $t('Software progettato su flussi reali di banco, laboratorio, ticketing e teleassistenza per privati e imprese.', 'Battle-tested around daily front-desk intake, workshop repairs, ticketing, and remote support for home users and businesses.') ?></p>
-        </article>
-        <article class="story-stat">
-          <strong><?= $t('Ticketing &amp; CRM', 'Ticketing &amp; CRM') ?></strong>
-          <h3><?= $t('Integrato con il gestionale', 'Integrated with SmartAssist') ?></h3>
-          <p><?= $t('Schede di riparazione, storico interventi, tracking clienti e avvio diretto della sessione remota dalla stessa postazione.', 'Repair tickets, customer history, public status tracking, and direct remote session launch from one workstation.') ?></p>
-        </article>
-        <article class="story-stat">
-          <strong>100% Open Source</strong>
-          <h3><?= $t('Gratuito per tutti', 'Free for everyone') ?></h3>
-          <p><?= $t('Nessun abbonamento nascosto o lock-in. Usa i nostri pacchetti oppure compila e ospita il tuo server in autonomia.', 'No subscription lock-in or hidden telemetry. Use our free downloads or self-host your own relay and management stack.') ?></p>
-          <p class="story-links"><a class="text-link" href="https://bisped.net/" rel="noopener noreferrer"><?= $t('Sito BISPED Piombino', 'Visit BISPED Piombino') ?></a> · <a class="text-link" href="https://bisped.net/teleassistenza" rel="noopener noreferrer"><?= $t('Servizio teleassistenza', 'Remote support service') ?></a></p>
-        </article>
-      </div>
-    </section>
-
-    <section id="come-funziona" class="how-section" aria-labelledby="how-title">
-      <div class="section-heading"><p class="eyebrow"><?= $t('DA DOVE INIZIARE', 'GETTING STARTED') ?></p><h2 id="how-title"><?= $t('Tre passaggi per ricevere assistenza.', 'Three steps to start a support session.') ?></h2></div>
-      <ol class="steps">
-        <li><span aria-hidden="true">1</span><div><h3><?= $t('Apri Birdesk Lite', 'Open Birdesk Lite') ?></h3><p><?= $t('Scarica e avvia Birdesk Lite sul tuo PC Windows quando concordi la sessione con il tecnico.', 'Download and launch Birdesk Lite on your Windows PC when scheduled with your technician.') ?></p></div></li>
-        <li><span aria-hidden="true">2</span><div><h3><?= $t('Invia ID e password', 'Share ID &amp; one-time password') ?></h3><p><?= $t('Copia con un clic il tuo ID e la password temporanea e comunicali all’operatore.', 'Copy your Device ID and temporary password in one click and share them with your technician.') ?></p></div></li>
-        <li><span aria-hidden="true">3</span><div><h3><?= $t('Autorizza e controlla', 'Approve and stay in control') ?></h3><p><?= $t('La connessione si avvia solo con il tuo consenso e puoi terminarla in qualunque istante.', 'The session runs only with your approval and can be ended at any moment from your screen.') ?></p></div></li>
+    <section id="come-funziona" class="steps-band" aria-label="<?= $t('Come funziona in tre passaggi', 'How it works in three steps') ?>">
+      <ol class="steps-row">
+        <li><span aria-hidden="true">1</span><div><strong><?= $t('Apri Birdesk Lite', 'Open Birdesk Lite') ?></strong><p><?= $t('Avvia il file scaricato con un clic.', 'Run the file with one click, no setup needed.') ?></p></div></li>
+        <li><span aria-hidden="true">2</span><div><strong><?= $t('Invia ID e password', 'Share ID &amp; password') ?></strong><p><?= $t('Copia il codice e comunicalo al tecnico.', 'Copy your session code and send it to support.') ?></p></div></li>
+        <li><span aria-hidden="true">3</span><div><strong><?= $t('Approva l’accesso', 'Approve the session') ?></strong><p><?= $t('Il controllo resta tuo in ogni momento.', 'You approve access and can end it anytime.') ?></p></div></li>
       </ol>
     </section>
 
-    <section id="downloads" aria-labelledby="download-title">
-      <div class="section-heading"><p class="eyebrow"><?= $t('DOWNLOAD UFFICIALI', 'OFFICIAL DOWNLOADS') ?></p><h2 id="download-title"><?= $t('Scegli il tuo pacchetto.', 'Choose your download.') ?></h2>
-        <p><?= $t('Lite per i clienti in teleassistenza, Technician per gli operatori, SmartAssist per il gestionale in negozio.', 'Lite to receive remote support, Technician for support operators, SmartAssist for repair-shop ticketing and management.') ?></p>
+    <section id="perche" class="features-band" aria-labelledby="features-title">
+      <div class="section-head">
+        <p class="eyebrow">BIRDESK SUITE</p>
+        <h2 id="features-title"><?= $t('Semplice per chi riceve aiuto. Completo per chi lavora.', 'Effortless for customers. Built for support teams.') ?></h2>
+      </div>
+      <div class="features-grid">
+        <article class="feature-card">
+          <h3><?= $t('Immediato', 'Instant Launch') ?></h3>
+          <p><?= $t('Un singolo file portatile: lo apri quando serve e si chiude a fine sessione.', 'One portable file: open when needed, zero background clutter afterward.') ?></p>
+        </article>
+        <article class="feature-card">
+          <h3><?= $t('Sicuro', 'End-to-End Encrypted') ?></h3>
+          <p><?= $t('Connessioni cifrate, password temporanea ad ogni avvio e nessuna telemetria.', 'Encrypted sessions, one-time passwords on launch, and zero tracking.') ?></p>
+        </article>
+        <article class="feature-card">
+          <h3><?= $t('Integrato con SmartAssist', 'Integrated Ticketing') ?></h3>
+          <p><?= $t('Nasce nell’assistenza reale BISPED su oltre 20.000 clienti per unire ticketing, riparazioni e desktop remoto.', 'Built from BISPED’s daily support of 20,000+ customers, uniting ticketing, shop repairs, and remote desktop.') ?></p>
+        </article>
+        <article class="feature-card">
+          <h3><?= $t('Libero e Open Source', 'Free &amp; Open Source') ?></h3>
+          <p><?= $t('Codice pubblico su GitHub (AGPL-3.0 / MIT), gratuito per uso personale, aziende e laboratori.', 'Public source on GitHub (AGPL-3.0 / MIT), free for individuals, teams, and IT shops.') ?></p>
+        </article>
+      </div>
+    </section>
+
+    <section id="edizioni" class="editions-band" aria-labelledby="editions-title">
+      <div class="section-head">
+        <p class="eyebrow"><?= $t('TUTTI I PACCHETTI WINDOWS', 'ALL WINDOWS PACKAGES') ?></p>
+        <h2 id="editions-title"><?= $t('Scegli la tua edizione.', 'Choose your edition.') ?></h2>
+        <p><?= $t('Lite per i clienti, Technician per gli operatori, SmartAssist per il gestionale locale del negozio.', 'Lite for customers, Technician for operators, SmartAssist for local repair-shop management.') ?></p>
       </div>
       <?php if ($releases === []): ?>
-        <div class="card empty"><h3><?= $t('Stiamo preparando i pacchetti.', 'Downloads are being updated.') ?></h3>
-          <p><?= $t('Nessuna release pubblicata in questo momento. Contatta BISPED o visita la pagina su GitHub Releases.', 'No published release is currently listed. Check back shortly or visit GitHub Releases.') ?></p><a class="text-link" href="https://github.com/bispednet/birdesk/releases" rel="noopener noreferrer">GitHub Releases</a></div>
+        <div class="card"><p><?= $t('Nessun pacchetto presente nel catalogo locale. Consulta', 'No local packages listed right now. See') ?> <a href="https://github.com/bispednet/birdesk/releases" rel="noopener noreferrer">GitHub Releases</a>.</p></div>
       <?php else: ?>
-        <div class="downloads">
+        <div class="editions-grid">
         <?php foreach ($releases as $release):
             $source = $catalog->artifact($release->source_id);
             $arch = ['x86_64' => '64 bit (x64)', 'aarch64' => 'ARM64', 'x86' => '32 bit (x86)'][$release->architecture];
             $downloadUrl = 'download.php?id=' . rawurlencode($release->id) . '&lang=' . $lang;
             $product = ['lite' => 'Birdesk Lite', 'technician' => 'Birdesk Technician', 'store' => 'SmartAssist'][$release->edition];
-            $cardDescription = match ($release->edition) {
-                'lite' => $t('Client rapido per ricevere supporto remoto autorizzato sul tuo PC Windows.', 'Quick support client for customers to receive approved remote assistance on Windows.'),
-                'technician' => $t('Console desktop operatore per avviare sessioni remote e collegarsi al gestionale.', 'Operator desktop console for remote support sessions and SmartAssist integration.'),
-                'store' => $t('Gestionale per clienti, ticketing e riparazioni. Funziona in locale sul tuo PC o sulla rete del negozio.', 'Workspace for customers, ticketing, and repairs. Runs locally on your PC or over your shop LAN.'),
+            $desc = match ($release->edition) {
+                'lite' => $t('Per ricevere assistenza remota in modo rapido e sicuro.', 'Quick client to receive consented remote assistance.'),
+                'technician' => $t('Console desktop per operatori, rubrica e sessioni remote.', 'Operator desktop console for remote sessions and SmartAssist.'),
+                'store' => $t('Gestionale locale per clienti, ticketing e riparazioni.', 'Local workspace for customer records, ticketing, and repairs.'),
             };
             $isPreview = (($release->channel ?? 'stable') === 'preview');
         ?>
-          <article class="card download" itemscope itemtype="https://schema.org/SoftwareApplication">
+          <article class="card edition-card" itemscope itemtype="https://schema.org/SoftwareApplication">
             <meta itemprop="operatingSystem" content="Windows 10, Windows 11 (x64)">
             <meta itemprop="applicationCategory" content="<?= $release->edition === 'store' ? 'BusinessApplication' : 'UtilitiesApplication' ?>">
             <meta itemprop="isAccessibleForFree" content="true">
             <meta itemprop="softwareVersion" content="<?= $e($release->version) ?>">
             <div class="card-badges">
               <p class="platform">Windows · <?= $e($arch) ?></p>
-              <?php if ($isPreview): ?><span class="badge-preview"><?= $t('Anteprima', 'Release Candidate') ?></span><?php endif; ?>
+              <?php if ($isPreview): ?><span class="badge-tag"><?= $t('Anteprima', 'Release Candidate') ?></span><?php endif; ?>
             </div>
             <h3 itemprop="name"><?= $e($product) ?></h3>
-            <p class="card-desc" itemprop="description"><?= $e($cardDescription) ?></p>
-            <p class="version"><?= $t('Versione', 'Version') ?> <?= $e($release->version) ?> <span>· <?= $e(Http::size($release->size_bytes)) ?></span></p>
-            <p class="date"><?= $t('Pubblicato il', 'Published on') ?> <time datetime="<?= $e($release->published_at) ?>"><?= $e(substr($release->published_at, 0, 10)) ?></time></p>
-            <a class="button" href="<?= $e($downloadUrl) ?>"><?= $t('Scarica per Windows', 'Download for Windows') ?><span class="sr-only"> <?= $e($product . ', ' . $arch . ', ' . $release->version) ?></span></a>
-            <details class="details"><summary><?= $t('Verifica integrità e sorgenti', 'Integrity checksum &amp; source code') ?></summary>
+            <p class="card-desc" itemprop="description"><?= $e($desc) ?></p>
+            <p class="card-meta"><?= $t('Versione', 'Version') ?> <?= $e($release->version) ?> · <?= $e(Http::size($release->size_bytes)) ?> · <time datetime="<?= $e($release->published_at) ?>"><?= $e(substr($release->published_at, 0, 10)) ?></time></p>
+            <a class="button" href="<?= $e($downloadUrl) ?>"><?= $t('Scarica', 'Download') ?><span class="sr-only"> <?= $e($product . ' ' . $release->version) ?></span></a>
+            <details class="details"><summary><?= $t('SHA-256 e sorgenti', 'SHA-256 &amp; Source') ?></summary>
               <p class="hash"><span>SHA-256</span><code><?= $e($release->sha256) ?></code></p>
-              <p><a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer"><?= $t('Codice sorgente su GitHub', 'Source code on GitHub') ?></a> · <a href="https://github.com/bispednet/birdesk/releases" rel="noopener noreferrer">GitHub Releases</a></p>
-              <p class="license"><?= $e($source->license) ?> / MIT</p>
+              <p><a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer">GitHub</a> · <a href="https://github.com/bispednet/birdesk/releases" rel="noopener noreferrer">Releases</a> · <?= $e($source->license) ?> / MIT</p>
             </details>
           </article>
         <?php endforeach; ?>
         </div>
       <?php endif; ?>
-      <p class="signing-note">Free code signing provided by <a href="https://signpath.io" rel="noopener noreferrer">SignPath.io</a>, certificate by <a href="https://signpath.org" rel="noopener noreferrer">SignPath Foundation</a> · <a href="https://github.com/bispednet/birdesk/blob/main/CODE_SIGNING_POLICY.md" rel="noopener noreferrer"><?= $t('Policy firma', 'Code Signing Policy') ?></a> · <a href="privacy.php?lang=<?= $lang ?>"><?= $t('Privacy Policy', 'Privacy Policy') ?></a>.</p>
+      <p class="signing-line">Free code signing provided by <a href="https://signpath.io" rel="noopener noreferrer">SignPath.io</a>, certificate by <a href="https://signpath.org" rel="noopener noreferrer">SignPath Foundation</a> · <a href="https://github.com/bispednet/birdesk/blob/main/CODE_SIGNING_POLICY.md" rel="noopener noreferrer"><?= $t('Policy firma', 'Code Signing Policy') ?></a>.</p>
     </section>
 
-    <aside class="notice"><strong><?= $t('Il controllo resta sempre a te.', 'Security &amp; transparency.') ?></strong>
-      <p><?= $t('Avvia una sessione solo con il tecnico che hai contattato. Nessun accesso non richiesto: puoi chiudere il collegamento in qualsiasi momento.', 'Only share your ID and temporary password with a technician you contacted. Every session requires your explicit consent and stops the moment you close it.') ?></p>
-    </aside>
-
-    <footer>
-      <div><strong>BIRDESK · BISPED</strong><span><?= $t('Negozio e laboratorio IT a Piombino — oltre 20.000 clienti.', 'IT store &amp; repair lab in Piombino, Italy — 20,000+ customers.') ?></span></div>
-      <a href="https://bisped.net/" rel="noopener noreferrer">bisped.net</a>
-      <a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer">GitHub</a>
-      <a href="privacy.php?lang=<?= $lang ?>">Privacy</a>
-      <a href="tel:+39056531136">0565 31136</a>
-      <span>IT / EN · Windows</span>
+    <footer class="site-footer">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <h4>BIRDESK</h4>
+          <p><?= $t('Teleassistenza remota open source e gestionale SmartAssist per laboratori e imprese.', 'Open-source remote support and SmartAssist management suite.') ?></p>
+        </div>
+        <div class="footer-col">
+          <h4><?= $t('Prodotti', 'Products') ?></h4>
+          <ul>
+            <li><a href="#edizioni">Birdesk Lite</a></li>
+            <li><a href="#edizioni">Birdesk Technician</a></li>
+            <li><a href="#edizioni">SmartAssist</a></li>
+            <li><a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer">GitHub</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4><?= $t('Legale', 'Legal') ?></h4>
+          <ul>
+            <li><a href="privacy.php?lang=<?= $lang ?>"><?= $t('Privacy Policy', 'Privacy Policy') ?></a></li>
+            <li><a href="cookie-policy.php?lang=<?= $lang ?>"><?= $t('Cookie Policy', 'Cookie Policy') ?></a></li>
+            <li><a href="terms.php?lang=<?= $lang ?>"><?= $t('Termini d’uso', 'Terms of Use') ?></a></li>
+            <li><a href="https://github.com/bispednet/birdesk/blob/main/CODE_SIGNING_POLICY.md" rel="noopener noreferrer">Code Signing Policy</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4><?= $t('Supporto', 'Support') ?></h4>
+          <ul>
+            <li><a href="https://bisped.net/" rel="noopener noreferrer">bisped.net</a></li>
+            <li><a href="https://bisped.net/teleassistenza" rel="noopener noreferrer"><?= $t('Servizio teleassistenza', 'Remote support service') ?></a></li>
+            <li><a href="tel:+39056531136">+39 0565 31136</a></li>
+            <li><a href="mailto:negozio@bisped.net">negozio@bisped.net</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-legal">
+        <span>&copy; 2026 bisp&amp;d s.r.l. · REA LI-138175 · Cap. Soc. 100.000 &euro; i.v. · PEC bisped@pec.it</span>
+        <span>IT / EN · Windows x64 · AGPL-3.0 / MIT</span>
+      </div>
     </footer>
   </main>
+
+  <?php if (!$hasConsent): ?>
+  <aside class="cookie-banner" role="dialog" aria-label="<?= $t('Informativa cookie', 'Cookie notice') ?>">
+    <p><?= $t(
+      '<strong>Cookie tecnici:</strong> questo sito utilizza esclusivamente cookie tecnici essenziali per sicurezza e funzionamento, senza tracciamento né profilazione.',
+      '<strong>Essential cookies only:</strong> this site uses strictly technical cookies for security and basic preferences, with zero tracking or profiling.'
+    ) ?></p>
+    <div class="cookie-actions">
+      <a class="cookie-more" href="cookie-policy.php?lang=<?= $lang ?>"><?= $t('Cookie Policy', 'Cookie Policy') ?></a>
+      <a class="cookie-accept" href="?consent=accept&amp;lang=<?= $lang ?>"><?= $t('Accetta', 'Accept') ?></a>
+    </div>
+  </aside>
+  <?php endif; ?>
 </body>
 </html>

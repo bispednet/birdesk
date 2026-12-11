@@ -10,12 +10,14 @@
 > This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ### 1. Overview & Data Controller
-**Birdesk** (Birdesk Lite, Birdesk Technician) and **SmartAssist** are open-source software tools maintained by [`bispednet`](https://github.com/bispednet/birdesk) for consented remote desktop support and local repair-shop management.
+**Birdesk** (Birdesk Lite, Birdesk Technician) and **SmartAssist** are open-source software tools maintained by [`bispednet`](https://github.com/bispednet/birdesk) and distributed by **bisp&d s.r.l.** (Registered Office: Piazza della Costituzione 68, 57025 Piombino (LI), Italy · REA LI-138175 · Share capital EUR 100,000 · PEC `bisped@pec.it` · Email `negozio@bisped.net`).
 
 Official pages:
 - Repository: https://github.com/bispednet/birdesk
-- Download & Portal: https://rd.bisped.net/
-- Online Privacy Policy: https://rd.bisped.net/privacy.php?lang=en
+- Download Portal: https://rd.bisped.net/
+- Online Privacy Policy (GDPR Art. 13): https://rd.bisped.net/privacy.php?lang=en
+- Cookie Policy: https://rd.bisped.net/cookie-policy.php?lang=en
+- Terms of Use: https://rd.bisped.net/terms.php?lang=en
 
 ### 2. Telemetry, Analytics & Tracking
 - **Zero telemetry**: Birdesk Lite, Birdesk Technician, and SmartAssist contain no analytics, behavioral tracking, crash-reporting beacons, or advertising SDKs.
@@ -30,9 +32,9 @@ Official pages:
 - **Local-first storage**: SmartAssist installs as a standalone local PC service or local LAN server for customer records, service tickets, and repairs. Official installers ship with zero preloaded customer records and initialize a fresh SQLite database on first run.
 - **No external cloud sync**: Customer and repair records remain strictly on the operator's PC or local LAN and are never sent to external servers or `rd.bisped.net`.
 
-### 5. Download Portal (`https://rd.bisped.net/`)
-- The download website serves static HTML/CSS and verified release binaries without cookies, without JavaScript (`Content-Security-Policy: default-src 'none'`), and with `Referrer-Policy: no-referrer` and `Cache-Control: no-store, private`.
-- Standard web server/reverse-proxy transport connections follow normal HTTPS operation; no tracking profiles are built.
+### 5. Download Portal (`https://rd.bisped.net/`) & Legal Bases (GDPR)
+- Legal bases: execution of remote support sessions explicitly requested by the user (Art. 6(1)(b) GDPR) and strictly technical network/DDoS protection logs (Art. 6(1)(f) GDPR). Data subjects may exercise GDPR Articles 15–22 rights via `negozio@bisped.net` or `bisped@pec.it`.
+- The download website serves static HTML/CSS with strictly essential technical cookies only (`birdesk_consent` first-party notice preference, zero analytics/advertising cookies), without JavaScript (`Content-Security-Policy: default-src 'none'`), and with `Referrer-Policy: no-referrer` and `Cache-Control: no-store, private`.
 
 ### 6. Third-Party Open Source Components
 Birdesk incorporates open-source libraries including the RustDesk-derived AGPL-3.0 remote desktop core, Flutter, `libsodium`, and WinSW. All promotional links and third-party telemetry endpoints are removed.
@@ -47,13 +49,15 @@ Questions or privacy requests regarding the open-source distribution can be subm
 > **Informativa sul trasferimento dati in rete**
 > Questo programma non trasferisce alcuna informazione ad altri sistemi in rete, se non su specifica richiesta dell'utente o della persona che lo installa o lo utilizza (*"This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it"*).
 
-### 1. Panoramica e Titolare
-**Birdesk** (Birdesk Lite, Birdesk Technician) e **SmartAssist** sono strumenti software open source mantenuti da [`bispednet`](https://github.com/bispednet/birdesk) per l'assistenza desktop remota autorizzata e la gestione locale di laboratori/negozi.
+### 1. Panoramica e Titolare del trattamento
+**Birdesk** (Birdesk Lite, Birdesk Technician) e **SmartAssist** sono software open source mantenuti da [`bispednet`](https://github.com/bispednet/birdesk) e distribuiti da **bisp&d s.r.l.** (Sede legale: Piazza della Costituzione 68, 57025 Piombino (LI), Italia · REA LI-138175 · Capitale sociale 100.000 € i.v. · PEC `bisped@pec.it` · Email `negozio@bisped.net`).
 
 Pagine ufficiali:
 - Repository: https://github.com/bispednet/birdesk
-- Download e Portale: https://rd.bisped.net/
-- Privacy online: https://rd.bisped.net/privacy.php
+- Portale Download: https://rd.bisped.net/
+- Privacy online (Art. 13 GDPR): https://rd.bisped.net/privacy.php
+- Cookie Policy: https://rd.bisped.net/cookie-policy.php
+- Termini d'uso: https://rd.bisped.net/terms.php
 
 ### 2. Telemetria, statistiche e tracciamento
 - **Zero telemetria**: Birdesk Lite, Birdesk Technician e SmartAssist non includono sistemi di analisi, tracciamento comportamentale, beacon pubblicitari o invii automatici nascosti.

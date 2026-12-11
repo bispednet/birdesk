@@ -8,7 +8,7 @@
 
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-This policy governs the Authenticode code signing of official Windows binaries published for **Birdesk** and **SmartAssist** from the public repository [`bispednet/birdesk`](https://github.com/bispednet/birdesk), maintained by **BISPED** (Piombino, Italy).
+This policy governs the Authenticode code signing of official Windows binaries published for **Birdesk** and **SmartAssist** from the public repository [`bispednet/birdesk`](https://github.com/bispednet/birdesk), maintained by **BISPED** (`bisp&d s.r.l.`).
 
 ### Team Roles and Members
 

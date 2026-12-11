@@ -33,4 +33,36 @@
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
+  <url>
+    <loc>https://rd.bisped.net/cookie-policy.php</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/cookie-policy.php"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/cookie-policy.php?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://rd.bisped.net/cookie-policy.php"/>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://rd.bisped.net/cookie-policy.php?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/cookie-policy.php"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/cookie-policy.php?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://rd.bisped.net/cookie-policy.php"/>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://rd.bisped.net/terms.php</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/terms.php"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/terms.php?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://rd.bisped.net/terms.php"/>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://rd.bisped.net/terms.php?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/terms.php"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/terms.php?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://rd.bisped.net/terms.php"/>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
 </urlset>

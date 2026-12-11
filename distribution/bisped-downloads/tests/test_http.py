@@ -77,10 +77,10 @@ class DownloadHTTPTests(unittest.TestCase):
         (self.private / "catalog/client.exe").write_bytes(self.binary)
         (self.private / "config.php").write_bytes(self.config)
 
-    def request(self, path: str = "index.php", method: str = "GET") -> tuple:
+    def request(self, path: str = "index.php", method: str = "GET", headers: dict[str, str] | None = None) -> tuple:
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
-            connection.request(method, "/Assistenza/" + path)
+            connection.request(method, "/Assistenza/" + path, headers=headers or {})
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read()
         finally:
@@ -91,16 +91,20 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         text = body.decode()
         self.assertIn('<html lang="it">', text)
-        self.assertIn("Scarica per Windows", text)
+        self.assertIn("Scarica Birdesk Lite", text)
         self.assertIn("https://github.com/bispednet/birdesk", text)
         self.assertIn("https://bisped.net/", text)
         self.assertIn("20.000", text)
+        self.assertNotIn("Piombino", text)
         self.assertIn('property="og:image"', text)
         self.assertIn('rel="canonical"', text)
         self.assertIn('hreflang="en"', text)
         self.assertIn("SignPath.io", text)
         self.assertIn("SignPath Foundation", text)
         self.assertIn("privacy.php", text)
+        self.assertIn("cookie-policy.php", text)
+        self.assertIn("terms.php", text)
+        self.assertIn("cookie-banner", text)
         self.assertIn(hashlib.sha256(self.binary).hexdigest(), text)
         self.assertNotIn(self.fixture["source_id"], text)
         self.assertNotIn("Scarica i sorgenti", text)
@@ -111,7 +115,10 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertNotIn(str(self.private), text)
         _, _, english = self.request("index.php?lang=en")
         self.assertIn(b'<html lang="en">', english)
-        self.assertIn(b"Download for Windows", english)
+        self.assertIn(b"Download Birdesk Lite", english)
+        self.assertNotIn(b"Piombino", english)
+        _, _, css_body = self.request("assets/styles.css")
+        self.assertIn(b"prefers-color-scheme:dark", css_body)
 
     def test_get_and_head_use_verified_exact_bytes(self) -> None:
         url = "download.php?id=" + self.fixture["release_id"]
@@ -208,34 +215,53 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"1.1.0", body)
 
-    def test_privacy_page_italian_and_english_and_headers(self) -> None:
-        status, headers, body = self.request("privacy.php")
-        self.assertEqual(status, 200)
-        text = body.decode()
-        self.assertIn('<html lang="it">', text)
-        self.assertIn("Informativa sulla privacy", text)
-        self.assertIn("This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.", text)
-        self.assertIn("SignPath Foundation", text)
-        self.assertNotIn("data_included", text)
-        self.assertNotIn("<script", text.lower())
-        self.assertIn("no-store", headers["Cache-Control"])
-        self.assertEqual(headers["Referrer-Policy"], "no-referrer")
-        self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
-        status_en, _, en_body = self.request("privacy.php?lang=en")
-        self.assertEqual(status_en, 200)
-        self.assertIn(b'<html lang="en">', en_body)
-        self.assertIn(b"Privacy Policy", en_body)
-        head_status, _, head_body = self.request("privacy.php", "HEAD")
-        self.assertEqual((head_status, head_body), (200, b""))
-        post_status, post_headers, _ = self.request("privacy.php", "POST")
-        self.assertEqual(post_status, 405)
-        self.assertEqual(post_headers["Allow"], "GET, HEAD")
+    def test_legal_pages_cookie_consent_and_seo_files(self) -> None:
+        # Cookie acceptance flow sets HttpOnly technical cookie and suppresses banner.
+        consent_status, consent_headers, _ = self.request("index.php?consent=accept")
+        self.assertEqual(consent_status, 303)
+        self.assertIn("birdesk_consent=1", consent_headers.get("Set-Cookie", ""))
+        status_accepted, _, body_accepted = self.request("index.php", headers={"Cookie": "birdesk_consent=1"})
+        self.assertEqual(status_accepted, 200)
+        self.assertNotIn(b"cookie-banner", body_accepted)
+
+        for page, it_marker, en_marker in (
+            ("privacy.php", "Informativa sulla Privacy", "Privacy Policy"),
+            ("cookie-policy.php", "Cookie Policy", "Strictly Essential Technical Cookies Only"),
+            ("terms.php", "Termini d’uso e Licenze", "Terms of Use & Licensing"),
+        ):
+            status, headers, body = self.request(page)
+            self.assertEqual(status, 200, page)
+            text = body.decode()
+            self.assertIn('<html lang="it">', text)
+            self.assertIn(it_marker, text)
+            self.assertIn("REA LI-138175", text)
+            self.assertNotIn("data_included", text)
+            self.assertNotIn("<script", text.lower())
+            self.assertIn("no-store", headers["Cache-Control"])
+            self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+            self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
+            status_en, _, en_body = self.request(page + "?lang=en")
+            self.assertEqual(status_en, 200, page)
+            self.assertIn(b'<html lang="en">', en_body)
+            self.assertIn(en_marker.encode(), en_body)
+            head_status, _, head_body = self.request(page, "HEAD")
+            self.assertEqual((head_status, head_body), (200, b""))
+            post_status, post_headers, _ = self.request(page, "POST")
+            self.assertEqual(post_status, 405)
+            self.assertEqual(post_headers["Allow"], "GET, HEAD")
+
+        _, _, priv_body = self.request("privacy.php?lang=en")
+        self.assertIn(
+            b"This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.",
+            priv_body,
+        )
         robots_status, _, robots_body = self.request("robots.txt")
         self.assertEqual(robots_status, 200)
         self.assertIn(b"Sitemap: https://rd.bisped.net/sitemap.xml", robots_body)
         sitemap_status, _, sitemap_body = self.request("sitemap.xml")
         self.assertEqual(sitemap_status, 200)
-        self.assertIn(b"https://rd.bisped.net/?lang=en", sitemap_body)
+        for path in (b"https://rd.bisped.net/?lang=en", b"cookie-policy.php", b"terms.php"):
+            self.assertIn(path, sitemap_body)
 
     def test_canonical_json_matches_existing_python_release_protocol(self) -> None:
         payload = {"schema": 1, "unicode": "caffè/\u2028\u2029", "array": [{"b": True, "a": None}], "zero": 0}

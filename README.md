@@ -1,13 +1,13 @@
 # Birdesk & SmartAssist
 
-Open-source Windows remote desktop support suite, ticketing workflow, and local repair-shop workspace engineered by **[BISPED](https://bisped.net/)** (Piombino, Italy).
+Open-source Windows remote desktop support suite, ticketing workflow, and local repair-shop workspace engineered by **[BISPED](https://bisped.net/)** (`bisp&d s.r.l.`).
 
-Originally built to unify real-world front-desk ticketing, customer management, and remote support for BISPED's physical IT and repair store serving **20,000+ customers**, the complete source code and Windows builds are released freely to the community under **AGPL-3.0** and **MIT** licenses.
+Originally built to unify real-world front-desk ticketing, customer management, and remote support across **20,000+ customer workflows**, the complete source code and Windows builds are released freely to the community under **AGPL-3.0** and **MIT** licenses.
 
 - **Official Download Portal:** https://rd.bisped.net/
 - **GitHub Releases (Fast Mirror):** https://github.com/bispednet/birdesk/releases
 - **BISPED Website & Support Service:** https://bisped.net/ · https://bisped.net/teleassistenza
-- **Privacy Policy:** [PRIVACY.md](PRIVACY.md) · https://rd.bisped.net/privacy.php?lang=en
+- **Privacy & Legal:** [PRIVACY.md](PRIVACY.md) · [Privacy Policy](https://rd.bisped.net/privacy.php?lang=en) · [Cookie Policy](https://rd.bisped.net/cookie-policy.php?lang=en) · [Terms of Use](https://rd.bisped.net/terms.php?lang=en)
 
 ---
 

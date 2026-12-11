@@ -29,6 +29,34 @@ final class Http
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    public static function hasConsent(): bool
+    {
+        return ($_COOKIE['birdesk_consent'] ?? '') === '1';
+    }
+
+    public static function handleConsent(string $redirectBase): bool
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+            return false;
+        }
+        $action = $_GET['consent'] ?? '';
+        if ($action !== 'accept' && $action !== 'reset') {
+            return false;
+        }
+        $isSecure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+        setcookie('birdesk_consent', $action === 'accept' ? '1' : '', [
+            'expires' => $action === 'accept' ? time() + 15552000 : time() - 3600,
+            'path' => '/',
+            'secure' => $isSecure,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        $target = $redirectBase . (self::language() === 'en' ? '?lang=en' : '');
+        header('Location: ' . $target, true, 303);
+        return true;
+    }
+
     public static function allowedMethod(): bool
     {
         if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
