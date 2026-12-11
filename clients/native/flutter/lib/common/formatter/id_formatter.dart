@@ -9,13 +9,61 @@ class IDTextEditingController extends TextEditingController {
   set id(String newID) => text = formatID(newID);
 }
 
+class BirdeskPastedCredentials {
+  final String id;
+  final String? password;
+
+  const BirdeskPastedCredentials(this.id, this.password);
+}
+
+final _birdeskIdFieldRegex = RegExp(
+  r'(?:^|[\s·•|,:-])id\s*[:=]\s*([0-9][0-9\s]{5,18}?)(?=\s*(?:password|pass|pwd)\s*[:=]|[\r\n]|$)',
+  caseSensitive: false,
+);
+final _birdeskPasswordFieldRegex = RegExp(
+  r'(?:password|pass|pwd)\s*[:=]\s*(\S+)',
+  caseSensitive: false,
+);
+
+BirdeskPastedCredentials? parseBirdeskCredentials(String input) {
+  final idMatch = _birdeskIdFieldRegex.firstMatch(input);
+  if (idMatch == null) {
+    return null;
+  }
+  final cleanId = trimID(idMatch.group(1)!);
+  if (cleanId.length < 6 || int.tryParse(cleanId) == null) {
+    return null;
+  }
+  final passwordMatch = _birdeskPasswordFieldRegex.firstMatch(input);
+  final rawPassword = passwordMatch?.group(1)?.trim();
+  final password =
+      (rawPassword != null && rawPassword.isNotEmpty) ? rawPassword : null;
+  return BirdeskPastedCredentials(cleanId, password);
+}
+
 class IDTextInputFormatter extends TextInputFormatter {
+  IDTextInputFormatter({this.onCredentialsPasted});
+
+  final void Function(String id, String password)? onCredentialsPasted;
+
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue oldValue, TextEditingValue newValue) {
     if (newValue.text.isEmpty) {
       return newValue.copyWith(text: '');
-    } else if (newValue.text.compareTo(oldValue.text) == 0) {
+    }
+    final parsed = parseBirdeskCredentials(newValue.text);
+    if (parsed != null) {
+      if (parsed.password != null && parsed.password!.isNotEmpty) {
+        onCredentialsPasted?.call(parsed.id, parsed.password!);
+      }
+      final formatted = formatID(parsed.id);
+      return TextEditingValue(
+        text: formatted,
+        selection: TextSelection.collapsed(offset: formatted.length),
+      );
+    }
+    if (newValue.text.compareTo(oldValue.text) == 0) {
       return newValue;
     } else {
       int selectionIndexFromTheRight =
@@ -24,7 +72,8 @@ class IDTextInputFormatter extends TextInputFormatter {
       return TextEditingValue(
         text: newID,
         selection: TextSelection.collapsed(
-          offset: newID.length - selectionIndexFromTheRight,
+          offset: (newID.length - selectionIndexFromTheRight)
+              .clamp(0, newID.length),
         ),
         // https://github.com/flutter/flutter/issues/78066#issuecomment-797869906
         composing: newValue.composing,

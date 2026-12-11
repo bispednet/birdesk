@@ -133,6 +133,10 @@ class _RemotePageState extends State<RemotePage>
   Worker? _waylandKeyboardModeWorker;
   bool _waylandKeyboardModeNormalized = false;
   bool _waylandKeyboardModeNormalizing = false;
+  Size? _lastAutoFitRemoteSize;
+  bool _autoFitInFlight = false;
+  VoidCallback? _canvasAutoFitListener;
+  Timer? _autoFitTimer;
 
   SessionID get sessionId => _ffi.sessionId;
 
@@ -177,7 +181,21 @@ class _RemotePageState extends State<RemotePage>
             toolbarState: widget.toolbarState);
         registerToolbarShortcuts(context, widget.id, _ffi);
       }
+      _scheduleAutoFitWindowToRemoteDisplay(
+          delay: const Duration(milliseconds: 150));
     });
+    _canvasAutoFitListener = () {
+      final w = _ffi.canvasModel.getDisplayWidth();
+      final h = _ffi.canvasModel.getDisplayHeight();
+      if (w > 0 && h > 0) {
+        final next = Size(w.toDouble(), h.toDouble());
+        if (_lastAutoFitRemoteSize != null && _lastAutoFitRemoteSize != next) {
+          _scheduleAutoFitWindowToRemoteDisplay(
+              delay: const Duration(milliseconds: 120));
+        }
+      }
+    };
+    _ffi.canvasModel.addListener(_canvasAutoFitListener!);
     _ffi.canvasModel.initializeEdgeScrollFallback(this);
     _ffi.start(
       widget.id,
@@ -270,6 +288,66 @@ class _RemotePageState extends State<RemotePage>
       debugPrintStack(stackTrace: st);
     } finally {
       _waylandKeyboardModeNormalizing = false;
+    }
+  }
+
+  void _scheduleAutoFitWindowToRemoteDisplay(
+      {Duration delay = Duration.zero}) {
+    if (!isDesktop || isWeb) return;
+    _autoFitTimer?.cancel();
+    _autoFitTimer = Timer(delay, () {
+      if (mounted) {
+        unawaited(_maybeAutoFitWindowToRemoteDisplay());
+      }
+    });
+  }
+
+  Future<void> _maybeAutoFitWindowToRemoteDisplay() async {
+    if (!mounted ||
+        !isDesktop ||
+        isWeb ||
+        _autoFitInFlight ||
+        _ffi.ffiModel.waitForFirstImage.isTrue ||
+        stateGlobal.fullscreen.isTrue ||
+        RemoteCountState.find().value != 1) {
+      return;
+    }
+    final w = _ffi.canvasModel.getDisplayWidth();
+    final h = _ffi.canvasModel.getDisplayHeight();
+    if (w <= 0 || h <= 0) {
+      return;
+    }
+    final remoteSize = Size(w.toDouble(), h.toDouble());
+    if (_lastAutoFitRemoteSize == remoteSize) {
+      return;
+    }
+    _autoFitInFlight = true;
+    try {
+      final viewStyle =
+          await bind.sessionGetViewStyle(sessionId: _ffi.sessionId) ?? '';
+      if (viewStyle == kRemoteViewStyleCustom) {
+        _lastAutoFitRemoteSize = remoteSize;
+        return;
+      }
+      final wc = WindowController.fromWindowId(stateGlobal.windowId);
+      if (await wc.isMaximized() == true) {
+        _lastAutoFitRemoteSize = remoteSize;
+        return;
+      }
+      final adjustor = ScreenAdjustor(
+        id: widget.id,
+        ffi: _ffi,
+        cbExitFullscreen: () {},
+      );
+      await adjustor.doAdjustWindow(mounted ? context : null);
+      if (mounted) {
+        await _ffi.canvasModel.updateViewStyle();
+      }
+      _lastAutoFitRemoteSize = remoteSize;
+    } catch (e) {
+      debugPrint('Auto-fit remote window failed: $e');
+    } finally {
+      _autoFitInFlight = false;
     }
   }
 
@@ -672,6 +750,12 @@ class _RemotePageState extends State<RemotePage>
 
     _pointerLockCenterDebounceTimer?.cancel();
     _pointerLockCenterDebounceTimer = null;
+    _autoFitTimer?.cancel();
+    _autoFitTimer = null;
+    if (_canvasAutoFitListener != null) {
+      _ffi.canvasModel.removeListener(_canvasAutoFitListener!);
+      _canvasAutoFitListener = null;
+    }
     _waylandKeyboardModeWorker?.dispose();
     // Clear callback reference to prevent memory leaks and stale references
     _ffi.inputModel.onRelativeMouseModeDisabled = null;

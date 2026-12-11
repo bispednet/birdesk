@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $Repo = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'signing-common.ps1')
 $Client = Join-Path $Repo 'clients/native'
 if (-not $Output) { $Output = Join-Path $Repo "dist/native/$($Edition.ToLowerInvariant())" }
 $Output = [IO.Path]::GetFullPath($Output)
@@ -18,8 +19,9 @@ if ($LASTEXITCODE -ne 0) { throw 'birdesk deployment preflight failed' }
 if (-not (Test-Path (Join-Path $Client 'src/bridge_generated.rs'))) {
     throw 'Missing generated Flutter bridge. Run the native-windows CI workflow; it generates the pinned bridge first.'
 }
-if ($Mode -eq 'Production' -and (-not [Environment]::GetEnvironmentVariable('BIRDESK_SIGNING_PFX_BASE64') -or -not [Environment]::GetEnvironmentVariable('BIRDESK_SIGNING_PFX_PASSWORD'))) {
-    throw 'Production signing certificate is required. No unsigned production executable will be produced.'
+$SigningCheck = Get-BirdeskSigningConfig $Mode
+if ($SigningCheck.Errors.Count -gt 0) {
+    throw ($SigningCheck.Errors -join "`n")
 }
 # The selected official MSVC library is x64 Release /MT. Match the existing
 # +crt-static policy and reject overrides that could silently select another CRT.
@@ -52,22 +54,14 @@ foreach ($SodiumOverride in @('SODIUM_USE_PKG_CONFIG', 'SODIUM_SHARED', 'SODIUM_
 $env:SODIUM_LIB_DIR = $Sodium.lib_dir
 $NativeDependencies = Get-Content (Join-Path $Output 'native-dependencies.json') -Raw | ConvertFrom-Json
 $SigningEnvironment = @{}
-foreach ($Name in @('BIRDESK_SIGNING_PFX_BASE64', 'BIRDESK_SIGNING_PFX_PASSWORD')) {
+foreach ($Name in (Get-BirdeskSigningEnvNames)) {
     $SigningEnvironment[$Name] = [Environment]::GetEnvironmentVariable($Name)
 }
-$Cert = $null
-if ($Mode -eq 'Production') {
-    $Cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
-        [Convert]::FromBase64String($env:BIRDESK_SIGNING_PFX_BASE64), $env:BIRDESK_SIGNING_PFX_PASSWORD,
-        [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
-    if (-not $Cert.HasPrivateKey) { throw 'The signing certificate has no private key' }
-}
-# Build dependencies do not need access to the publisher's private certificate.
+$Signer = Initialize-BirdeskSigner $Mode
+# Build dependencies do not need access to signing credentials or tokens.
 foreach ($Name in $SigningEnvironment.Keys) { [Environment]::SetEnvironmentVariable($Name, $null, 'Process') }
 function Sign-BirdeskFile([string]$Path) {
-    if ($Mode -ne 'Production') { return }
-    $Result = Set-AuthenticodeSignature -FilePath $Path -Certificate $Cert -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
-    if ($Result.Status -ne 'Valid') { throw "Authenticode signing failed for $Path" }
+    Invoke-BirdeskSignFile $Path $Signer
 }
 Push-Location $Client
 try {
@@ -108,6 +102,6 @@ try {
     Write-Output "Built $(Split-Path -Leaf $Final). Production release still requires acceptance of this exact SHA256."
 } finally {
     Pop-Location
-    if ($null -ne $Cert) { $Cert.Dispose() }
+    Close-BirdeskSigner $Signer
     foreach ($Name in $SigningEnvironment.Keys) { [Environment]::SetEnvironmentVariable($Name, $SigningEnvironment[$Name], 'Process') }
 }

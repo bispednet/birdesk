@@ -12,6 +12,7 @@ Set-StrictMode -Version Latest
 $Repo = Split-Path -Parent $PSScriptRoot
 $OriginalEnvironment = [Environment]::GetEnvironmentVariables('Process')
 $Version = (Get-Content -LiteralPath (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
+. (Join-Path $PSScriptRoot 'signing-common.ps1')
 $VcpkgCommit = '9e593bb18ea69cc5095e012465dcd675a822ed0d'
 $Problems = [Collections.Generic.List[string]]::new()
 
@@ -125,8 +126,9 @@ try {
         $Flutter = ((& flutter --version --machine) -join "`n") | ConvertFrom-Json
         if ($Flutter.frameworkVersion -ne '3.24.5') { $Problems.Add('Flutter must be exactly 3.24.5.') }
     }
-    if ($Mode -eq 'Production' -and (-not $env:BIRDESK_SIGNING_PFX_BASE64 -or -not $env:BIRDESK_SIGNING_PFX_PASSWORD)) {
-        $Problems.Add('Production requires the publisher Authenticode certificate in the process environment.')
+    $SigningCheck = Get-BirdeskSigningConfig $Mode
+    foreach ($Err in $SigningCheck.Errors) {
+        $Problems.Add($Err)
     }
     if ($Check) {
         @{ok = ($Problems.Count -eq 0); products = @('Lite','Technician','SmartAssist'); mode = $Mode; errors = @($Problems)} | ConvertTo-Json
@@ -151,7 +153,7 @@ try {
     Set-BuildValue 'FLUTTER_SUPPRESS_ANALYTICS' 'true'
     Set-BuildValue 'DART_SUPPRESS_ANALYTICS' 'true'
     $SigningValues = @{}
-    foreach ($Name in @('BIRDESK_SIGNING_PFX_BASE64','BIRDESK_SIGNING_PFX_PASSWORD')) {
+    foreach ($Name in (Get-BirdeskSigningEnvNames)) {
         $SigningValues[$Name] = [Environment]::GetEnvironmentVariable($Name)
         Set-BuildValue $Name $null
     }

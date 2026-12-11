@@ -1,6 +1,6 @@
 # Birdesk e SmartAssist
 
-Sorgenti **2.0.0-rc.3** per generare e distribuire i prodotti BISPED.
+Sorgenti **2.0.0-rc.5** per generare e distribuire i prodotti BISPED.
 Interfacce in **italiano e inglese**. Installazione diretta sul computer o sul
 server; database e impostazioni vengono conservati durante gli aggiornamenti.
 
@@ -8,8 +8,8 @@ server; database e impostazioni vengono conservati durante gli aggiornamenti.
 
 | Prodotto | Pacchetto da generare | Destinazione |
 |---|---|---|
-| SmartAssist | `SmartAssist-Setup-2.0.0-rc.3-windows-x64.exe` | Gestionale sulla singola postazione o server del punto vendita |
-| Server teleassistenza | `BirdeskServer-Setup-2.0.0-rc.3-windows-x64.exe`, oppure bundle Linux | Server Windows o Linux |
+| SmartAssist | `SmartAssist-Setup-2.0.0-rc.5-windows-x64.exe` | Gestionale sulla singola postazione o server del punto vendita |
+| Server teleassistenza | `BirdeskServer-Setup-2.0.0-rc.5-windows-x64.exe`, oppure bundle Linux | Server Windows o Linux |
 | Birdesk Lite | Eseguibile Windows portatile con funzione di installazione | Clienti finali: ricezione assistenza |
 | Birdesk Technician | Eseguibile Windows dell'operatore | Tecnici: connessioni, rubrica e gestionale |
 | Download bisped.net | `distribution/bisped-downloads/` | Sezione PHP `/assistenza/` del sito |
@@ -63,6 +63,12 @@ dei punti vendita installano il prodotto; non devono compilare Rust o Node.
 I dati clienti, le configurazioni private, le chiavi e i risultati delle build
 restano fuori dallo ZIP dei sorgenti. Gli audit storici non sono mescolati alle
 guide operative di questa versione.
+
+## Firma del codice (Code Signing)
+
+I binari rilasciati per Windows supportano la firma Authenticode tramite Certum Open Source / SimplySign (`BIRDESK_SIGNING_THUMBPRINT`) oppure certificato PFX effimero (`BIRDESK_SIGNING_PFX_BASE64`, `BIRDESK_SIGNING_PFX_PASSWORD`). I criteri completi di sicurezza e approvazione sono descritti in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (pending project onboarding) / Open Source code signing supported for public releases of `bispednet/birdesk`.
 
 ## Licenze
 

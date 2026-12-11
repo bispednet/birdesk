@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 
+import '../../birdesk/birdesk_i18n.dart';
 import '../../birdesk/bisped_ui.dart';
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
@@ -216,6 +217,23 @@ class _ConnectionPageState extends State<ConnectionPage>
   Iterable<Peer> _autocompleteOpts = [];
 
   final _menuOpen = false.obs;
+  String? _pastedPasswordId;
+  String? _pastedPassword;
+
+  void _clearPastedPassword() {
+    _pastedPasswordId = null;
+    _pastedPassword = null;
+  }
+
+  void _onCredentialsPasted(String id, String password) {
+    _pastedPasswordId = id;
+    _pastedPassword = password;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -337,8 +355,19 @@ class _ConnectionPageState extends State<ConnectionPage>
       bool isViewCamera = false,
       bool isTerminal = false,
       bool isTcpTunneling = false}) {
-    var id = _idController.id;
+    final parsed = parseBirdeskCredentials(_idController.text);
+    final id = parsed?.id ?? _idController.id;
+    String? password = parsed?.password;
+    if (password == null &&
+        _pastedPassword != null &&
+        _pastedPasswordId == id) {
+      password = _pastedPassword;
+    }
+    if (_pastedPassword != null || _pastedPasswordId != null) {
+      setState(_clearPastedPassword);
+    }
     connect(context, id,
+        password: password,
         isFileTransfer: isFileTransfer,
         isViewCamera: isViewCamera,
         isTerminal: isTerminal,
@@ -472,9 +501,17 @@ class _ConnectionPageState extends State<ConnectionPage>
                               contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 15, vertical: 13)),
                           controller: fieldTextEditingController,
-                          inputFormatters: [IDTextInputFormatter()],
+                          inputFormatters: [
+                            IDTextInputFormatter(
+                              onCredentialsPasted: _onCredentialsPasted,
+                            ),
+                          ],
                           onChanged: (v) {
                             _idController.id = v;
+                            if (_pastedPasswordId != null &&
+                                _idController.id != _pastedPasswordId) {
+                              setState(_clearPastedPassword);
+                            }
                           },
                           onSubmitted: (_) {
                             onConnect();
@@ -483,6 +520,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                   },
                   onSelected: (option) {
                     setState(() {
+                      _clearPastedPassword();
                       _idController.id = option.id;
                       FocusScope.of(context).unfocus();
                     });
@@ -554,6 +592,34 @@ class _ConnectionPageState extends State<ConnectionPage>
             Padding(
               padding: const EdgeInsets.only(top: 12.0),
               child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                if (_pastedPassword != null &&
+                    _pastedPasswordId == _idController.id) ...[
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: p.green.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: p.green.withOpacity(0.45)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.key_rounded, size: 13, color: p.green),
+                        const SizedBox(width: 5),
+                        Text(
+                          BirdeskI18n.tr('Password pronta', 'Password ready'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.green,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                ],
                 SizedBox(
                   height: 36.0,
                   child: ElevatedButton.icon(

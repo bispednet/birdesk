@@ -25,6 +25,7 @@ import './popup_menu.dart';
 import './kb_layout_type_chooser.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 import 'package:flutter_hbb/common/widgets/custom_scale_base.dart';
+import '../utils/remote_window_fit.dart';
 
 enum _ToolbarEdge { top, right, bottom, left }
 
@@ -1495,126 +1496,168 @@ class ScreenAdjustor {
     return frameRect;
   }
 
+  Future<({
+    Rect wndRect,
+    Rect frameRect,
+    Size availableSize,
+    double scale,
+    double chromeWidth,
+    double chromeHeight,
+  })?> _resolveAdjustContext(Size mediaSize, {bool forMenu = false}) async {
+    final screen = _screen;
+    if (screen == null) {
+      return null;
+    }
+    // Windows window frames use physical pixels while Flutter view sizes are
+    // logical. macOS and Linux window frames use the same units as Flutter.
+    final double scale = isWindows ? screen.scaleFactor : 1.0;
+    final Rect wndRect;
+    try {
+      wndRect = await WindowController.fromWindowId(windowId).getFrame();
+    } catch (e) {
+      debugPrint("Failed to get frame of window $windowId, it may be hidden");
+      return null;
+    }
+    // On Windows, wndRect is GetWindowRect while mediaSize is GetClientRect.
+    // https://stackoverflow.com/a/7561083
+    double magicWidth =
+        wndRect.right - wndRect.left - mediaSize.width * scale;
+    double magicHeight =
+        wndRect.bottom - wndRect.top - mediaSize.height * scale;
+    final isWayland = isLinux && bind.mainCurrentIsWayland();
+    final isX11 = isLinux && !isWayland;
+    await _updateLinuxWorkAreaCache(
+      screen: screen,
+      wndRect: wndRect,
+      isWayland: isWayland,
+      isX11: isX11,
+      forMenu: forMenu,
+    );
+    if (isWindows && forMenu && isFullscreen) {
+      // desktop_multi_window's hidden title bar keeps 8 physical pixels on
+      // each horizontal edge and at the bottom, plus up to 1px at the top.
+      // Fullscreen removes these in WM_NCCALCSIZE, so predict the restored
+      // frame's worst-case padding when deciding whether to show the menu.
+      magicWidth = 16.0;
+      magicHeight = 9.0;
+    }
+    double horizontalEdges;
+    double verticalEdges;
+    if (forMenu && (isLinux || ((isMacOS || isWindows) && isFullscreen))) {
+      // Linux Adjust Window unmaximizes; macOS and Windows exit fullscreen
+      // before resizing. Predict the restored normal-window edges when
+      // deciding whether to show the menu item.
+      final resizePadding = isLinux && !kUseCompatibleUiMode
+          ? kDragToResizeAreaPaddingSize
+          : 0.0;
+      final windowEdge = kWindowBorderWidth + resizePadding;
+      horizontalEdges = windowEdge * 2;
+      verticalEdges = kDesktopRemoteTabBarHeight + windowEdge * 2;
+    } else {
+      horizontalEdges = CanvasModel.leftToEdge + CanvasModel.rightToEdge;
+      verticalEdges = CanvasModel.topToEdge + CanvasModel.bottomToEdge;
+    }
+    final frameRect = await _getEffectiveScreenFrame(
+      screen: screen,
+      isWayland: isWayland,
+      isX11: isX11,
+      forMenu: forMenu,
+    );
+    if (frameRect == null) {
+      return null;
+    }
+    var availableSize = frameRect.size;
+    if (isWayland && forMenu && _waylandMaximizedWorkAreaSize != null) {
+      final cachedSize = _waylandMaximizedWorkAreaSize!;
+      availableSize = Size(
+        cachedSize.width < availableSize.width
+            ? cachedSize.width
+            : availableSize.width,
+        cachedSize.height < availableSize.height
+            ? cachedSize.height
+            : availableSize.height,
+      );
+    }
+    // A window frame cannot be smaller than its client area. Tolerate small
+    // floating-point differences; larger negative values mean the native
+    // frame and Flutter view metrics are not synchronized.
+    if (magicWidth < -0.1 || magicHeight < -0.1) {
+      return null;
+    }
+    return (
+      wndRect: wndRect,
+      frameRect: frameRect,
+      availableSize: availableSize,
+      scale: scale,
+      chromeWidth: horizontalEdges * scale + magicWidth,
+      chromeHeight: verticalEdges * scale + magicHeight,
+    );
+  }
+
+  Future<SmartRemoteWindowFit?> _getSmartAdjustedWindowFit(Size mediaSize,
+      {bool forMenu = false}) async {
+    final ctx = await _resolveAdjustContext(mediaSize, forMenu: forMenu);
+    if (ctx == null) {
+      return null;
+    }
+    final canvasModel = ffi.canvasModel;
+    final effectiveWorkArea = Rect.fromLTWH(
+      ctx.frameRect.left,
+      ctx.frameRect.top,
+      ctx.availableSize.width,
+      ctx.availableSize.height,
+    );
+    return computeSmartRemoteWindowFrame(
+      remoteWidth: canvasModel.getDisplayWidth(),
+      remoteHeight: canvasModel.getDisplayHeight(),
+      currentWindowFrame: ctx.wndRect,
+      workArea: effectiveWorkArea,
+      chromeWidth: ctx.chromeWidth,
+      chromeHeight: ctx.chromeHeight,
+      displayScaleToFrame: kIgnoreDpi ? 1.0 : ctx.scale,
+    );
+  }
+
   Future<Rect?> _getAdjustedWindowFrame(Size mediaSize,
       {bool forMenu = false}) async {
-    final screen = _screen;
-    if (screen != null) {
-      // Windows window frames use physical pixels while Flutter view sizes are
-      // logical. macOS and Linux window frames use the same units as Flutter.
-      double scale = isWindows ? screen.scaleFactor : 1.0;
-      final Rect wndRect;
-      try {
-        wndRect = await WindowController.fromWindowId(windowId).getFrame();
-      } catch (e) {
-        debugPrint("Failed to get frame of window $windowId, it may be hidden");
-        return null;
-      }
-      // On Windows, wndRect is GetWindowRect while mediaSize is GetClientRect.
-      // https://stackoverflow.com/a/7561083
-      double magicWidth =
-          wndRect.right - wndRect.left - mediaSize.width * scale;
-      double magicHeight =
-          wndRect.bottom - wndRect.top - mediaSize.height * scale;
-      final canvasModel = ffi.canvasModel;
-      // canvasModel.scale is the rendered scale and already applies kIgnoreDpi.
-      // Use it instead of the remote source resolution.
-      final isWayland = isLinux && bind.mainCurrentIsWayland();
-      final isX11 = isLinux && !isWayland;
-      await _updateLinuxWorkAreaCache(
-        screen: screen,
-        wndRect: wndRect,
-        isWayland: isWayland,
-        isX11: isX11,
-        forMenu: forMenu,
-      );
-      if (isWindows && forMenu && isFullscreen) {
-        // desktop_multi_window's hidden title bar keeps 8 physical pixels on
-        // each horizontal edge and at the bottom, plus up to 1px at the top.
-        // Fullscreen removes these in WM_NCCALCSIZE, so predict the restored
-        // frame's worst-case padding when deciding whether to show the menu.
-        magicWidth = 16.0;
-        magicHeight = 9.0;
-      }
-      double horizontalEdges;
-      double verticalEdges;
-      if (forMenu && (isLinux || ((isMacOS || isWindows) && isFullscreen))) {
-        // Linux Adjust Window unmaximizes; macOS and Windows exit fullscreen
-        // before resizing. Predict the restored normal-window edges when
-        // deciding whether to show the menu item.
-        final resizePadding = isLinux && !kUseCompatibleUiMode
-            ? kDragToResizeAreaPaddingSize
-            : 0.0;
-        final windowEdge = kWindowBorderWidth + resizePadding;
-        horizontalEdges = windowEdge * 2;
-        verticalEdges = kDesktopRemoteTabBarHeight + windowEdge * 2;
-      } else {
-        horizontalEdges = CanvasModel.leftToEdge + CanvasModel.rightToEdge;
-        verticalEdges = CanvasModel.topToEdge + CanvasModel.bottomToEdge;
-      }
-      final width = (canvasModel.getDisplayWidth() * canvasModel.scale +
-                  horizontalEdges) *
-              scale +
-          magicWidth;
-      final height =
-          (canvasModel.getDisplayHeight() * canvasModel.scale + verticalEdges) *
-                  scale +
-              magicHeight;
-      double left = wndRect.left + (wndRect.width - width) / 2;
-      double top = wndRect.top + (wndRect.height - height) / 2;
-
-      final frameRect = await _getEffectiveScreenFrame(
-        screen: screen,
-        isWayland: isWayland,
-        isX11: isX11,
-        forMenu: forMenu,
-      );
-      if (frameRect == null) {
-        return null;
-      }
-      var availableSize = frameRect.size;
-      if (isWayland && forMenu && _waylandMaximizedWorkAreaSize != null) {
-        final cachedSize = _waylandMaximizedWorkAreaSize!;
-        availableSize = Size(
-          cachedSize.width < availableSize.width
-              ? cachedSize.width
-              : availableSize.width,
-          cachedSize.height < availableSize.height
-              ? cachedSize.height
-              : availableSize.height,
-        );
-      }
-      // A window frame cannot be smaller than its client area. Tolerate small
-      // floating-point differences; larger negative values mean the native
-      // frame and Flutter view metrics are not synchronized.
-      if (magicWidth < -0.1 || magicHeight < -0.1) {
-        return null;
-      }
-      // Reject implausibly small targets to avoid hiding the window.
-      if (width < 300 || height < 300) {
-        return null;
-      }
-      // The remote size may change after the menu is built. Reject targets
-      // that exceed the available area.
-      final exceedsScreen =
-          width > availableSize.width || height > availableSize.height;
-      if (exceedsScreen) {
-        return null;
-      }
-      if (left < frameRect.left) {
-        left = frameRect.left;
-      }
-      if (top < frameRect.top) {
-        top = frameRect.top;
-      }
-      if ((left + width) > frameRect.right) {
-        left = frameRect.right - width;
-      }
-      if ((top + height) > frameRect.bottom) {
-        top = frameRect.bottom - height;
-      }
-      return Rect.fromLTWH(left, top, width, height);
+    final viewStyle =
+        await bind.sessionGetViewStyle(sessionId: ffi.sessionId) ?? '';
+    if (viewStyle != kRemoteViewStyleCustom) {
+      return (await _getSmartAdjustedWindowFit(mediaSize, forMenu: forMenu))
+          ?.frame;
     }
-    return null;
+    final ctx = await _resolveAdjustContext(mediaSize, forMenu: forMenu);
+    if (ctx == null) {
+      return null;
+    }
+    final canvasModel = ffi.canvasModel;
+    final width =
+        canvasModel.getDisplayWidth() * canvasModel.scale * ctx.scale +
+            ctx.chromeWidth;
+    final height =
+        canvasModel.getDisplayHeight() * canvasModel.scale * ctx.scale +
+            ctx.chromeHeight;
+    if (width < 300 || height < 300) {
+      return null;
+    }
+    if (width > ctx.availableSize.width || height > ctx.availableSize.height) {
+      return null;
+    }
+    double left = ctx.wndRect.left + (ctx.wndRect.width - width) / 2;
+    double top = ctx.wndRect.top + (ctx.wndRect.height - height) / 2;
+    if (left < ctx.frameRect.left) {
+      left = ctx.frameRect.left;
+    }
+    if (top < ctx.frameRect.top) {
+      top = ctx.frameRect.top;
+    }
+    if ((left + width) > ctx.frameRect.right) {
+      left = ctx.frameRect.right - width;
+    }
+    if ((top + height) > ctx.frameRect.bottom) {
+      top = ctx.frameRect.bottom - height;
+    }
+    return Rect.fromLTWH(left, top, width, height);
   }
 
   doAdjustWindow([BuildContext? context]) async {
@@ -1656,7 +1699,23 @@ class ScreenAdjustor {
         }
       }
       final mediaSize = MediaQueryData.fromView(view).size;
-      final frame = await _getAdjustedWindowFrame(mediaSize);
+      final viewStyle =
+          await bind.sessionGetViewStyle(sessionId: ffi.sessionId) ?? '';
+      final Rect? frame;
+      if (viewStyle == kRemoteViewStyleCustom) {
+        frame = await _getAdjustedWindowFrame(mediaSize);
+      } else {
+        final fit = await _getSmartAdjustedWindowFit(mediaSize);
+        if (fit == null) {
+          return;
+        }
+        if (fit.exceededWorkArea && viewStyle == kRemoteViewStyleOriginal) {
+          await bind.sessionSetViewStyle(
+              sessionId: ffi.sessionId, value: kRemoteViewStyleAdaptive);
+          await ffi.canvasModel.updateViewStyle();
+        }
+        frame = fit.frame;
+      }
       if (frame == null) {
         return;
       }
@@ -1695,7 +1754,8 @@ class ScreenAdjustor {
     final mediaSize = MediaQueryData.fromView(view).size;
     final viewStyle =
         await bind.sessionGetViewStyle(sessionId: ffi.sessionId) ?? '';
-    if (viewStyle != kRemoteViewStyleOriginal) {
+    if (viewStyle != kRemoteViewStyleOriginal &&
+        viewStyle != kRemoteViewStyleAdaptive) {
       return false;
     }
     final remoteCount = RemoteCountState.find().value;

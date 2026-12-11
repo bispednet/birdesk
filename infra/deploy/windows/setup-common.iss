@@ -214,6 +214,11 @@ begin
   if not Result then MsgBox(CustomMessage('FrameworkMissing'), mbError, MB_OK);
 end;
 
+function GetFixedAppDir: String;
+begin
+  Result := ExpandConstant('{autopf}\Birdesk\{#ProductDirectory}');
+end;
+
 procedure InitializeWizard;
 var Existing: AnsiString;
 begin
@@ -227,7 +232,7 @@ begin
   ModePage.Add(CustomMessage('Relay'));
 #endif
   ModePage.SelectedValueIndex := 0;
-  if LoadStringFromFile(ExpandConstant('{app}\installation.json'), Existing) then begin
+  if LoadStringFromFile(GetFixedAppDir + '\installation.json', Existing) then begin
     if (Pos('"network"', String(Existing)) > 0) or (Pos('"relay"', String(Existing)) > 0) then ModePage.SelectedValueIndex := 1;
     ModePage.CheckListBox.Enabled := False;
   end;
@@ -237,7 +242,7 @@ begin
     ModePage.CheckListBox.Enabled := False;
   end;
 #else
-  if not FileExists(ExpandConstant('{app}\installation.json')) then begin
+  if not FileExists(GetFixedAppDir + '\installation.json') then begin
     if FileExists(ExpandConstant('{commonappdata}\Birdesk\relay\installation-ready.json')) and
       not FileExists(ExpandConstant('{commonappdata}\Birdesk\monolith\installation-ready.json')) then begin
       ModePage.SelectedValueIndex := 1;
@@ -290,7 +295,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var ResultCode: Integer;
 begin
   Result := '';
-  if Lowercase(ExpandConstant('{app}')) <> Lowercase(ExpandConstant('{autopf}\Birdesk\{#ProductDirectory}')) then begin
+  if Lowercase(ExpandConstant('{app}')) <> Lowercase(GetFixedAppDir) then begin
     Result := CustomMessage('FixedDirectory');
     Exit;
   end;

@@ -117,6 +117,15 @@ try {
         [IO.File]::AppendAllText($Path, "BIRDESK_OTHER=duplicate`n")
         Assert-Rejected { Read-BirdeskEnvironment $Path }
     }
+    Run-Test 'Inno Setup script never expands {app} before initialization' {
+        $IssPath = Join-Path $Repository 'infra/deploy/windows/setup-common.iss'
+        $IssText = Get-Content -LiteralPath $IssPath -Raw
+        foreach ($Fn in @('InitializeSetup', 'InitializeWizard')) {
+            $Match = [regex]::Match($IssText, "(?ms)(?:function|procedure)\s+$Fn\b.*?\r?\nend;")
+            Assert-True $Match.Success "Missing $Fn in setup-common.iss."
+            Assert-True (-not $Match.Value.Contains('{app}')) "$Fn expanded {app} before directory initialization."
+        }
+    }
     Write-Output "Windows pure validation tests: $Passed passed. No Windows SCM/Inno/native binary execution is claimed."
 } finally {
     if (Test-Path -LiteralPath $Temporary) { Remove-Item -LiteralPath $Temporary -Recurse -Force }

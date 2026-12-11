@@ -13,6 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $Repo = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'signing-common.ps1')
 $Rust = '1.100.1'
 $Target = 'x86_64-pc-windows-msvc'
 $Version = (Get-Content (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
@@ -24,7 +25,7 @@ $Problems = [Collections.Generic.List[string]]::new()
 $Inno = $null
 $OriginalEnvironment = [Environment]::GetEnvironmentVariables('Process')
 $ChangedVariables = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-$Certificate = $null
+$Signer = $null
 $BuildLock = $null
 $OutputLock = $null
 $Staging = $null
@@ -42,10 +43,7 @@ function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
 function Get-Hash([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 
 function Sign-OwnFile([string]$Path) {
-    if ($Mode -eq 'Production') {
-        $Result = Set-AuthenticodeSignature -FilePath $Path -Certificate $Certificate -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
-        if ($Result.Status -ne 'Valid') { throw "Authenticode signing failed: $([IO.Path]::GetFileName($Path))" }
-    }
+    Invoke-BirdeskSignFile $Path $Signer
 }
 
 function Inspect-NativeExecutable([string]$Path) {
@@ -134,8 +132,9 @@ try {
             'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) {
         if ([Environment]::GetEnvironmentVariable($Name)) { $Problems.Add("Unset conflicting build override: $Name") }
     }
-    if ($Mode -eq 'Production' -and (-not $env:BIRDESK_SIGNING_PFX_BASE64 -or -not $env:BIRDESK_SIGNING_PFX_PASSWORD)) {
-        $Problems.Add('Production requires BIRDESK_SIGNING_PFX_BASE64 and BIRDESK_SIGNING_PFX_PASSWORD for Authenticode signing.')
+    $SigningCheck = Get-BirdeskSigningConfig $Mode
+    foreach ($Err in $SigningCheck.Errors) {
+        $Problems.Add($Err)
     }
     if ($Offline -and $Mode -eq 'Production') { $Problems.Add('Production signing requires an online trusted timestamp; -Offline is supported for Development builds only.') }
     if ($Offline -and (-not $env:BIRDESK_LIBSODIUM_ARCHIVE -or -not $env:BIRDESK_WINSW_BINARY)) {
@@ -193,12 +192,7 @@ try {
     $null = New-Item -ItemType Directory $Staging
     $LockHashes = @{}
     foreach ($Relative in @('Cargo.lock','rust-toolchain.toml','smartassist/portal/package-lock.json')) { $LockHashes[$Relative] = Get-Hash (Join-Path $Repo $Relative) }
-    if ($Mode -eq 'Production') {
-        $Certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new(
-            [Convert]::FromBase64String($env:BIRDESK_SIGNING_PFX_BASE64), $env:BIRDESK_SIGNING_PFX_PASSWORD,
-            [Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
-        if (-not $Certificate.HasPrivateKey) { throw 'The signing certificate has no private key.' }
-    }
+    $Signer = Initialize-BirdeskSigner $Mode
     $SodiumArchive = $env:BIRDESK_LIBSODIUM_ARCHIVE
     $WinSwBinary = $env:BIRDESK_WINSW_BINARY
     # Cargo/npm/build scripts must not inherit deployment or signing secrets.
@@ -313,7 +307,7 @@ try {
         $Previous = if ($OriginalEnvironment.Contains($Name)) { $OriginalEnvironment[$Name] } else { $null }
         [Environment]::SetEnvironmentVariable($Name, $Previous, 'Process')
     }
-    if ($null -ne $Certificate) { $Certificate.Dispose() }
+    Close-BirdeskSigner $Signer
     if ($null -ne $BuildLock) { $BuildLock.Dispose() }
     if ($null -ne $OutputLock) { $OutputLock.Dispose() }
     if ($Staging -and (Test-Path -LiteralPath $Staging)) { Remove-Item -LiteralPath $Staging -Recurse -Force }

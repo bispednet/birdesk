@@ -38,7 +38,7 @@ lazy_static::lazy_static! {
     static ref CONNECTIONS: std::sync::Arc<tokio::sync::Semaphore> =
         std::sync::Arc::new(tokio::sync::Semaphore::new(1024));
     static ref WS_CONNECTIONS: std::sync::Arc<tokio::sync::Semaphore> =
-        std::sync::Arc::new(tokio::sync::Semaphore::new(32));
+        std::sync::Arc::new(tokio::sync::Semaphore::new(128));
 }
 
 static DOWNGRADE_THRESHOLD_100: AtomicUsize = AtomicUsize::new(66); // 0.66
@@ -634,20 +634,25 @@ impl StreamTrait for FramedStream {
 #[async_trait]
 impl StreamTrait for tokio_tungstenite::WebSocketStream<TcpStream> {
     async fn recv(&mut self) -> Option<Result<BytesMut, Error>> {
-        if let Some(msg) = self.next().await {
+        loop {
+            let msg = self.next().await?;
             match msg {
-                Ok(msg) => {
-                    match msg {
-                        tungstenite::Message::Binary(bytes) => {
-                            Some(Ok(bytes[..].into())) // to-do: poor performance
-                        }
-                        _ => Some(Ok(BytesMut::new())),
-                    }
+                Ok(tungstenite::Message::Binary(bytes)) => {
+                    return Some(Ok(bytes[..].into())); // to-do: poor performance
                 }
-                Err(err) => Some(Err(Error::new(std::io::ErrorKind::Other, err.to_string()))),
+                Ok(tungstenite::Message::Ping(payload)) => {
+                    let _ = self.send(tungstenite::Message::Pong(payload)).await;
+                }
+                Ok(tungstenite::Message::Close(_)) => {
+                    return None;
+                }
+                Ok(_) => {
+                    return Some(Ok(BytesMut::new()));
+                }
+                Err(err) => {
+                    return Some(Err(Error::new(std::io::ErrorKind::Other, err.to_string())));
+                }
             }
-        } else {
-            None
         }
     }
 
