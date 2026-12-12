@@ -143,7 +143,7 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
 
     <section id="downloads" aria-labelledby="download-title">
       <div class="section-heading"><p class="eyebrow"><?= $t('Pacchetti ufficiali Windows', 'Official Windows packages') ?></p><h2 id="download-title"><?= $t('Tutte le edizioni.', 'All editions.') ?></h2>
-        <p><?= $t('Lite per i clienti, Technician per gli operatori, SmartAssist per gestire ticketing e interventi.', 'Lite to receive support, Technician for operators, SmartAssist for ticketing and repair management.') ?></p>
+        <p><?= $t('Se ricevi assistenza, ti basta aprire Lite. Se lavori in negozio, installa Technician sulla tua postazione e aggiungi SmartAssist per gestire clienti e interventi.', 'For support, just open Lite. If you work at a repair shop, install Technician on your workstation and add SmartAssist to manage customers and repairs.') ?></p>
       </div>
       <?php if ($releases === []): ?>
         <div class="card empty"><h3><?= $t('Stiamo aggiornando i pacchetti.', 'Updates in progress.') ?></h3>
@@ -156,9 +156,9 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
             $downloadUrl = 'download.php?id=' . rawurlencode($release->id) . '&lang=' . $lang;
             $product = ['lite' => 'Birdesk Lite', 'technician' => 'Birdesk Technician', 'store' => 'SmartAssist'][$release->edition];
             $cardDesc = match ($release->edition) {
-                'lite' => $t('Per ricevere assistenza remota in modo rapido e sicuro.', 'Quick client to receive consented remote assistance.'),
-                'technician' => $t('Console desktop operatore per sessioni remote e rubrica.', 'Operator desktop console for remote sessions and contacts.'),
-                'store' => $t('Gestionale per clienti, ticketing e riparazioni in locale o LAN.', 'Workspace for customers, ticketing, and repairs locally or over LAN.'),
+                'lite' => $t('Apri il file e comunica il tuo ID al tecnico che hai contattato. Per un intervento occasionale puoi usarlo senza installazione.', 'Open the file and share your ID with the technician you contacted. For a one-time support session, no installation is needed.'),
+                'technician' => $t('Apri una finestra per ogni PC assistito. Inserisci qui la password del cliente, anche quando parti da SmartAssist.', 'Open a window for each remote PC. Enter the customer’s password here, including when you start from SmartAssist.'),
+                'store' => $t('Gestionale per clienti, ticketing e riparazioni in locale o LAN. Per la teleassistenza scarica anche Birdesk Technician.', 'Manage customers, ticketing and repairs locally or over a LAN. For remote support, download Birdesk Technician separately.'),
             };
             $isPreview = (($release->channel ?? 'stable') === 'preview');
         ?>
