@@ -171,17 +171,103 @@ html[data-theme="light"] .backup-tag{background:#f1edf6;color:#725494;border-col
 .options-main{min-width:0}
 .desktop-app .workspace-header{height:66px}
 .desktop-app .container{padding-top:24px}
-.auth-form-card .password-field{display:flex;align-items:stretch;gap:8px}
-.auth-form-card .password-field input{flex:1 1 auto;min-width:0;width:auto;margin-bottom:0}
-.auth-form-card .password-field .btn,.auth-form-card .pw-tools-row .btn{width:auto;flex:0 0 auto;min-width:82px;min-height:45px;padding:0 14px;justify-content:center;white-space:nowrap}
-.auth-form-card .pw-tools-row .btn{min-height:36px}
-.auth-remember-row{display:flex;align-items:center;gap:9px;margin:-4px 0 18px;cursor:pointer;font-size:12px;font-weight:500;color:var(--text-secondary)}
+.auth-form-card .auth-remember-row{display:flex;align-items:center;gap:10px;margin:16px 0 20px;cursor:pointer;font-size:14px;line-height:1.45;font-weight:500;color:var(--text-secondary)}
 .auth-remember-row input[type="checkbox"]{width:16px;height:16px;min-height:16px;margin:0;flex:0 0 auto;cursor:pointer}
 @media (max-width: 900px) {
   .options-layout{grid-template-columns:1fr}
   .options-sidebar{position:static;flex-direction:row;flex-wrap:wrap}
   .options-nav-btn{flex:1 1 180px}
   .setup-grid{grid-template-columns:1fr}
+}
+
+/* One full-width field with a separately focusable visibility control. */
+.password-field{position:relative;min-width:0}
+.password-field:has(.password-eye){display:block;width:100%}
+.password-field:has(.password-eye) input{display:block;width:100%;margin:0;min-height:44px;padding-right:50px}
+.password-eye{position:absolute;inset:1px 1px 1px auto;width:44px;padding:0;display:grid;place-items:center;background:transparent;color:var(--text-secondary);border:0;border-radius:7px;cursor:pointer}
+.password-eye:hover,.password-eye[aria-pressed=true]{color:var(--text-primary);background:var(--primary-light)}
+.password-eye[aria-pressed=false] .eye-slash{display:none}
+.password-eye:focus-visible,.auth-main :is(button,summary,a):focus-visible{outline:2px solid var(--text-primary);outline-offset:1px}
+.password-field>.btn{flex:none;min-height:40px;line-height:1.3}
+.toast:not([hidden]){display:flex;align-items:center;gap:12px;padding:12px 14px;font-size:14px;overflow-wrap:anywhere}
+.toast button{background:transparent;color:inherit;border:0;cursor:pointer;font-size:23px;flex:0 0 34px;height:34px;border-radius:6px}
+.toast button:hover{background:var(--primary-light)}
+html[data-theme=dark] .toast.error{color:#ffabb0}
+@media print{.toast:not([hidden]){display:none!important}}
+.password-field input:is(#wzPin,#edPin){color:var(--text-primary)!important}
+#authScreen .auth-main{min-width:0;grid-template-columns:minmax(0,1fr);padding:74px clamp(22px,4vw,70px) 42px}
+#authScreen .auth-form-card{min-width:0;max-width:418px}
+#authScreen .auth-setup-card{max-width:560px}
+.auth-form-card :is(label,.field-help,.form-error){font-size:14px;line-height:1.4}
+.auth-form-card>p:not(.eyebrow){font-size:15px;line-height:1.5}
+.auth-form-card .auth-footnote,.auth-footnote a{font-size:13px!important}
+.auth-form-card .auth-footnote:empty,.auth-form-card .form-error:empty{display:none}
+.auth-form-card .form-error:not(:empty){margin:12px 0 16px}
+.auth-form-card :is(input:not([type=checkbox]),button[type=submit]){min-height:48px;font-size:16px}
+.auth-form-card .auth-remember-row input[type=checkbox]{width:18px;height:18px;margin:0;flex-basis:18px}
+.auth-form-card .auth-remember-row span{min-width:0}
+.auth-form-card .auth-pw-row{margin-bottom:0}
+.auth-form-card .setup-section .auth-remember-row{margin-bottom:0}
+.auth-form-card .setup-grid>*{min-width:0}
+.auth-form-card .setup-grid input:not([type=checkbox]){min-height:44px;font-size:15px}
+.auth-form-card .setup-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 15px}
+.auth-form-card .setup-grid .full-width{grid-column:1/-1}
+.auth-form-card .setup-section h3{font-size:16px;letter-spacing:-.02em}
+.auth-form-card .pw-label-row label,.pw-label-row.pw-help{margin-bottom:0}
+.pw-help{margin-top:5px;color:var(--text-secondary);font-size:12px;line-height:1.4}
+.pw-help .pw-counter{flex:none}
+.setup-more summary,#setupGenPw{color:var(--primary);font-size:13px;font-weight:600;cursor:pointer;line-height:1.45}
+.setup-more summary{margin-top:12px}
+.setup-more[open] summary{margin-bottom:14px}
+#setupSubmit{margin-top:16px}
+#setupForm,#setupForm .setup-section{margin-top:16px}
+.security-grid,.security-grid .security-card,.security-card .form-group{min-width:0}
+.security-card .form-group,.security-card input:not([type=checkbox]){width:100%;max-width:100%}
+.security-card :is(input,select,button){min-width:0;max-width:100%}
+.security-card p,.security-card label,.security-card .text-button{font-size:14px;line-height:1.55}
+.security-card p{color:var(--text-secondary)}
+.security-card .form-error{color:var(--danger)}
+.security-card .form-error:empty{display:none}
+.security-card .btn{white-space:normal}
+#changePasswordForm{margin:0;width:100%;max-width:540px;gap:18px}
+#changePasswordForm .form-grid{grid-template-columns:minmax(0,1fr);width:100%;gap:12px}
+#changePasswordForm .form-group{min-width:0}
+#changePasswordForm button[type=submit]{white-space:normal}
+.account-password h2{margin-top:0}
+@media(min-width:1100px){
+  .account-password{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);grid-template-rows:auto 1fr;column-gap:35px}
+  #changePasswordForm{grid-area:1 / 2 / 3 / 3}
+}
+@media(max-width:1099px){
+  .options-pane .security-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:540px){
+  .security-card{padding:15px}
+  #changePasswordForm button[type=submit]{width:100%;justify-content:center}
+  #authScreen .auth-form-card button[type=submit]{white-space:normal;font-size:15px;gap:6px;padding-inline:12px}
+}
+.auth-form-card h2{line-height:1.15}
+#authScreen .auth-story p{font-size:16px;line-height:1.6;max-width:410px}
+#authScreen .auth-modules{font-size:12px}
+#authScreen .eyebrow{font-size:11px}
+html[data-theme=dark] :is(#authScreen .eyebrow,.setup-more summary,#setupGenPw,.options-nav-btn.active strong,.form-error,.password-field .text-button){color:#ff858a}
+@media(min-width:851px){
+  #authScreen .auth-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.08fr)}
+  #authScreen .auth-mobile-logo{display:none!important}
+  #authScreen .auth-story h1{font-size:clamp(35px,3.8vw,60px)}
+}
+@media(max-width:850px){
+  #authScreen .auth-layout{grid-template-columns:minmax(0,1fr)}
+  #authScreen .auth-main{padding:80px 24px 36px}
+  #authScreen .auth-top-controls{top:18px;right:20px}
+  #authScreen .auth-mobile-logo{width:136px;margin-bottom:24px}
+}
+@media(max-width:540px),(min-width:851px) and (max-width:1040px){
+  .auth-form-card .setup-grid{grid-template-columns:minmax(0,1fr)}
+  .auth-form-card .setup-section{padding:14px}
+  .auth-form-card h2{font-size:26px}
+  #authScreen .auth-main{padding-inline:16px}
+  .auth-form-card .auth-remember-row{font-size:13px}
 }
 
 /* Remote support stays usable at the narrower widths of the desktop WebView. */

@@ -26,24 +26,15 @@ Sistema previsto: Windows 10/11 o Windows Server 2019 e successivi, x64.
 Per il servizio automatico è richiesto .NET Framework 4.8, mantenuto aggiornato
 con il sistema operativo.
 
-1. Eseguire `SmartAssist-Setup-<versione>-windows-x64.exe`.
-2. Scegliere uso su singola postazione oppure server LAN del negozio.
-3. Per una nuova installazione con i dati esistenti, selezionare lo ZIP di
-   importazione **prima del primo avvio**. Il setup verifica struttura e digest;
-   il gestionale migra una copia del database.
-4. Completare il primo accesso nel browser, impostare la password e MFA.
-5. Verificare clienti e interventi; impostare intestazione, recapiti e operatori
-   del punto vendita. Il pacchetto contiene la configurazione del negozio d'origine.
+1. Verifica versione, SHA-256 e stato della firma del setup. Usa le anteprime solo in collaudo.
+2. Avvia `SmartAssist-Setup-<versione>-windows-x64.exe`. Scegli una postazione singola oppure il server LAN del negozio.
+3. Solo su una nuova installazione, prima di inizializzare l’archivio, puoi selezionare lo ZIP privato di importazione. Il setup verifica struttura e digest e migra una copia. Lascia vuoto il campo per partire da un archivio nuovo. Il backup cifrato `.bsa` si ripristina dal gestionale.
+4. Avvia il servizio e apri **SmartAssist** sulla macchina che ospita i dati. Il collegamento esegue `SmartAssist.exe` con WebView2. Se richiesto, completa la procedura guidata per il negozio e il primo amministratore e configura il secondo fattore. Vedi [Primo avvio e accesso](MANUALE.md#primo-avvio-e-accesso).
+5. Verifica intestazione, utenti e permessi. Prova la stampa con una scheda fittizia. In LAN configura DNS e HTTPS sul reverse proxy prima di aprire `/smartassist/` dalle altre postazioni. Il servizio resta in ascolto locale.
 
-Il server Windows usa un servizio SCM reale tramite WinSW e il collegamento
-desktop apre il gestionale nel browser. Il setup e gli aggiornamenti conservano
-dati e configurazione. Il collaudo comprende riavvio del PC e ripristino di un backup.
+**Aggiornamento.** Prima di aggiornare salva un backup e verifica di poterlo ripristinare in ambiente separato. Avvisa tutte le postazioni e chiudi il gestionale. Esegui il setup sulla macchina che ospita il servizio. Il setup riconosce l’installazione e riutilizza dati e configurazione. Il servizio Store distribuisce anche l’interfaccia. Dopo l’aggiornamento riapri SmartAssist, ricarica le pagine LAN, verifica accesso, anagrafiche, impostazioni e stampa e prova un riavvio del PC. Se parte la procedura iniziale su un archivio esistente, fermati e verifica installazione e indirizzo.
 
-Per la LAN configurare nome DNS e HTTPS sul reverse proxy del server. Il backend
-resta su loopback. La modalità Standalone usa il loopback della stessa postazione
-e non richiede un dominio pubblico. I percorsi, le credenziali iniziali protette e
-i comandi del gestore sono descritti in
-[infra/deploy/windows](../infra/deploy/windows/README.md).
+Consulta [la guida Windows](../infra/deploy/windows/README.md) per percorsi, servizio e conservazione dei dati.
 
 ## 3. Server teleassistenza su Windows
 
@@ -166,10 +157,10 @@ eseguibili esatti che verranno consegnati.
 
 ## 6. Portale download (`rd.bisped.net` o `/assistenza/`)
 
-Copiare il modulo [bisped-downloads](../distribution/bisped-downloads/README.md)
-nella radice web configurata (come `rd.bisped.net` oppure `/assistenza/`).
-Configurare l'archivio privato delle release fuori dalla cartella pubblica.
-La pagina legge il catalogo firmato e mostra automaticamente le ultime versioni di
-Lite, Technician e SmartAssist, rimandando a GitHub per il codice sorgente.
+Installa il modulo [bisped-downloads](../distribution/bisped-downloads/README.md)
+e configura il server web affinché esponga solo la sottocartella `public/`.
+Tieni l’archivio delle release fuori dalla radice pubblica.
+Il sito legge il catalogo e indica versione, canale e stato della firma per ogni
+download. La firma del catalogo e quella dei singoli eseguibili sono verifiche distinte.
 
 Gli archivi dati privati dei punti vendita restano sempre separati dai pacchetti pubblici.

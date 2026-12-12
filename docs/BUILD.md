@@ -39,11 +39,11 @@ powershell -NoProfile -File scripts/build-server.ps1 -Mode Production -Product A
 server remoto. Gli output sono i setup `SmartAssist-Setup-<version>-windows-x64.exe`
 e `BirdeskServer-Setup-<version>-windows-x64.exe`.
 
-Per firmare i prodotti impostare nel processo di build `BIRDESK_SIGNING_THUMBPRINT`
-(Certum Open Source / SimplySign / Windows Certificate Store) oppure le variabili
-`BIRDESK_SIGNING_PFX_BASE64` e `BIRDESK_SIGNING_PFX_PASSWORD`. Non salvarli nei sorgenti.
-`-Mode Development` produce pacchetti marcati `UNSIGNED-DEVELOPMENT` per prove locali.
-Le build ufficiali su GitHub Actions supportano anche SignPath Foundation.
+In modalità `Production` la firma Authenticode richiede un certificato disponibile tramite `BIRDESK_SIGNING_THUMBPRINT` nell’archivio di Windows oppure un PFX fornito al solo processo di build con `BIRDESK_SIGNING_PFX_BASE64` e `BIRDESK_SIGNING_PFX_PASSWORD`. Mantieni il materiale di firma fuori dai sorgenti, dai pacchetti e dai log.
+
+La verifica aziendale Microsoft è in corso. L’integrazione Artifact Signing richiede ancora il profilo e il collaudo del processo di firma. Vedi la [politica di firma](../CODE_SIGNING_POLICY.md).
+
+Per le prove usa `-Mode Development`. Il nome dei pacchetti contiene `UNSIGNED-DEVELOPMENT`. Conserva la distinta di build e identifica il file provato con il suo SHA-256.
 
 Il setup viene generato dai file in `infra/deploy/windows/`. La build ricompila
 il portale e lo incorpora negli eseguibili Rust; non distribuisce Node come

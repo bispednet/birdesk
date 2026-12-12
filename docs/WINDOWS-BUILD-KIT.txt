@@ -28,5 +28,6 @@ CMake, vcpkg e Inno Setup 6.3+) sono elencati in docs/BUILD.md.
 
 - `-Mode Development` genera anteprime marcate UNSIGNED-DEVELOPMENT.
 - `-Mode Production` firma gli eseguibili tramite BIRDESK_SIGNING_THUMBPRINT
-  (Certum/SimplySign/Windows Store) oppure BIRDESK_SIGNING_PFX_BASE64 +
-  BIRDESK_SIGNING_PFX_PASSWORD (o tramite pipeline GitHub Actions + SignPath).
+  (archivio certificati di Windows) oppure BIRDESK_SIGNING_PFX_BASE64 +
+  BIRDESK_SIGNING_PFX_PASSWORD nel processo di build.
+  Per lo stato di Microsoft Artifact Signing vedere CODE_SIGNING_POLICY.md.

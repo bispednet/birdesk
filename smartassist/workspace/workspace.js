@@ -43,7 +43,13 @@ window.BirdeskWorkspace = (function () {
 
   function notify(message, type = 'success') {
     const toast = byId('toast');
-    toast.textContent = message; toast.className = 'toast ' + type; toast.hidden = false;
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.setAttribute('aria-label', isEn() ? 'Dismiss message' : 'Chiudi messaggio');
+    dismiss.textContent = '×';
+    dismiss.addEventListener('click', () => { clearTimeout(toastTimer); toast.hidden = true; });
+    toast.replaceChildren(document.createTextNode(message), dismiss);
+    toast.className = 'toast ' + type; toast.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, type === 'error' ? 10000 : 5500);
   }
 
@@ -198,6 +204,7 @@ window.BirdeskWorkspace = (function () {
     renderReportsShell();
     renderSharedModals();
     BirdeskAdmin.init();
+    BirdeskAuth.bindPasswordToggle('resetToggleConfirm', 'resetPwConfirm');
     BirdeskInbox.init();
     BirdeskCustomers.init();
     document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => switchView(button.dataset.view)));
@@ -288,6 +295,7 @@ window.BirdeskWorkspace = (function () {
     if (recoveryMustAcknowledge) { notify(isEn() ? 'Save the recovery codes and confirm before continuing.' : 'Salva i codici di recupero e conferma prima di proseguire.'); return; }
     if (enrollmentRequired()) next = 'security';
     if (!['repairs', 'customers', 'tickets', 'reports', 'remote', 'security'].includes(next)) return;
+    if (view === 'security' && next !== 'security') BirdeskAuth.maskFields(byId('securityView'));
     view = next;
     document.querySelectorAll('.view-panel').forEach(p => p.style.display = 'none');
     byId(next + 'View').style.display = 'block';
@@ -693,6 +701,7 @@ window.BirdeskWorkspace = (function () {
   }
 
   function activateSecurityTab(tab) {
+    BirdeskAuth.maskFields(byId('securityView'));
     const allowed = C.isAdmin(user) && !enrollmentRequired()
       ? ['general', 'users', 'account', 'archive', 'audit']
       : (enrollmentRequired() ? ['account'] : ['general', 'account']);
@@ -714,8 +723,12 @@ window.BirdeskWorkspace = (function () {
     const en = isEn();
     box.innerHTML = `<p class="field-help">${en ? 'Loading activity log…' : 'Caricamento registro attività…'}</p>`;
     try {
-      const res = await authApi('/audit-events');
-      const items = Array.isArray(res) ? res : (res.items || []);
+      const store = BirdeskAuth.capabilities?.vps_auth_required === false;
+      const res = await authApi(store ? '/audit-events' : '/audit');
+      const rows = Array.isArray(res) ? res : (res.items || []);
+      const items = store ? rows : rows.map(ev => ({
+        created: Number(ev.at) * 1000, actor: ev.actor, action: ev.event, target: ev.subject
+      }));
       if (!items.length) {
         box.innerHTML = `<p class="field-help">${en ? 'No recorded events yet.' : 'Nessuna attività registrata.'}</p>`;
         return;
@@ -732,7 +745,7 @@ window.BirdeskWorkspace = (function () {
     const en = isEn();
     const admin = C.isAdmin(user);
     const mustMfa = enrollmentRequired();
-    const isDesktop = Boolean(window.__BIRDESK_DESKTOP_APP__);
+    const isDesktop = Boolean(window.__BIRDESK_DESKTOP_APP__ || window.chrome?.webview);
     const curLang = window.BirdeskI18n?.get?.() || 'it';
     const curTheme = window.BirdeskTheme?.get?.() || 'dark';
     const curPageSize = window.BirdeskI18n?.getDefaultPageSize?.() || 25;
@@ -808,7 +821,7 @@ window.BirdeskWorkspace = (function () {
           <div class="options-pane" data-opt-pane="account" ${securityTab !== 'account' ? 'hidden' : ''}>
             <div class="security-grid">
               <section class="panel security-card"><div class="security-icon">${icon('shield', 28)}</div><h2>${en ? 'Two-Factor Authentication (2FA)' : 'Accesso protetto (2FA)'}</h2><p id="mfaStatus">${en ? 'Checking 2FA status…' : 'Verifica del secondo fattore…'}</p><div id="mfaControls"></div></section>
-              <section class="panel security-card"><div class="security-icon">${icon('people', 28)}</div><h2>${esc(user?.name || (en ? 'Your account' : 'Il tuo account'))}</h2><p>${admin ? (en ? 'Administrator · full control of shop archive, customers, options and staff.' : 'Amministratore · gestione completa del negozio, anagrafiche, archivi e operatori.') : (en ? 'Technician · repair tickets, customers and remote sessions.' : 'Tecnico · interventi, anagrafiche e sessioni remote.')}</p><p class="field-help">${en ? 'Permissions are enforced server-side on every API request.' : 'I permessi vengono verificati sul server del negozio ad ogni operazione.'}</p>${admin && !mustMfa ? `<button class="btn btn-secondary" id="shopSettingsButton">${en ? 'Edit shop details (Modal)' : 'Finestra dati laboratorio'}</button>` : ''}<a class="text-button" href="/smartassist/track.html" target="_blank" rel="noopener">${en ? 'Open customer tracking portal ↗' : 'Apri tracciamento clienti ↗'}</a></section>
+              <section class="panel security-card"><div class="security-icon">${icon('people', 28)}</div><h2>${esc(user?.name || (en ? 'Your account' : 'Il tuo account'))}</h2><p>${admin ? (en ? 'Administrator · full control of shop archive, customers, options and staff.' : 'Amministratore · gestione completa del negozio, anagrafiche, archivi e operatori.') : (en ? 'Technician · repair tickets, customers and remote sessions.' : 'Tecnico · interventi, anagrafiche e sessioni remote.')}</p><p class="field-help">${en ? 'Permissions are enforced server-side on every API request.' : 'I permessi vengono verificati sul server del negozio ad ogni operazione.'}</p>${admin && !mustMfa ? `<button class="btn btn-secondary" id="shopSettingsButton">${en ? 'Edit shop details' : 'Modifica dati del negozio'}</button>` : ''}${isDesktop && location.protocol !== 'https:' ? '' : `<a class="text-button" href="/smartassist/track.html" target="_blank" rel="noopener">${en ? 'Open customer tracking portal ↗' : 'Apri tracciamento clienti ↗'}</a>`}</section>
             </div>
             <div id="securityResult" class="panel recovery-panel" hidden></div>
             <section class="panel security-card account-password"><h2>${en ? 'Change your password' : 'Cambia la tua password'}</h2><p>${en ? 'Use at least 10 characters (maximum 72 UTF-8 bytes). Changing the password signs your account out on every device.' : 'Usa almeno 10 caratteri (massimo 72 byte UTF-8). Il cambio password disconnette il tuo account da tutti i dispositivi.'}</p><form id="changePasswordForm"><div class="form-grid"><div class="form-group"><label for="currentPassword">${en ? 'Current password' : 'Password attuale'}</label><input id="currentPassword" type="password" autocomplete="current-password" required></div><div class="form-group"><label for="newPassword">${en ? 'New password' : 'Nuova password'}</label><input id="newPassword" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></div><div class="form-group"><label for="confirmPassword">${en ? 'Confirm new password' : 'Conferma nuova password'}</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></div></div><p id="changePasswordError" class="form-error" role="alert"></p><button class="btn btn-primary" type="submit">${en ? 'Change password and sign out' : 'Cambia password ed esci'}</button></form></section>
@@ -838,7 +851,9 @@ window.BirdeskWorkspace = (function () {
       try { window.chrome?.webview?.postMessage(JSON.stringify({ type: 'service', action: 'dialog' })); } catch {}
     });
     byId('desktopSvcRestartBtn')?.addEventListener('click', () => {
-      try { window.chrome?.webview?.postMessage(JSON.stringify({ type: 'service', action: 'restart' })); } catch {}
+      if (!confirm(en ? 'Restart SmartAssist? All workstations will briefly lose their connection. Save your changes first.' : 'Riavviare SmartAssist? Tutte le postazioni perderanno temporaneamente la connessione. Salva prima le modifiche.')) return;
+      try { window.chrome.webview.postMessage(JSON.stringify({ type: 'service', action: 'restart' })); }
+      catch { notify(en ? 'Could not send the restart request.' : 'Impossibile inviare il comando di riavvio.', 'error'); }
     });
     byId('inlineShopForm')?.addEventListener('submit', singleSubmission(async () => {
       const saveBtn = byId('saveInlineShopBtn');
@@ -861,6 +876,8 @@ window.BirdeskWorkspace = (function () {
           if (typeof loadMetadata === 'function') await loadMetadata();
           notify(en ? 'Shop details saved.' : 'Dati del laboratorio salvati.');
         }
+      } catch (error) {
+        if (stillCurrent()) notify(error.message, 'error');
       } finally {
         saveBtn.disabled = false;
       }
@@ -883,6 +900,7 @@ window.BirdeskWorkspace = (function () {
       notify(tr('opt_saved', 'Preferenze salvate.'));
     });
     byId('shopSettingsButton')?.addEventListener('click', openShopModal);
+    for (const id of ['currentPassword', 'newPassword', 'confirmPassword']) BirdeskAuth.bindPasswordToggle(id + 'Toggle', id);
     byId('changePasswordForm').addEventListener('submit', changePassword);
 
     try {
@@ -982,6 +1000,7 @@ window.BirdeskWorkspace = (function () {
       panel.hidden = false;
       panel.innerHTML = `<div class="section-heading"><div><h2>${en ? 'Shop Archive & Store Mode' : 'Archivio Negozio & Modalità'} (${esc(isStandalone ? 'Standalone' : (en ? 'LAN Server' : 'Rete LAN'))})</h2><p>${en ? 'Listen:' : 'Ascolto:'} <strong class="mono">${esc(info.http_bind)}</strong> · URL: <strong class="mono">${esc(info.public_url)}</strong> · ${Number(info.stats?.customers || 0)} ${en ? 'customers' : 'clienti'} · ${Number(info.stats?.repairs || 0)} ${en ? 'repairs' : 'schede'} · ${Number(info.stats?.users || 0)} ${en ? 'operators' : 'operatori'}${info.data_dir ? ` · ${en ? 'Folder' : 'Cartella'}: <span class="mono">${esc(info.data_dir)}</span>` : ''}</p></div></div>${adminBlock}`;
 
+      for (const id of ['exportPassphrase', 'importPassphrase']) BirdeskAuth.bindPasswordToggle(id + 'Toggle', id);
       byId('storeExportForm')?.addEventListener('submit', singleSubmission(exportStoreArchive));
       byId('storeImportForm')?.addEventListener('submit', singleSubmission(importStoreArchive));
       byId('storeModeSelect')?.addEventListener('change', () => {
@@ -1178,9 +1197,20 @@ window.BirdeskWorkspace = (function () {
         case 'device-connect': {
           if (launching) break;
           const device = devices.find(row => row.id === d.id);
-          resetConnection();
+          if (!device) break;
+          const sameCustomer = device.customer_id && device.customer_id === selectedCustomer?.id;
+          if (sameCustomer && !lastLaunch) {
+            clearLaunchStatus();
+            byId('rememberCustomer').checked = false;
+          } else {
+            const draft = launchSource || selectedCustomer || byId('connectionNote').value.trim();
+            if (draft && !lastLaunch && !confirm(en
+              ? 'Use the directory entry for this device? This clears the current customer, ticket link and note from the form.'
+              : 'Usare i dati della rubrica per questo dispositivo? Il modulo perderà il cliente attuale, il collegamento alla scheda e la nota.')) break;
+            resetConnection();
+            setLaunchCustomer(device.customer_id ? { id: device.customer_id, name: device.customer_name } : null);
+          }
           byId('remoteId').value = d.id;
-          setLaunchCustomer(device?.customer_id ? { id: device.customer_id, name: device.customer_name } : null);
           byId('remoteId').scrollIntoView({ block: 'center' });
           byId('connectSubmit').focus();
           break;
@@ -1202,6 +1232,12 @@ window.BirdeskWorkspace = (function () {
 
   function closeModal(id) {
     const modal = byId(id); if (!modal) return; modal.classList.remove('active');
+    BirdeskAuth.maskFields(modal);
+    if (id === 'resetUserPwModal') {
+      byId('resetPwInput').value = '';
+      byId('resetPwConfirm').value = '';
+    }
+    if (id === 'userModal') byId('userEditPassword').value = '';
     if (id === 'ticketModal') BirdeskInbox.dismiss();
     if (id === 'customerEditModal') BirdeskCustomers.suspend();
     if (id === 'editModal' || id === 'wizardModal') {

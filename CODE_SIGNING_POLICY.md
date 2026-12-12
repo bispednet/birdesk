@@ -1,86 +1,38 @@
-# Code Signing Policy — Birdesk & SmartAssist
+# Birdesk e SmartAssist · Firma degli eseguibili Windows
 
-*English version followed by Italian translation / Versione inglese seguita dalla traduzione italiana.*
-
----
-
-## English
-
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-This policy governs the Authenticode code signing of official Windows binaries published for **Birdesk** and **SmartAssist** from the public repository [`bispednet/birdesk`](https://github.com/bispednet/birdesk), maintained by **BISPED** (`bisp&d s.r.l.`).
-
-### Team Roles and Members
-
-| Role | GitHub Account / Member | Responsibilities |
-|---|---|---|
-| **Maintainers / Committers** | `bispednet` | Author, review, and merge source changes; maintain CI build workflows. |
-| **Reviewers** | `bispednet` | Verify commit cleanliness, source packaging checks, and automated test results. |
-| **Approvers** | `bispednet` | Sole account authorized to approve official code signing requests and publish releases. |
-
-### Privacy Policy
-
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
-
-Please read the full privacy policy at [PRIVACY.md](PRIVACY.md) and online at https://rd.bisped.net/privacy.php?lang=en.
-
-### Signed Artifacts
-
-When signed releases are published, Windows Authenticode signatures apply exclusively to binaries compiled directly from clean commits in `bispednet/birdesk`:
-
-- `birdesk-lite-<version>-windows-x64*.exe`
-- `birdesk-technician-<version>-windows-x64*.exe`
-- `SmartAssist-Setup-<version>-windows-x64*.exe`
-- `BirdeskServer-Setup-<version>-windows-x64*.exe`
-- First-party DLL and PowerShell helper payloads bundled inside the official release pipeline
-
-Development preview builds produced without a verified signing certificate are explicitly labeled `UNSIGNED-DEVELOPMENT` in both filenames and build manifests.
-
-### Build Provenance & Signing Workflows
-
-1. **SignPath Foundation (Open Source Program)**:
-   Official GitHub Actions builds submit immutable artifacts directly from verified repository commits, subject to manual maintainer approval before signing.
-2. **Certum Open Source / SimplySign Cloud Token**:
-   Local operator builds using `BIRDESK_SIGNING_THUMBPRINT` with SHA-256 and RFC 3161 timestamping (`http://time.certum.pl`, overridable via `BIRDESK_TIMESTAMP_URL`).
-3. **Ephemeral PFX Secret**:
-   Process-scoped `BIRDESK_SIGNING_PFX_BASE64` and `BIRDESK_SIGNING_PFX_PASSWORD` cleared from child build processes before compiling third-party dependencies.
-
----
+[Italiano](#italiano) · [English](#english)
 
 ## Italiano
 
-Firma gratuita del codice fornita da [SignPath.io](https://signpath.io), certificato emesso da [SignPath Foundation](https://signpath.org).
+BISP&D S.R.L. mantiene [bispednet/birdesk](https://github.com/bispednet/birdesk). L’account `bispednet` cura lo sviluppo, verifica sorgenti e test ed è l’unico autorizzato ad approvare la firma e la pubblicazione delle release ufficiali.
 
-Questa policy disciplina la firma Authenticode dei file eseguibili Windows ufficiali di **Birdesk** e **SmartAssist** generati dal repository pubblico [`bispednet/birdesk`](https://github.com/bispednet/birdesk).
+**Stato al 12 dicembre 2026.** La convalida dell’identità aziendale per Microsoft Artifact Signing è in corso. La configurazione del profilo Public Trust e la prova della firma restano da completare. Consulta la [procedura Microsoft](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) per i passaggi del portale.
 
-### Ruoli del team e membri
+### Chi scarica
 
-| Ruolo | Account GitHub / Membro | Responsabilità |
-|---|---|---|
-| **Maintainer / Committer** | `bispednet` | Sviluppo, revisione e aggiornamento dei sorgenti e delle pipeline CI. |
-| **Reviewer** | `bispednet` | Verifica integrità del codice, controllo assenza dati privati ed esito test automatici. |
-| **Approver** | `bispednet` | Unico responsabile autorizzato ad approvare le richieste di firma e pubblicare le release. |
+- Controlla canale, versione e indicazione di firma del singolo file nella [pagina dei download](https://rd.bisped.net/). Le anteprime `UNSIGNED-DEVELOPMENT` sono destinate alle prove.
+- Confronta lo SHA-256 per identificare il file. Verifica separatamente nelle proprietà di Windows il firmatario e la validità della firma digitale. Il digest da solo non identifica l’autore.
+- Se manca una firma dichiarata o il digest è diverso, sospendi l’installazione e segnala prodotto, versione e origine del download. Escludi dati dei clienti e codici personali.
 
-### Informativa sulla privacy
+### Chi pubblica
 
-Questo programma non trasferisce alcuna informazione ad altri sistemi in rete, se non su specifica richiesta dell'utente o della persona che lo installa o lo utilizza (*"This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it"*).
+1. Compila da una revisione pulita e verificata. Registra commit, versione, modalità di build ed esito del collaudo. Escludi gli archivi dei negozi.
+2. In produzione firma con Authenticode i componenti proprietari previsti dalla build, i client Lite e Technician e i setup SmartAssist e Birdesk Server. Usa SHA-256 e marcatura temporale RFC 3161. Gli script correnti accettano il riferimento a un certificato Windows o un PFX fornito al processo. Istruzioni in [BUILD.md](docs/BUILD.md).
+3. Verifica il risultato su Windows, calcola l’hash dei file finali e completa il collaudo degli stessi file prima della pubblicazione. Imposta lo stato di firma per ogni artefatto. La firma del catalogo riguarda il catalogo stesso.
+4. Custodisci separatamente materiale di firma e dati operativi. Vedi [Privacy](PRIVACY.md).
 
-L'informativa completa è disponibile in [PRIVACY.md](PRIVACY.md) e online su https://rd.bisped.net/privacy.php.
+## English
 
-### File coperti da firma digitale
+BISP&D S.R.L. maintains [bispednet/birdesk](https://github.com/bispednet/birdesk). The `bispednet` account maintains the source, reviews changes and tests, and is the sole approver for official signing and publication.
 
-Le firme Authenticode ufficiali si applicano esclusivamente ai binari compilati da commit puliti di `bispednet/birdesk`:
+**Status on 12 December 2026.** Microsoft Artifact Signing identity validation is pending. The Public Trust profile and signing workflow still need to be configured and tested. See the [Microsoft quickstart](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart).
 
-- `birdesk-lite-<version>-windows-x64*.exe`
-- `birdesk-technician-<version>-windows-x64*.exe`
-- `SmartAssist-Setup-<version>-windows-x64*.exe`
-- `BirdeskServer-Setup-<version>-windows-x64*.exe`
-- Librerie DLL e script PowerShell di prima parte inclusi nel pacchetto ufficiale
+### Downloading a file
 
-Le build di anteprima non firmate riportano esplicitamente il suffisso `UNSIGNED-DEVELOPMENT` nel nome del file e nei manifest.
+Check the channel, version and signing status on the [download page](https://rd.bisped.net/?lang=en). Use `UNSIGNED-DEVELOPMENT` previews for testing only. Match the published SHA-256 to identify the file. Check the Windows signature and publisher separately. Stop if a promised signature is missing or the digest differs. Report the product, version and source without personal or customer data.
 
-### Flussi di compilazione e firma supportati
+### Publishing a release
 
-1. **SignPath Foundation (Programma Open Source)**: compilazione automatica su GitHub Actions da commit verificati, con approvazione manuale del maintainer.
-2. **Certum Open Source / SimplySign**: firma locale tramite `BIRDESK_SIGNING_THUMBPRINT` con SHA-256 e marca temporale RFC 3161 (`http://time.certum.pl`).
-3. **Certificato PFX effimero**: variabili di processo `BIRDESK_SIGNING_PFX_BASE64` e `BIRDESK_SIGNING_PFX_PASSWORD` rimosse dall'ambiente prima di compilare le dipendenze.
+Build from a clean, reviewed commit. Record the revision, build mode, version and test outcomes. Exclude shop data. For production, use Authenticode with SHA-256 and RFC 3161 timestamps for the applicable first-party payloads, Lite and Technician clients, SmartAssist and Birdesk Server installers. The current [build scripts](docs/BUILD.md) use the Windows certificate store or a process-supplied PFX. Keep signing material private.
+
+Verify each signed file on Windows, hash the final outputs and complete acceptance testing against those exact files. Record digital signature status per artifact. Catalog signatures cover the catalog itself. See the [privacy policy](PRIVACY.md).

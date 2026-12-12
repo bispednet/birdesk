@@ -49,6 +49,38 @@ constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 12;
 constexpr UINT WM_APP_BIRDESK_LAUNCH_FAILED = WM_APP + 13;
 constexpr UINT_PTR kSvcRefreshTimerId = 1;
 
+// The workspace print stylesheet displays only the active A4 receipt.
+// Share the same action between the File menu and the keyboard shortcut.
+constexpr wchar_t kReceiptPrintHandler[] = LR"js(
+(() => {
+    if (window !== window.top) return;
+    function printReceipt() {
+        const workspace = document.getElementById('workspace');
+        if (workspace && !workspace.hidden &&
+            workspace.querySelector('#doubleReceiptModal.active #doubleReceiptContent .receipt-half')) {
+            window.print();
+            return;
+        }
+        const message = window.BirdeskI18n?.get?.() === 'en'
+            ? 'Open a receipt from Interventions before printing.'
+            : 'Apri una ricevuta dalla sezione Interventi prima di stampare.';
+        if (workspace && !workspace.hidden && window.BirdeskWorkspace?.notify) {
+            window.BirdeskWorkspace.notify(message, 'error');
+        } else {
+            window.alert(message);
+        }
+    }
+    window.addEventListener('smartassist-print-receipt', printReceipt);
+    window.addEventListener('keydown', event => {
+        if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'p'
+            && document.getElementById('workspace')) {
+            event.preventDefault();
+            if (!event.repeat) printReceipt();
+        }
+    }, true);
+})();
+)js";
+
 struct AppConfig {
     std::wstring appDir;
     std::wstring targetUrl = L"http://127.0.0.1:8095/smartassist/";
@@ -531,6 +563,16 @@ std::wstring PowerShell64Path() {
     return std::wstring(sysDir) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
 }
 
+// Requests from the WebView are confirmed in the workspace itself.
+bool ConfirmServiceInterruption(HWND owner, bool restart) {
+    if (g_serviceActionBusy) return false;
+    const wchar_t* message = restart
+        ? L"Riavviare il servizio SmartAssist?\n\nIl gestionale si ricaricher\u00E0. Salva prima le modifiche su tutte le postazioni del negozio."
+        : L"Fermare il servizio SmartAssist?\n\nIl gestionale rester\u00E0 indisponibile per tutte le postazioni fino al prossimo avvio del servizio. Salva prima le modifiche.";
+    return MessageBoxW(owner, message, L"SmartAssist - Servizio Windows",
+                       MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+
 void RunServiceActionAsync(const std::wstring& actionName) {
     if (g_serviceActionBusy) return;
     g_serviceActionBusy = true;
@@ -753,8 +795,13 @@ LRESULT CALLBACK SvcDialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         case WM_COMMAND: {
             int id = LOWORD(wParam);
             if (id == IDC_SVC_START) { RunServiceActionAsync(L"Start"); UpdateServiceDialogStatus(); }
-            else if (id == IDC_SVC_RESTART) { RunServiceActionAsync(L"Restart"); UpdateServiceDialogStatus(); }
-            else if (id == IDC_SVC_STOP) { RunServiceActionAsync(L"Stop"); UpdateServiceDialogStatus(); }
+            else if (id == IDC_SVC_RESTART || id == IDC_SVC_STOP) {
+                const bool restart = id == IDC_SVC_RESTART;
+                if (ConfirmServiceInterruption(hwnd, restart)) {
+                    RunServiceActionAsync(restart ? L"Restart" : L"Stop");
+                    UpdateServiceDialogStatus();
+                }
+            }
             else if (id == IDC_SVC_REFRESH) { UpdateServiceDialogStatus(); }
             else if (id == IDC_SVC_OPEN_DATA) {
                 ShellExecuteW(hwnd, L"open", g_cfg.dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -872,6 +919,7 @@ void SetupWebViewHandlers() {
         L"if (document.documentElement) { document.documentElement.classList.add('desktop-app'); }"
         L"else { document.addEventListener('DOMContentLoaded', function() { if (document.documentElement) document.documentElement.classList.add('desktop-app'); }, { once: true }); }",
         nullptr);
+    g_webview->AddScriptToExecuteOnDocumentCreated(kReceiptPrintHandler, nullptr);
 
     EventRegistrationToken tok{};
     g_webview->add_NavigationStarting(
@@ -1048,7 +1096,7 @@ void BuildMainMenu(HWND hwnd) {
 
     HMENU fileMenu = CreatePopupMenu();
     AppendMenuW(fileMenu, MF_STRING, IDM_FILE_NEW_INTAKE, L"&Nuovo ingresso apparato\tAlt+N");
-    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_PRINT, L"&Stampa vista / Ricevuta\tCtrl+P");
+    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_PRINT, L"&Stampa ricevuta aperta\tCtrl+P");
     AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(fileMenu, MF_STRING, IDM_FILE_RELOAD, L"&Ricarica\tF5");
     AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
@@ -1143,7 +1191,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         case WM_COMMAND: {
             switch (LOWORD(wParam)) {
                 case IDM_FILE_NEW_INTAKE: ExecWebScript(L"window.openWizard?.();"); break;
-                case IDM_FILE_PRINT: ExecWebScript(L"window.print();"); break;
+                case IDM_FILE_PRINT:
+                    ExecWebScript(L"window.dispatchEvent(new Event('smartassist-print-receipt'));");
+                    break;
                 case IDM_FILE_RELOAD:
                     if (g_appLoaded && g_webview) g_webview->Reload();
                     else StartReadinessProbe(5000);
@@ -1160,7 +1210,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 case IDM_OPT_ARCHIVE: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('archive');"); break;
                 case IDM_OPT_AUDIT: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('audit');"); break;
                 case IDM_SVC_MANAGER: ShowServiceDialog(); break;
-                case IDM_SVC_RESTART: RunServiceActionAsync(L"Restart"); break;
+                case IDM_SVC_RESTART:
+                    if (ConfirmServiceInterruption(hwnd, true)) RunServiceActionAsync(L"Restart");
+                    break;
                 case IDM_SVC_DATADIR: ShellExecuteW(hwnd, L"open", g_cfg.dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
                 case IDM_HELP_UPDATES: CheckForUpdatesAsync(); break;
                 case IDM_HELP_ABOUT: {
@@ -1186,7 +1238,13 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         case WM_APP_SERVICE_DONE:
             g_serviceActionBusy = false;
             UpdateServiceDialogStatus();
-            if (wParam == 1 || wParam == 2) {
+            if (lParam != ERROR_SUCCESS) {
+                const bool cancelled = lParam == ERROR_CANCELLED;
+                MessageBoxW(g_hwndSvcDlg ? g_hwndSvcDlg : hwnd,
+                    cancelled ? L"Operazione annullata. Il gestionale resta aperto."
+                              : L"Operazione non completata. Verifica lo stato del servizio e riprova.",
+                    L"SmartAssist - Servizio Windows", MB_OK | (cancelled ? MB_ICONINFORMATION : MB_ICONWARNING));
+            } else if (wParam == 1 || wParam == 2) {
                 StartReadinessProbe(15000);
             }
             return 0;

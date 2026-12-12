@@ -28,10 +28,11 @@ e avvio quando le rileva.
 
 ### Prima installazione
 
-1. Avviare il setup firmato della release e scegliere la modalita. SmartAssist
-   standalone ascolta solo `127.0.0.1:8095`; il collegamento apre
-   `http://127.0.0.1:8095/smartassist/` nel browser. In modalita LAN il listener
-   resta locale e serve un ingresso HTTPS nativo configurato separatamente.
+1. Scegliere la modalità nel setup. Su una postazione singola il servizio
+   SmartAssist ascolta su `127.0.0.1:8095`. Il collegamento apre l'applicazione
+   Windows `SmartAssist.exe`, che usa Microsoft Edge WebView2. In modalità LAN
+   il servizio resta locale. Per le altre postazioni configurare un ingresso
+   HTTPS separato e aprire il percorso `/smartassist/` nel browser.
 2. Per LAN o server completo indicare l'origine HTTPS definitiva, senza percorso,
    query, credenziali o frammento. Per il relay indicare il nome DNS o IPv4 senza
    protocollo o porta. Il setup non configura DNS, certificati o firewall.
@@ -46,12 +47,12 @@ e avvio quando le rileva.
    relay non contiene un gestionale e non accetta un ZIP dati. Non si importa
    sopra un database gia inizializzato: non cancellare configurazione o chiavi
    per aggirare questo controllo.
-5. Leggere `FIRST-ACCESS.txt` nella directory del programma. Per SmartAssist le
-   credenziali iniziali sono in `initial-admin.txt` nella directory dati, leggibile
-   dall'amministratore. Per il server completo sono in `birdesk.env` nella stessa
-   directory dati. Non vengono mostrate nei log pubblici. Cambiare subito la
-   password iniziale, completare MFA quando richiesto e conservare i codici di
-   recupero. Eliminare `initial-admin.txt` dopo la sostituzione della password.
+5. Per SmartAssist, avviare il servizio e aprire il collegamento sulla macchina
+   che ospita i dati. Al primo accesso seguire la procedura guidata per creare
+   l'amministratore e configurare il negozio. Su un PC condiviso lasciare
+   disattivato l'accesso automatico. Per il server Birdesk consultare invece
+   `FIRST-ACCESS.txt`. Completare il secondo fattore se richiesto e conservare
+   separatamente i codici di recupero.
 6. Il servizio viene registrato solo dopo preparazione/importazione riuscita. La
    casella finale consente di avviarlo. Per LAN/server e inizialmente deselezionata:
    completare prima HTTPS e firewall. Il servizio ha avvio automatico ritardato;
@@ -163,8 +164,10 @@ The interactive setup optionally imports the separate private data ZIP **before
 first initialization/start**, validates its exact members, size and SHA-256, runs
 the Rust migration and verifies row counts. Existing databases/keys are never
 overwritten. Failed preparation stays private and cannot become the service data
-directory. The first-access file points the installing administrator to locally
-protected initial credentials. Change the initial password and enroll MFA.
+directory. For SmartAssist, start the service and open SmartAssist.exe on
+the host. The Windows application uses WebView2. Complete the first-run wizard
+to set up the shop and administrator. Leave automatic sign-in off on shared PCs.
+For Birdesk Server follow FIRST-ACCESS.txt. Complete MFA if prompted.
 
 TLS, DNS and firewall configuration are explicit deployment steps. Store listens
 on loopback8095; monolith HTTP on loopback8090. Configure native HTTPS ingress

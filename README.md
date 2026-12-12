@@ -56,9 +56,9 @@ See [docs/BUILD.md](docs/BUILD.md) for exact toolchain pins (Rust 1.100.1, Flutt
 
 ## Code Signing & Security Policy
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+Check each Windows download for its signing status. `UNSIGNED-DEVELOPMENT` marks a test build. Compare its SHA-256 with the published digest and check the publisher separately in Windows.
 
-Local and automated production builds also support Windows Authenticode signing via **Certum Open Source / SimplySign** (`BIRDESK_SIGNING_THUMBPRINT` with RFC 3161 SHA-256 timestamping) or ephemeral PFX credentials (`BIRDESK_SIGNING_PFX_BASE64`, `BIRDESK_SIGNING_PFX_PASSWORD`).
+Production builds use Windows Authenticode. Microsoft Artifact Signing is pending setup. The current build scripts support the Windows certificate store or a PFX supplied to the build process.
 
 - **Signing Policy & Team Roles:** [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)
 - **Privacy Policy (EN / IT):** [PRIVACY.md](PRIVACY.md) · https://rd.bisped.net/privacy.php?lang=en

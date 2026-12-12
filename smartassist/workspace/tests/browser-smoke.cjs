@@ -19,6 +19,81 @@ const remoteRequests = [];
 const account = () => ({user:{id:'U1',name:session==='lan'?'Tecnico demo':session,is_admin:true},csrf_token:'TEST-CSRF-ONLY',mfa_enrollment_required:session==='mfa',capabilities:{vps_auth_required:session==='managed',store_mode:session==='managed'?undefined:session==='lan'?'network':'standalone',mfa_enrollment_required:session==='mfa'}});
 const json = (res, value, status=200, headers={}) => {res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store',...headers});res.end(JSON.stringify(value));};
 const mime = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
+// Isolate mutable demo records from the original smoke scenarios.
+function menuFixtures() {
+ const customers=[
+  {id:'C1',name:'Officina Alfa',customer_type:'Azienda',mobile:'00000000',phone:'00000001',email:'qa@example.test',city:'Città QA',vat_no:'00000000000',total_repairs:2},
+  {id:'C2',name:'Beta Demo',customer_type:'Privato',mobile:'00000000',total_repairs:0}
+ ];
+ const repairs=Array.from({length:125},(_,i)=>({...repair(i+1),customer_name:customers[0].name,customer_type:customers[0].customer_type}));
+ const listRepair=({pin,...row})=>({...row,date:row.created_at});
+ const tickets=[ticket(1),{...ticket(2),status:'closed'}];
+ const billing={id:'S9',state:'closed',verification:'native',actual_seconds:1800,billing_status:'draft',billable_minutes:30,hourly_rate_cents:5000,customer_id:'C1',customer_name:customers[0].name,technician_name:'Tecnico QA',device_id:'QA-9000',started_at:'2026-12-05T10:00:00Z',ended_at:'2026-12-05T10:30:00Z'};
+ const match=(s,q)=>String(s).toLowerCase().includes(q.toLowerCase());
+ return (req,res,url,body)=>{
+  const p=url.pathname, q=url.searchParams.get('q')||'', method=req.method;
+  const send=(data,headers)=>{json(res,data,200,headers);return true;};
+  if(p==='/smartassist/api/meta')return send({shop:{name:'Laboratorio demo'},states:[{id:100,name:'Aperta'},{id:600,name:'Pronto'}],suggestions:{brands:{Tablet:['Marca QA']},defects:{Tablet:['Schermo']},accessories:{Tablet:['Custodia']},backup_options:['Foto']}});
+  if(p==='/smartassist/api/repairs'&&method==='GET'){
+   const offset=Number(url.searchParams.get('offset'))||0,limit=Number(url.searchParams.get('limit'))||25;
+   const rows=repairs.filter(r=>match(r.model,q)&&match(r.customer_name,url.searchParams.get('name')||'')&&match(r.mobile,url.searchParams.get('phone')||''));
+   return send(rows.slice(offset,offset+limit).map(listRepair),{'X-Total-Count':String(rows.length)});
+  }
+  const row=repairs.find(r=>p==='/smartassist/api/repairs/'+r.id);
+  if(row){
+   if(method==='PUT')Object.assign(row,body);
+   if(method==='DELETE')repairs.splice(repairs.indexOf(row),1);
+   return send(row);
+  }
+  if(p==='/smartassist/api/customers/check'){
+   const customer=customers.find(c=>c.mobile===url.searchParams.get('mobile'));
+   return send({exists:!!customer,customer,history:repairs.filter(r=>r.customer_id===customer?.id).slice(0,2).map(listRepair)});
+  }
+  if(p==='/smartassist/api/customers'){
+   if(method==='POST'){
+    const created={...body,id:'C'+(customers.length+1),total_repairs:0};
+    customers.push(created);return send(created);
+   }
+   return send(customers.filter(c=>match(c.name,q)));
+  }
+  const customer=customers.find(c=>p==='/smartassist/api/customers/'+c.id);
+  if(customer){if(method==='PUT')Object.assign(customer,body);return send(customer);}
+  if(p==='/smartassist/api/customers/C1/repairs')return send(repairs.slice(0,2).map(listRepair));
+  if(p==='/smartassist/api/customers/C2/repairs')return send([]);
+  if(p==='/birdesk/v2/customers/C3/external/danea'&&method==='PUT')return send({ok:true});
+  if(p==='/birdesk/v1/tickets'){
+   const status=url.searchParams.get('status');
+   const open=t=>!['closed','resolved'].includes(t.status);
+   const items=tickets.filter(t=>(!status||open(t)===(status==='open'))&&match(t.subject,q));
+   return send({items,total:items.length,open_count:tickets.filter(open).length,has_more:false});
+  }
+  if(p==='/birdesk/v1/tickets/T1/comments'&&method==='POST'){
+   tickets[0].comments.push({...body,author:'QA',created_at:'2026-12-05T11:00:00Z'});
+   return send({ok:true});
+  }
+  const selected=tickets.find(t=>p==='/birdesk/v1/tickets/'+t.id);
+  if(selected){if(method==='PATCH')selected.status=body.status;return send(selected);}
+  if(p==='/birdesk/v2/reports'){
+   const visible=!url.searchParams.get('customer_id')||url.searchParams.get('customer_id')===billing.customer_id;
+   const confirmed=visible&&billing.billing_status==='confirmed';
+   const summary={sessions:visible?1:0,actual_seconds:visible?1800:0,technician_clock_seconds:visible?1800:0,confirmed_sessions:confirmed?1:0,billable_minutes:confirmed?billing.billable_minutes:0,billable_amount_cents:confirmed?Math.round(billing.billable_minutes*billing.hourly_rate_cents/60):0};
+   return send({summary,entries:visible?[billing]:[],by_customer:visible?[{...summary,name:billing.customer_name}]:[],by_technician:visible?[{...summary,name:billing.technician_name}]:[]});
+  }
+  if(p==='/birdesk/v2/sessions/S9/billing'&&method==='PUT')return send(Object.assign(billing,body,{billing_note:body.note}));
+  if(p==='/birdesk/v2/sessions/S9/billing/confirm'&&method==='POST')return send(Object.assign(billing,{billing_status:'confirmed'}));
+  if(p==='/birdesk/v2/sessions/S9/customer'&&method==='PUT')return send(Object.assign(billing,body,{customer_name:customers.find(c=>c.id===body.customer_id)?.name}));
+  if(p==='/birdesk/v2/billing/exports/danea'&&method==='POST'){
+   billing.export_id='E1';return send({id:'E1',document_count:1,session_count:1});
+  }
+  if(p==='/birdesk/v2/reports/export.csv'||p==='/birdesk/v2/billing/exports/E1/xml'){
+   const csv=p.endsWith('.csv');
+   res.writeHead(200,{'Content-Type':csv?'text/csv':'application/xml','Content-Disposition':'attachment'});
+   res.end(csv?'id,minutes\nS9,45\n':'<Demo id="E1"/>');return true;
+  }
+  return false;
+ };
+}
+const menuRoute=menuFixtures();
 const server = http.createServer(async(req,res)=>{
  try {
   const url = new URL(req.url,'http://127.0.0.1'); const p=url.pathname;
@@ -27,6 +102,7 @@ const server = http.createServer(async(req,res)=>{
   requests.push({path:p,method:req.method,query:url.search,body});
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'");
   res.setHeader('Referrer-Policy','no-referrer');
+  if(session==='menu-checks'&&menuRoute(req,res,url,body))return;
   if(p==='/birdesk/v1/auth/me')return json(res,session?account():{error:'unauthorized'},session?200:401);
   if(p==='/birdesk/v1/auth/login'){session=body.username;return json(res,account());}
   if(p==='/birdesk/v1/auth/logout'){session='';return json(res,{ok:true});}
@@ -52,7 +128,13 @@ const server = http.createServer(async(req,res)=>{
    remoteRequests.push(item);return json(res,item);
   }
   if(p==='/birdesk/v2/sessions')return json(res,{items:remoteRequests,total:remoteRequests.length});
-  if(p==='/birdesk/v2/devices')return json(res,{items:[],total:0});
+  if(p==='/birdesk/v2/devices'){
+   const items=session==='managed' ? [
+    {id:'123456789',alias:'Banco A',customer_id:'C1',customer_name:'Fixture customer'},
+    {id:'222222222',alias:'Banco B',customer_id:'C2',customer_name:'Fixture B'}
+   ] : [];
+   return json(res,{items,total:items.length});
+  }
   if(p==='/birdesk/v2/reports')return json(res,{summary:{sessions:0,actual_seconds:0},entries:[],by_customer:[],by_technician:[]});
   if(p==='/birdesk/v1/tickets'){
    const offset=Number(url.searchParams.get('offset'))||0,limit=Number(url.searchParams.get('limit'))||50;
@@ -191,13 +273,38 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     await lan.evaluate(()=>{BirdeskI18n.set('it',true);BirdeskTheme.set('light');});
    }finally{session=prior;await lan.close();}
   });
+  await check('managed directory preserves the matching repair and asks before changing customer',async()=>{
+   const prior=session;session='managed';
+   const directory=await context.newPage();directory.on('pageerror',e=>pageErrors.push(e.message));
+   try{
+    await directory.goto(base+'/smartassist/');
+    await directory.locator('#repairsTableBody [data-action="open-remote"][data-repair-id="R1"]').click();
+    const use=id=>directory.locator('[data-action="device-connect"][data-id="'+id+'"]').click();
+    const note=directory.locator('#connectionNote'),id=directory.locator('#remoteId'),origin=directory.locator('#remoteOrigin');
+    await note.fill('Test del banco');
+    await use('123456789');
+    assert.equal(await id.inputValue(),'123456789');
+    assert.equal(await note.inputValue(),'Test del banco');
+    assert.ok(await origin.isVisible());
+    directory.once('dialog',d=>d.dismiss());
+    await use('222222222');
+    assert.equal(await id.inputValue(),'123456789');
+    assert.ok(await origin.isVisible());
+    directory.once('dialog',d=>d.accept());
+    await use('222222222');
+    assert.equal(await id.inputValue(),'222222222');
+    assert.equal(await note.inputValue(),'');
+    assert.ok(await origin.isHidden());
+    assert.deepEqual(await directory.evaluate(()=>window.viewerLinks),[]);
+   }finally{session=prior;await directory.close();}
+  });
   await check('managed session requires registration, keeps the repair and reopens without another POST',async()=>{
    const prior=session;session='managed';
    const managed=await context.newPage();managed.on('pageerror',e=>pageErrors.push(e.message));
    try{
     await managed.goto(base+'/smartassist/');
     await managed.locator('#repairsTableBody [data-action="open-remote"][data-repair-id="R1"]').click();
-    await managed.locator('#remoteId').fill('123 456 789');
+    await managed.locator('[data-action="device-connect"][data-id="123456789"]').click();
     const before=requests.length;
     await managed.locator('#connectSubmit').click();
     await managed.locator('[data-action="session-reopen"]').first().waitFor();
@@ -215,6 +322,213 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     assert.equal(await managed.evaluate(()=>window.viewerLinks.length),2);
    }finally{session=prior;await managed.close();}
   });
+  // This page uses synthetic responses throughout. Never launch a printer, WhatsApp or a real portal.
+  const priorSession=session;session='menu-checks';
+  const menus=await context.newPage();
+  menus.setDefaultTimeout(7500);
+  menus.on('pageerror',error=>pageErrors.push(error.message));
+  menus.on('dialog',dialog=>dialog.type()==='confirm'?dialog.accept():dialog.dismiss());
+  await menus.addInitScript(()=>{
+   window.printCount=0;window.print=()=>window.printCount++;
+   window.open=()=>{throw new Error('Unexpected external launch in menu checks');};
+  });
+  const ui=selector=>menus.locator(selector);
+  const recent=(path,method='GET')=>requests.findLast(r=>r.path===path&&r.method===method);
+  const query=path=>Object.fromEntries(new URLSearchParams(recent(path).query));
+  const repairsApi='/smartassist/api/repairs',customersApi='/smartassist/api/customers';
+  const reportApi='/birdesk/v2/reports',ticketsApi='/birdesk/v1/tickets';
+  const onResponse=async(path,act,method='GET',match=()=>true)=>{
+   const [res]=await Promise.all([menus.waitForResponse(resp=>{
+    const url=new URL(resp.url());
+    return resp.request().method()===method&&url.pathname===path&&match(url.searchParams);
+   }),act()]);
+   assert.equal(res.status(),200,path);await res.finished();
+  };
+  const nav=name=>ui('[data-view="'+name+'"]').click();
+  const close=async id=>{await menus.keyboard.press('Escape');await ui('#'+id).waitFor({state:'hidden'});};
+  try{
+   await menus.goto(base+'/smartassist/');
+   await check('repairs menu changes page sizes, searches by fields and resets an empty result',async()=>{
+    await ui('[data-repair-id="R25"]').waitFor();
+    for(const size of [50,100]){
+     await ui('#pageSizeSelect').selectOption(String(size));
+     await ui('[data-repair-id="R'+size+'"]').waitFor();
+     assert.equal(await ui('#repairsTableBody tr').count(),size);
+    }
+    await ui('#repairsNextBottom').click();await ui('[data-repair-id="R125"]').waitFor();
+    assert.ok(await ui('#repairsNextTop').isDisabled());
+    await ui('#repairsPrevTop').click();await ui('[data-repair-id="R1"]').waitFor();
+    await ui('#nameFilter').fill('Alfa');await ui('#phoneFilter').fill('0000');
+    await ui('#searchInput').fill('Fixture');await ui('#categoryFilter').selectOption('Computer');
+    await ui('#stateFilter').selectOption('100');await ui('#dateFromFilter').fill('2026-12-01');
+    await onResponse(repairsApi,()=>ui('#dateToFilter').fill('2026-12-12'),'GET',q=>q.get('to')==='2026-12-12');
+    assert.deepEqual(query(repairsApi),{q:'Fixture',name:'Alfa',phone:'0000',category:'Computer',state:'100',from:'2026-12-01',to:'2026-12-12',limit:'100',offset:'0'});
+    await ui('#searchInput').fill('Missing device');
+    await ui('#repairsTableBody td[colspan="9"]').waitFor();
+    await ui('[data-bind-click="2"]').click();await ui('[data-repair-id="R25"]').waitFor();
+    assert.deepEqual(query(repairsApi),{limit:'25',offset:'0'});
+   });
+   await check('repair history and receipt use the selected customer, WhatsApp opens only a preview',async()=>{
+    await ui('#repairsTableBody [data-action="history"]').first().press('Enter');
+    await ui('#custHistoryModal.active').waitFor();
+    assert.equal(await ui('#custHistoryContent tbody tr').count(),2);
+    await ui('[data-action="history-receipt"][data-id="R2"]').click();
+    await ui('#doubleReceiptModal.active').waitFor();
+    assert.match(await ui('#doubleReceiptContent').textContent(),/2\/2026/);
+    assert.doesNotMatch(await ui('#doubleReceiptContent').innerHTML(),/TEST-PIN-ONLY/);
+    assert.match(await ui('#doubleReceiptContent').textContent(),/Consulta il PIN in scheda/);
+    await ui('[data-bind-click="28"]').click();assert.equal(await menus.evaluate(()=>window.printCount),1);
+    await close('doubleReceiptModal');
+    await ui('[data-action="receipt"][data-id="R1"]').click();await ui('#doubleReceiptModal.active').waitFor();
+    assert.doesNotMatch(await ui('#doubleReceiptContent').innerHTML(),/TEST-PIN-ONLY/);
+    await ui('[data-bind-click="27"]').click();
+    await ui('[data-action="whatsapp"][data-id="R1"]').click();await ui('#waModal.active').waitFor();
+    assert.match(await ui('#waMsg').inputValue(),/Officina Alfa.*1\/2026.*90\.00/);
+    await ui('[data-bind-click="32"]').click();await ui('#waModal').waitFor({state:'hidden'});
+   });
+   await check('repair editing recalculates the balance, persists values, and deletes only a synthetic row',async()=>{
+    await ui('[data-action="edit"][data-id="R2"]').last().click();await ui('#editModal.active').waitFor();
+    await ui('#edState').selectOption('600');await ui('#edResolution').fill('Verifica QA');
+    await ui('#edTotal').fill('134.50');await ui('#edAdvance').fill('25');
+    assert.match(await ui('#edDueDisplay').textContent(),/109\.50/);
+    await ui('#editForm [type="submit"]').click();await ui('#editModal').waitFor({state:'hidden'});
+    const saved=recent(repairsApi+'/R2','PUT').body;
+    assert.equal(saved.customer_id,'C1');assert.equal(saved.state_id,600);assert.equal(saved.total_amount,134.5);
+    await ui('[data-action="edit"][data-id="R2"]').last().click();await ui('#editModal.active').waitFor();
+    assert.equal(await ui('#edResolution').inputValue(),'Verifica QA');await ui('[data-bind-click="25"]').click();
+    await ui('[data-action="edit"][data-id="R3"]').last().click();await ui('#editModal.active').waitFor();
+    await ui('[data-bind-click="24"]').click();await ui('[data-repair-id="R3"]').waitFor({state:'detached'});
+    assert.ok(recent(repairsApi+'/R3','DELETE'));
+   });
+   await check('new intake selects a customer and prior device, and applies category suggestions',async()=>{
+    await menus.keyboard.press('Alt+n');await ui('#wizardModal.active').waitFor();
+    await ui('#wzName').fill('Officina');
+    await ui('#wzNameDropdown [data-action="select-customer"]').click();
+    await ui('[data-bind-click="9"]').click();
+    await ui('#wzHistoryList [data-action="past-device"]').first().click();
+    assert.equal(await ui('#wzCustomerId').inputValue(),'C1');
+    assert.equal(await ui('#wzModel').inputValue(),'Fixture PC');
+    for(const cat of ['Smartphone','Console','Computer','Tablet']){
+     await ui('#devCat'+cat).click();assert.equal(await ui('#wzDeviceCategory').inputValue(),cat);
+    }
+    for(const [action,field,value] of [['brand','Brand','Marca QA'],['defect','Defect','Schermo'],['accessory','Accessories','Custodia'],['backup','Backup','Foto']]){
+     await ui('#wizardForm [data-action="'+action+'"]').click();assert.equal(await ui('#wz'+field).inputValue(),value);
+    }
+    await ui('#wzName').fill('Beta');
+    await ui('#wzNameDropdown [data-action="select-customer"]').filter({hasText:'Beta'}).click();
+    await ui('#wzExistingAlert').waitFor();
+    assert.match(await ui('#wzExistingText').textContent(),/Beta Demo/,'two contacts sharing one phone must keep the chosen identity');
+    assert.equal(await ui('#wzCustomerId').inputValue(),'C2');
+    for(const field of ['Email','Phone','VatNo','City'])assert.equal(await ui('#wz'+field).inputValue(),'',field+' retained from previous customer');
+    await ui('[data-bind-click="19"]').click();
+   });
+   await check('a fresh intake has no customer or city inherited from the previous form',async()=>{
+    await ui('[data-bind-click="0"]').click();await ui('#wizardModal.active').waitFor();
+    assert.equal(await ui('#wzCustomerId').inputValue(),'');
+    assert.equal(await ui('#wzCity').inputValue(),'');
+    await close('wizardModal');
+   });
+   await check('customers menu searches, opens history, creates, links and edits a company',async()=>{
+    await nav('customers');await ui('[data-customer-edit="C2"]').waitFor();
+    const beta=ui('#customersTableBody tr').filter({hasText:'Beta Demo'});
+    assert.equal((await beta.locator('td').nth(3).textContent()).trim(),'—');
+    await ui('#custSearchInput').fill('Alfa');
+    await ui('[data-customer-edit="C2"]').waitFor({state:'detached'});
+    assert.equal(query(customersApi).q,'Alfa');
+    await ui('#customersTableBody [data-action="history"]').click();await ui('#custHistoryModal.active').waitFor();
+    assert.match(await ui('#custHistoryTitle').textContent(),/Officina Alfa/);await close('custHistoryModal');
+    await ui('#custSearchInput').fill('');await ui('[data-customer-edit="C2"]').waitFor();
+    await ui('#newCustomerButton').click();await ui('#customerEditModal.active').waitFor();
+    await ui('#customerType').selectOption('Azienda');await ui('#customerName').fill('Città QA & Figli');
+    await ui('#customerMobile').fill('00000003');await ui('#customerDaneaCode').fill('DEMO-3');
+    await ui('#customerSave').click();await ui('[data-customer-edit="C3"]').waitFor();
+    assert.equal(recent(customersApi,'POST').body.customer_type,'Azienda');
+    assert.equal(recent('/birdesk/v2/customers/C3/external/danea','PUT').body.code,'DEMO-3');
+    await ui('[data-customer-edit="C3"]').click();await ui('#customerEditModal.active').waitFor();
+    assert.equal(await ui('#customerName').inputValue(),'Città QA & Figli');
+    await ui('#customerCity').fill('Città nuova');await ui('#customerSave').click();
+    await ui('#customersTableBody tr').filter({hasText:'Città nuova'}).waitFor();
+    assert.equal(recent(customersApi+'/C3','PUT').body.id,'C3');
+   });
+   await check('ticket filters and search, internal note, synthetic public reply and status change',async()=>{
+    await nav('tickets');await ui('[data-ticket-id="T1"]').waitFor();
+    await ui('#ticketFilter').selectOption('closed');await ui('[data-ticket-id="T2"]').waitFor();
+    assert.equal(await ui('[data-ticket-id="T1"]').count(),0);
+    await ui('#ticketFilter').selectOption('all');await ui('[data-ticket-id="T1"]').waitFor();
+    assert.equal(await ui('#ticketRows tr').count(),2);
+    await ui('#ticketSearch').fill('request 1');
+    await ui('[data-ticket-id="T2"]').waitFor({state:'detached'});
+    assert.equal(query(ticketsApi).q,'request 1');
+    await ui('[data-ticket-id="T1"]').click();await ui('#ticketModal.active').waitFor();
+    assert.match(await ui('#ticketDetails').textContent(),/Synthetic support request/);
+    assert.ok(await ui('#ticketInternal').isChecked());
+    await ui('#ticketReply').fill('Nota demo');await ui('#ticketReplySubmit').click();
+    await ui('#ticketComments .internal').filter({hasText:'Nota demo'}).waitFor();
+    assert.deepEqual(recent(ticketsApi+'/T1/comments','POST').body,{body:'Nota demo',internal:true});
+    await ui('#ticketInternal').uncheck();
+    assert.match(await ui('#ticketReplyHint').textContent(),/visibile al cliente/);
+    await ui('#ticketReply').fill('Risposta demo');await ui('#ticketReplySubmit').click();
+    await ui('#ticketComments article:not(.internal)').filter({hasText:'Risposta demo'}).waitFor();
+    assert.equal(recent(ticketsApi+'/T1/comments','POST').body.internal,false);
+    assert.ok(await ui('#ticketInternal').isChecked());
+    await ui('#ticketState').selectOption('resolved');
+    await onResponse(ticketsApi,()=>ui('#ticketSaveStatus').click());
+    assert.equal(recent(ticketsApi+'/T1','PATCH').body.status,'resolved');
+    await close('ticketModal');await ui('#ticketFilter').selectOption('open');
+    await ui('#ticketRows td[colspan="6"]').waitFor();
+   });
+   await check('customer hours, reporting period, picker, empty results and session assignment',async()=>{
+    await nav('customers');await ui('[data-customer-report="C1"]').click();
+    await ui('#reportContent [data-action="billing-edit"]').waitFor();
+    assert.equal(query(reportApi).customer_id,'C1');
+    assert.equal(await ui('#reportCustomerButton').textContent(),'Officina Alfa');
+    await ui('#reportFrom').fill('2026-12-01');await ui('#reportTo').fill('2026-12-12');
+    await onResponse(reportApi,()=>ui('#reportForm [type="submit"]').click());
+    assert.deepEqual(query(reportApi),{from:'2026-12-01',to:'2026-12-12',customer_id:'C1'});
+    assert.equal(await ui('.report-breakdowns .breakdown').count(),2);
+    assert.match(await ui('.report-detail').textContent(),/00:30:00/);
+    await ui('#reportCustomerButton').click();
+    await ui('#customerPickerSearch').fill('Beta');
+    await ui('#customerPickerResults [data-action="choose-customer"]').filter({hasText:'Officina'}).waitFor({state:'detached'});
+    await ui('#customerPickerResults [data-action="choose-customer"]').filter({hasText:'Beta Demo'}).click();
+    await ui('.report-detail tbody td[colspan]').waitFor();
+    assert.equal(query(reportApi).customer_id,'C2');
+    await ui('#reportCustomerButton').click();await ui('#remoteCustomerModal [data-action="unassociated"]').click();
+    await ui('[data-action="billing-edit"]').waitFor();assert.equal(query(reportApi).customer_id,undefined);
+    await ui('#reportContent [data-action="session-customer"]').click();
+    await ui('#customerPickerResults [data-action="choose-customer"]').filter({hasText:'Beta Demo'}).click();
+    await ui('.report-detail tbody tr').filter({hasText:'Beta Demo'}).waitFor();
+    assert.equal(recent('/birdesk/v2/sessions/S9/customer','PUT').body.customer_id,'C2');
+   });
+   await check('report billing separates measured time from confirmed time and offers CSV and XML downloads',async()=>{
+    const download=async(selector,extension)=>{
+     const [file]=await Promise.all([menus.waitForEvent('download'),ui(selector).click()]);
+     assert.equal(path.extname(file.suggestedFilename()),extension);
+     assert.equal(new URL(file.url()).origin,base);
+     assert.equal(await file.failure(),null);await file.delete();
+    };
+    await nav('reports');await ui('[data-action="billing-edit"]').click();await ui('#billingModal.active').waitFor();
+    assert.match(await ui('#billingSummary').textContent(),/Beta Demo.*00:30:00/);
+    await ui('#billMinutes').fill('45');await ui('#billRate').fill('60.50');await ui('#billNote').fill('Diagnosi demo');
+    await ui('#billingForm [type="submit"]').click();await ui('.report-detail .report-note').filter({hasText:'Diagnosi demo'}).waitFor();
+    assert.deepEqual(recent('/birdesk/v2/sessions/S9/billing','PUT').body,{billable_minutes:45,hourly_rate_cents:6050,note:'Diagnosi demo'});
+    assert.equal(await ui('[data-billing-session]').count(),0);
+    await ui('[data-action="billing-confirm"]').click();await ui('[data-billing-session="S9"]').waitFor();
+    assert.match(await ui('.report-detail').textContent(),/00:30:00.*45 min/);
+    await download('#exportReport','.csv');
+    assert.equal(query(reportApi+'/export.csv').from,'2026-12-01');
+    await ui('[data-billing-session="S9"]').check();await ui('[data-admin-action="danea-export"]').click();
+    await ui('#daneaModal.active').waitFor();await ui('#daneaDocumentType').selectOption('G');
+    await ui('#daneaVatCode').fill('TEST');await ui('#daneaDocumentDate').fill('2026-12-12');
+    await download('#daneaCreate','.xml');
+    const body=recent('/birdesk/v2/billing/exports/danea','POST').body;
+    assert.deepEqual(body.session_ids,['S9']);assert.equal(body.include_billing_notes,false);
+    await download('[data-admin-action="download-danea"]','.xml');
+    assert.equal(await ui('[data-billing-session]').count(),0);
+   });
+  }finally{session=priorSession;await menus.close();}
+  await require('./access-browser.cjs')({context,base,check});
+  await require('./options-browser.cjs')({context,base,check});
   await check('duplicate intake submits create exactly one ticket and preserve drafts on language changes',async()=>{
    await page.locator('[data-bind-click="0"]').click();await page.locator('#wzName').fill('Browser fixture');await page.locator('#wzMobile').fill('00000000');await page.locator('#wzModel').fill('Fixture PC');await page.locator('#wzDefect').fill('Synthetic failure');
    await page.evaluate(()=>BirdeskI18n.set('en',true));assert.equal(await page.locator('#wzName').inputValue(),'Browser fixture');

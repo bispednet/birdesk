@@ -4,6 +4,8 @@ Questo documento descrive le prove automatiche riproducibili sui sorgenti e la
 lista di verifica manuale da completare sulle postazioni reali prima della
 distribuzione stabile.
 
+Vedi la [verifica SmartAssist del 12 dicembre 2026](VERIFICA-SMARTASSIST.md) per gli esiti, i menu coperti e le prove ancora necessarie.
+
 ## Suite automatiche riproducibili
 
 Tutti i test utilizzano esclusivamente fixture sintetiche e non toccano archivi
@@ -27,7 +29,7 @@ Prima di promuovere una release da anteprima (`preview`) a stabile (`stable`),
 verificare manualmente sugli eseguibili esatti destinati agli utenti:
 
 1. **Integrità e firma:** controllo hash `SHA256SUMS` e firma Authenticode valida (`Get-AuthenticodeSignature`).
-2. **SmartAssist Setup:** installazione pulita su Windows 10/11 x64 senza errori iniziali, avvio servizio Windows, primo accesso browser con credenziali locali, creazione scheda cliente/ticket e riavvio PC.
+2. **SmartAssist Setup.** Installa su Windows 10/11 x64, avvia il servizio e completa la procedura guidata in SmartAssist Desktop. Crea una scheda con dati sintetici e prova un riavvio del PC. In modalità LAN, verifica anche il browser di una seconda postazione.
 3. **Aggiornamento e disinstallazione:** preservazione database locale, identità dispositivo e configurazione durante l'upgrade del setup.
 4. **Birdesk Lite ↔ Birdesk Technician:** avvio immediato di Lite senza installazione, copia/incolla diretto di ID e password in Technician, approvazione sessione, adattamento finestra senza barre di scorrimento, riconnessione, trasferimento file, audio e controllo UAC (con servizio opzionale installato).
 5. **Server & DNS pubblico:** verifica raggiungibilità HTTPS/WSS su `https://rd.bisped.net/` e risposta regolare del servizio relay.

@@ -9,7 +9,8 @@ window.BirdeskAdmin = (function () {
   let users = [];
 
   function generatePassword(length = 16) {
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*';
+    // The six-bit index below has 64 possible values.
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*+';
     const bytes = new Uint8Array(length);
     window.crypto.getRandomValues(bytes);
     let out = '';
@@ -25,9 +26,9 @@ window.BirdeskAdmin = (function () {
     const conf = confirmId ? id(confirmId) : null;
     const sync = () => {
       if (!cnt || !inp) return;
-      const len = inp.value.length;
+      const len = [...inp.value].length;
       cnt.textContent = `${len} / 10`;
-      cnt.classList.toggle('ok', len >= 10);
+      cnt.classList.toggle('ok', BirdeskCore.validPassword(inp.value));
     };
     inp?.addEventListener('input', sync);
     tgl?.addEventListener('click', () => {
@@ -58,6 +59,10 @@ window.BirdeskAdmin = (function () {
       <div class="modal-overlay" id="resetUserPwModal" role="dialog" aria-modal="true" aria-labelledby="resetPwTitle"><div class="modal"><div class="modal-header"><h3 id="resetPwTitle">${isEn() ? 'Reset operator password' : 'Reimposta password operatore'}</h3><button type="button" class="modal-close" data-action="close-modal" data-modal="resetUserPwModal" aria-label="${esc(tr('btn_close', 'Chiudi'))}">×</button></div><div class="modal-body"><p id="resetPwSubtitle" class="field-help"></p><form id="resetPwForm"><input type="hidden" id="resetPwUserId"><div class="form-group"><div class="pw-label-row"><label for="resetPwInput">${isEn() ? 'New password (min 10 chars)' : 'Nuova password (min 10 caratteri)'}</label><span id="resetPwCounter" class="pw-counter">0 / 10</span></div><div class="password-field"><input id="resetPwInput" type="password" minlength="10" maxlength="72" required autocomplete="new-password"><button type="button" class="btn btn-secondary btn-sm" id="resetTogglePw">${esc(tr('pin_show', 'Mostra'))}</button><button type="button" class="btn btn-secondary btn-sm" id="resetGenPw">${isEn() ? 'Generate' : 'Genera'}</button></div></div><div class="form-group"><label for="resetPwConfirm">${isEn() ? 'Confirm password' : 'Conferma password'}</label><input id="resetPwConfirm" type="password" minlength="10" maxlength="72" required autocomplete="new-password"></div><p id="resetPwError" class="form-error" role="alert"></p><div class="modal-footer"><button type="submit" id="resetPwSave" class="btn btn-primary">${isEn() ? 'Update password' : 'Aggiorna password'}</button></div></form></div></div></div>
       <div class="modal-overlay" id="daneaModal" role="dialog" aria-modal="true" aria-labelledby="daneaModalTitle"><div class="modal"><div class="modal-header"><h3 id="daneaModalTitle">Esporta in Danea Easyfatt</h3><button type="button" class="modal-close" data-action="close-modal" data-modal="daneaModal" data-i18n-aria="btn_close" aria-label="Chiudi">×</button></div><div class="modal-body"><p id="daneaSummary"></p><form id="daneaForm"><div class="form-grid"><div class="form-group"><label for="daneaDocumentType">Tipo di documento</label><select id="daneaDocumentType"><option value="G">Rapporto di intervento</option><option value="L">Pro forma</option><option value="I">Fattura</option></select></div><div class="form-group"><label for="daneaDocumentDate">Data documento</label><input id="daneaDocumentDate" type="date" required></div><div class="form-group"><label for="daneaVatCode">Codice IVA presente in Easyfatt</label><input id="daneaVatCode" type="text" required maxlength="20" placeholder="Codice della tua tabella IVA"></div><div class="form-group"><label for="daneaVatPercent">Aliquota IVA (%)</label><input id="daneaVatPercent" type="number" min="0" max="100" step="0.01" required value="22"></div></div><label class="check-label"><input id="daneaPricesIncludeVat" type="checkbox">Le tariffe includono l’IVA</label><label class="check-label"><input id="daneaIncludeNotes" type="checkbox">Includi note del consuntivo nei documenti cliente</label><p class="field-help">Vengono esportati solo gli interventi selezionati, confermati e associati a un cliente. Controlla l’anteprima in Easyfatt.</p><div class="modal-footer"><button class="btn btn-primary" type="submit" id="daneaCreate">Genera XML Easyfatt</button></div><p id="daneaError" class="form-error" role="alert"></p></form></div></div></div>`;
     id('workspace').append(area);
+    const nameHelp = document.createElement('span');
+    nameHelp.id = 'userNameHelp';
+    nameHelp.className = 'field-help';
+    id('userEditName').after(nameHelp);
     window.BirdeskI18n?.applyDom?.(area);
     syncUserPwCounter = wirePasswordTools('userEditPassword', 'userTogglePw', 'userGenPw', 'userPwCounter');
     syncResetPwCounter = wirePasswordTools('resetPwInput', 'resetTogglePw', 'resetGenPw', 'resetPwCounter', 'resetPwConfirm');
@@ -125,9 +130,20 @@ window.BirdeskAdmin = (function () {
   function openUser(user) {
     if (!BirdeskCore.isAdmin(BirdeskAuth.user)) return;
     id('userForm').reset(); id('userError').textContent = '';
+    id('userModalTitle').dataset.i18n = user ? 'adm_modal_edit' : 'adm_modal_new';
     id('userModalTitle').textContent = user ? tr('adm_modal_edit', 'Modifica account tecnico') : tr('adm_modal_new', 'Nuovo account tecnico');
     id('userEditId').value = user ? (user.guid || user.id) : '';
     id('userEditName').value = user?.name || user?.username || '';
+    // Store can edit email, status and role but does not rename existing logins.
+    const fixedName = Boolean(user && BirdeskCore.localStore(BirdeskAuth.capabilities));
+    id('userEditName').readOnly = fixedName;
+    id('userNameHelp').hidden = !fixedName;
+    if (fixedName) {
+      id('userNameHelp').textContent = isEn() ? 'The login name cannot be changed.' : 'Il nome di accesso non può essere modificato.';
+      id('userEditName').setAttribute('aria-describedby', 'userNameHelp');
+    } else {
+      id('userEditName').removeAttribute('aria-describedby');
+    }
     id('userEditEmail').value = user?.email || '';
     id('userEditRole').value = BirdeskCore.isAdmin(user) ? 'admin' : 'technician';
     id('userEditStatus').value = user?.status === 0 || user?.active === false ? '0' : '1';
@@ -148,7 +164,8 @@ window.BirdeskAdmin = (function () {
     const button = id('userSave'); button.disabled = true; id('userError').textContent = '';
     try {
       const userId = id('userEditId').value;
-      const payload = { name: id('userEditName').value.trim(), email: id('userEditEmail').value.trim(), is_admin: id('userEditRole').value === 'admin' };
+      const payload = { email: id('userEditEmail').value.trim(), is_admin: id('userEditRole').value === 'admin' };
+      if (!id('userEditName').readOnly) payload.name = id('userEditName').value.trim();
       if (userId) payload.status = Number(id('userEditStatus').value); else payload.password = id('userEditPassword').value;
       await request(userId ? '/users/' + encodeURIComponent(userId) : '/users', userId ? 'PATCH' : 'POST', payload);
       id('userEditPassword').value = '';

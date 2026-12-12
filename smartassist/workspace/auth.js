@@ -165,17 +165,56 @@ window.BirdeskAuth = (function () {
     return out;
   }
 
+  function syncEye(button, input) {
+    const visible = input.type === 'text';
+    const action = visible ? tr('pin_hide', 'Nascondi') : tr('pin_show', 'Mostra');
+    const label = input.labels?.[0]?.textContent || 'Password';
+    button.title = action;
+    button.setAttribute('aria-label', action + ' · ' + label);
+    button.setAttribute('aria-pressed', String(visible));
+  }
+
   function bindPasswordToggle(btnId, inputId) {
-    const btn = document.getElementById(btnId);
     const input = document.getElementById(inputId);
-    if (!btn || !input) return;
+    if (!input) return;
+    let btn = document.getElementById(btnId);
+    if (!btn) {
+      const row = document.createElement('div');
+      row.className = 'password-field';
+      input.before(row);
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = btnId;
+      row.append(input, btn);
+    }
+    btn.className = 'password-eye';
+    btn.setAttribute('aria-controls', inputId);
+    btn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>`;
+    syncEye(btn, input);
     btn.addEventListener('click', () => {
-      const nextText = input.type === 'password';
-      input.type = nextText ? 'text' : 'password';
-      btn.textContent = nextText ? tr('pin_hide', 'Nascondi') : tr('pin_show', 'Mostra');
-      btn.setAttribute('aria-pressed', String(nextText));
+      input.type = input.type === 'password' ? 'text' : 'password';
+      syncEye(btn, input);
     });
   }
+
+  function maskFields(scope) {
+    scope?.querySelectorAll?.('button.password-eye').forEach(button => {
+      const input = document.getElementById(button.getAttribute('aria-controls'));
+      if (input) { input.type = 'password'; syncEye(button, input); }
+    });
+  }
+
+  function rememberChoice(id) {
+    const key = isDesktopApp() ? 'auth_remember_me' : 'auth_keep_session';
+    return `<label class="auth-remember-row" for="${id}"><input id="${id}" type="checkbox" name="remember"><span data-i18n="${key}">${BirdeskCore.escape(tr(key, 'Ricordami su questo dispositivo'))}</span></label>`;
+  }
+
+  window.addEventListener?.('birdesk:langchange', () => {
+    document.querySelectorAll('button.password-eye').forEach(button => {
+      const input = document.getElementById(button.getAttribute('aria-controls'));
+      if (input) syncEye(button, input);
+    });
+  });
 
   function showLogin(reason = '') {
     epoch++; csrf = null; user = null; challenge = ''; authenticated = false;
@@ -185,7 +224,7 @@ window.BirdeskAuth = (function () {
     const isDesktop = isDesktopApp();
     const screen = document.getElementById('authScreen');
     screen.hidden = false;
-    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><div class="auth-brand-wrap"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></div><div><span class="eyebrow" data-i18n="auth_story_eyebrow">SMARTASSIST DESKTOP</span><h1><span data-i18n="auth_story_h1_1">Un posto solo.</span><br><span data-i18n="auth_story_h1_2">Tutto il tuo lavoro.</span></h1><p data-i18n="auth_story_p">Teleassistenza, laboratorio e clienti. Il banco di lavoro dei tecnici Bisped.</p><div class="auth-modules"><span data-i18n="auth_mod1">Connessioni remote</span><span data-i18n="auth_mod2">SmartAssist</span><span data-i18n="auth_mod3">Ore e report</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main">${topControlsHtml()}<div class="auth-form-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow">${isDesktop ? (lang() === 'en' ? 'SMARTASSIST DESKTOP · SIGN IN' : 'SMARTASSIST DESKTOP · ACCESSO') : '<span data-i18n="auth_card_eyebrow">AREA RISERVATA</span>'}</p><h2 data-i18n="auth_card_h2">Buon lavoro.</h2><p data-i18n="auth_card_p">Accedi con il tuo account tecnico.</p><form id="loginForm"><div id="credentialFields"><label for="username" data-i18n="auth_username">Nome utente</label><input id="username" name="username" required autocomplete="username"><label for="password" data-i18n="auth_password">Password</label><div class="password-field auth-pw-row"><input id="password" name="password" type="password" required autocomplete="current-password"><button type="button" class="btn btn-secondary btn-sm" id="loginTogglePw">${BirdeskCore.escape(tr('pin_show', 'Mostra'))}</button></div><label class="auth-remember-row" for="loginRemember"><input id="loginRemember" name="remember" type="checkbox" checked><span>${BirdeskCore.escape(tr('auth_remember_me', 'Ricorda credenziali e accedi automaticamente all’avvio'))}</span></label></div><div id="mfaFields" hidden><label for="loginCode" data-i18n="auth_2fa_label">Codice 2FA (Authenticator o recupero)</label><input id="loginCode" name="code" autocomplete="one-time-code" spellcheck="false" placeholder="000000"><p class="field-help" data-i18n="auth_2fa_help">Inserisci il codice OTP a 6 cifre dall’app Authenticator (es. Google o Microsoft Authenticator) oppure un codice di recupero.</p></div><p id="loginError" class="form-error" role="alert">${BirdeskCore.escape(reason)}</p><button class="btn btn-primary" type="submit" id="loginSubmit"><span data-i18n="auth_submit">Accedi all’area tecnici</span> <span aria-hidden="true">→</span></button><button type="button" class="text-button" id="loginReset" hidden data-i18n="auth_back_login">Torna all’accesso</button></form><p class="auth-footnote"><span data-i18n="auth_footnote">La tua attività segue i permessi assegnati all’account.</span>${isDesktop ? '' : ' <a href="/" data-i18n="auth_portal_link">Portale clienti</a>'}</p></div></main></div>`;
+    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><div class="auth-brand-wrap"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></div><div><span class="eyebrow" data-i18n="auth_story_eyebrow">SMARTASSIST DESKTOP</span><h1><span data-i18n="auth_story_h1_1">Un posto solo.</span><br><span data-i18n="auth_story_h1_2">Tutto il tuo lavoro.</span></h1><p data-i18n="auth_story_p">Teleassistenza, laboratorio e clienti. Il banco di lavoro dei tecnici Bisped.</p><div class="auth-modules"><span data-i18n="auth_mod1">Connessioni remote</span><span data-i18n="auth_mod2">SmartAssist</span><span data-i18n="auth_mod3">Ore e report</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main">${topControlsHtml()}<div class="auth-form-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow">${isDesktop ? 'SMARTASSIST DESKTOP' : '<span data-i18n="auth_card_eyebrow">AREA RISERVATA</span>'}</p><h2 data-i18n="auth_card_h2">Buon lavoro.</h2><p data-i18n="auth_card_p">Accedi con il tuo account tecnico.</p><form id="loginForm"><div id="credentialFields"><label for="username" data-i18n="auth_username">Nome utente</label><input id="username" name="username" required autocomplete="username"><label for="password" data-i18n="auth_password">Password</label><div class="password-field auth-pw-row"><input id="password" name="password" type="password" required autocomplete="current-password"><button type="button" class="password-eye" id="loginTogglePw">${BirdeskCore.escape(tr('pin_show', 'Mostra'))}</button></div>${rememberChoice('loginRemember')}</div><div id="mfaFields" hidden><label for="loginCode" data-i18n="auth_2fa_label">Codice 2FA (Authenticator o recupero)</label><input id="loginCode" name="code" autocomplete="one-time-code" spellcheck="false" placeholder="000000"><p class="field-help" data-i18n="auth_2fa_help">Inserisci il codice OTP a 6 cifre dall’app Authenticator (es. Google o Microsoft Authenticator) oppure un codice di recupero.</p></div><p id="loginError" class="form-error" role="alert">${BirdeskCore.escape(reason)}</p><button class="btn btn-primary" type="submit" id="loginSubmit"><span data-i18n="auth_submit">Accedi all’area tecnici</span> <span aria-hidden="true">→</span></button><button type="button" class="text-button" id="loginReset" hidden data-i18n="auth_back_login">Torna all’accesso</button></form><p class="auth-footnote"><span data-i18n="auth_footnote">La tua attività segue i permessi assegnati all’account.</span>${isDesktop ? '' : ' <a href="/" data-i18n="auth_portal_link">Portale clienti</a>'}</p></div></main></div>`;
     window.BirdeskI18n?.applyDom?.(screen);
     window.BirdeskTheme?.sync?.();
     bindPasswordToggle('loginTogglePw', 'password');
@@ -255,28 +294,65 @@ window.BirdeskAuth = (function () {
     window.BirdeskWorkspace?.suspend();
     document.getElementById('workspace').hidden = true;
     const screen = document.getElementById('authScreen');
-    const en = lang() === 'en';
     screen.hidden = false;
-    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><div class="auth-brand-wrap"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></div><div><span class="eyebrow" data-i18n="setup_story_eyebrow">SMARTASSIST · NEGOZIO LOCALE</span><h1><span data-i18n="setup_story_h1_1">Archivio in negozio.</span><br><span data-i18n="setup_story_h1_2">Zero dipendenze esterne.</span></h1><p data-i18n="setup_story_p">Anagrafiche clienti, schede riparazione e addebiti restano sotto il tuo controllo in modalità PC singolo o Rete LAN.</p><div class="auth-modules"><span data-i18n="setup_mod1">Standalone</span><span data-i18n="setup_mod2">Server di Rete LAN</span><span data-i18n="setup_mod3">Archivio .bsa cifrato</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main auth-main-wide">${topControlsHtml()}<div class="auth-form-card auth-setup-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow" data-i18n="setup_eyebrow">CONFIGURAZIONE INIZIALE GUIDATA</p><h2 data-i18n="setup_h2">Configura il tuo laboratorio.</h2><p data-i18n="setup_p">Inserisci i dati dell’attività e crea l’account titolare per iniziare subito a usare SmartAssist.</p><form id="setupForm"><div class="setup-section"><h3>${en ? '1. Shop / Laboratory Details' : '1. Dati del tuo Negozio / Laboratorio'}</h3><div class="setup-grid"><div class="full-width"><label for="setupShopName">${en ? 'Shop / Business Name *' : 'Nome Attività / Ragione Sociale *'}</label><input id="setupShopName" name="shop_name" required maxlength="160" placeholder="${en ? 'e.g. Rossi Computer Repair' : 'Es. Centro Assistenza Rossi'}"></div><div><label for="setupShopTagline">${en ? 'Subtitle / Activity' : 'Sottotitolo (facoltativo)'}</label><input id="setupShopTagline" name="shop_tagline" maxlength="160" placeholder="${en ? 'Computer & Mobile Service' : 'Laboratorio Riparazioni PC e Smartphone'}"></div><div><label for="setupShopPhone">${en ? 'Phone / WhatsApp' : 'Telefono / WhatsApp'}</label><input id="setupShopPhone" name="shop_phone" maxlength="80" placeholder="0565 000000"></div><div><label for="setupShopEmail">${en ? 'Shop Email' : 'Email laboratorio'}</label><input id="setupShopEmail" name="shop_email" type="email" maxlength="200"></div><div><label for="setupShopVat">${en ? 'VAT / Tax ID' : 'Partita IVA / Codice Fiscale'}</label><input id="setupShopVat" name="shop_vat" maxlength="80"></div><div class="full-width"><label for="setupShopAddress">${en ? 'Address (shown on printed receipts)' : 'Indirizzo (stampato sulle ricevute)'}</label><input id="setupShopAddress" name="shop_address" maxlength="240"></div></div></div><div class="setup-section"><h3>${en ? '2. Owner / Administrator Account' : '2. Account Amministratore Principale'}</h3><div class="setup-grid"><div><label for="setupUser" data-i18n="setup_user">Nome utente amministratore</label><input id="setupUser" name="username" value="admin" required autocomplete="username"></div><div><label for="setupPwCounter">${en ? 'Password strength' : 'Lunghezza password'}</label><div class="pw-tools-row"><span id="setupPwCounter" class="pw-counter">0 / 10</span><button type="button" class="btn btn-secondary btn-sm" id="setupGenPw">${en ? 'Generate strong' : 'Genera sicura'}</button></div></div><div class="full-width"><label for="setupPassword" data-i18n="setup_pw">Password (almeno 10 caratteri, massimo 72 byte)</label><div class="password-field auth-pw-row"><input id="setupPassword" name="password" type="password" minlength="10" maxlength="72" required autocomplete="new-password"><button type="button" class="btn btn-secondary btn-sm" id="setupTogglePw">${BirdeskCore.escape(tr('pin_show', 'Mostra'))}</button></div></div><div class="full-width"><label for="setupPasswordConfirm" data-i18n="setup_pw2">Conferma password</label><input id="setupPasswordConfirm" name="confirm" type="password" minlength="10" maxlength="72" required autocomplete="new-password"></div></div></div><p id="setupError" class="form-error" role="alert"></p><button class="btn btn-primary" type="submit" id="setupSubmit"><span data-i18n="setup_submit">Attiva gestionale SmartAssist</span> <span aria-hidden="true">→</span></button></form></div></main></div>`;
+    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><div class="auth-brand-wrap"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></div><div><span class="eyebrow" data-i18n="setup_story_eyebrow">SMARTASSIST · NEGOZIO LOCALE</span><h1><span data-i18n="setup_story_h1_1">Archivio in negozio.</span><br><span data-i18n="setup_story_h1_2">Zero dipendenze esterne.</span></h1><p data-i18n="setup_story_p">Anagrafiche clienti, schede riparazione e addebiti restano sotto il tuo controllo in modalità PC singolo o Rete LAN.</p><div class="auth-modules"><span data-i18n="setup_mod1">Standalone</span><span data-i18n="setup_mod2">Server di Rete LAN</span><span data-i18n="setup_mod3">Archivio .bsa cifrato</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main auth-main-wide">${topControlsHtml()}<div class="auth-form-card auth-setup-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow" data-i18n="setup_eyebrow">CONFIGURAZIONE INIZIALE GUIDATA</p><h2 data-i18n="setup_h2">Configura il tuo laboratorio.</h2><p data-i18n="setup_p">Inserisci i dati dell’attività e crea l’account titolare per iniziare subito a usare SmartAssist.</p><form id="setupForm">
+      <section class="setup-section">
+        <h3 data-i18n="setup_business"></h3>
+        <div class="setup-grid">
+          <div class="full-width"><label for="setupShopName" data-i18n="setup_business_name"></label>
+          <input id="setupShopName" name="shop_name" required maxlength="160" autocomplete="organization"></div>
+        </div>
+        <details class="setup-more"><summary data-i18n="setup_optional"></summary>
+          <div class="setup-grid">
+            <div><label for="setupShopTagline" data-i18n="setup_tagline"></label><input id="setupShopTagline" name="shop_tagline" maxlength="160"></div>
+            <div><label for="setupShopPhone" data-i18n="setup_phone"></label><input id="setupShopPhone" name="shop_phone" type="tel" maxlength="80"></div>
+            <div><label for="setupShopEmail" data-i18n="setup_email"></label><input id="setupShopEmail" name="shop_email" type="email" maxlength="200"></div>
+            <div><label for="setupShopVat" data-i18n="setup_vat"></label><input id="setupShopVat" name="shop_vat" maxlength="80"></div>
+            <div class="full-width"><label for="setupShopAddress" data-i18n="setup_address"></label><input id="setupShopAddress" name="shop_address" maxlength="240"></div>
+          </div>
+        </details>
+      </section>
+      <section class="setup-section">
+        <h3 data-i18n="setup_owner"></h3>
+        <div class="setup-grid">
+          <div class="full-width"><label for="setupUser" data-i18n="setup_user"></label><input id="setupUser" name="username" value="admin" required autocomplete="username"></div>
+          <div class="full-width">
+            <div class="pw-label-row"><label for="setupPassword" data-i18n="auth_password"></label><button type="button" class="text-button" id="setupGenPw" data-i18n="setup_generate"></button></div>
+            <input id="setupPassword" name="password" type="password" minlength="10" maxlength="72" required autocomplete="new-password" aria-describedby="setupHint setupPwCounter">
+            <div class="pw-label-row pw-help"><span id="setupHint" data-i18n="setup_limit"></span><span id="setupPwCounter" class="pw-counter">0 / 10</span></div>
+          </div>
+          <div class="full-width">
+            <label for="setupPasswordConfirm" data-i18n="setup_pw2"></label>
+            <input id="setupPasswordConfirm" name="confirm" type="password" minlength="10" maxlength="72" required autocomplete="new-password" aria-describedby="setupError">
+          </div>
+        </div>
+        ${rememberChoice('setupRemember')}
+      </section>
+      <p id="setupError" class="form-error" role="alert"></p>
+      <button class="btn btn-primary" type="submit" id="setupSubmit"><span data-i18n="setup_submit"></span><span aria-hidden="true">→</span></button>
+    </form></div></main></div>`;
     window.BirdeskI18n?.applyDom?.(screen);
     window.BirdeskTheme?.sync?.();
     bindPasswordToggle('setupTogglePw', 'setupPassword');
+    bindPasswordToggle('setupToggleConfirm', 'setupPasswordConfirm');
+    document.getElementById('setupShopEmail').addEventListener('invalid', event => {
+      event.target.closest('details').open = true;
+    });
     const pwInput = document.getElementById('setupPassword');
     const pwConfirm = document.getElementById('setupPasswordConfirm');
     const pwCounter = document.getElementById('setupPwCounter');
     const updateCounter = () => {
-      const len = pwInput.value.length;
+      const len = Array.from(pwInput.value).length;
       pwCounter.textContent = `${len} / 10`;
-      pwCounter.classList.toggle('ok', len >= 10);
+      pwCounter.classList.toggle('ok', BirdeskCore.validPassword(pwInput.value));
     };
     pwInput.addEventListener('input', updateCounter);
     document.getElementById('setupGenPw').addEventListener('click', () => {
       const generated = generateStrongPassword(16);
-      pwInput.type = 'text';
+      maskFields(document.getElementById('setupForm'));
       pwInput.value = generated;
       pwConfirm.value = generated;
-      const tgl = document.getElementById('setupTogglePw');
-      if (tgl) tgl.textContent = tr('pin_hide', 'Nascondi');
+      document.getElementById('setupError').textContent = '';
       updateCounter();
     });
     document.getElementById('setupForm').addEventListener('submit', completeSetup);
@@ -297,21 +373,23 @@ window.BirdeskAuth = (function () {
     const username = document.getElementById('setupUser').value.trim();
     const password = document.getElementById('setupPassword').value;
     const confirm = document.getElementById('setupPasswordConfirm').value;
-    if (password !== confirm) { errNode.textContent = tr('setup_pw_mismatch', 'Le due password non coincidono.'); return; }
+    if (password !== confirm) { errNode.textContent = tr('setup_pw_mismatch', 'Le due password non coincidono.'); document.getElementById('setupPasswordConfirm').focus(); return; }
     if (!BirdeskCore.validPassword(password)) { errNode.textContent = lang() === 'en' ? 'Use at least 10 characters and at most 72 UTF-8 bytes.' : 'Usa almeno 10 caratteri e al massimo 72 byte UTF-8.'; return; }
     const finish = BirdeskCore.beginSubmission(document.getElementById('setupForm'));
     if (!finish) return;
     button.disabled = true;
     try {
-      const result = await request('/birdesk/v1/auth/setup', 'POST', { username, password, email: shopEmail, remember: true });
-      if (isDesktopApp() && username && password) {
+      const remember = document.getElementById('setupRemember').checked;
+      const result = await request('/birdesk/v1/auth/setup', 'POST', { username, password, email: shopEmail, remember });
+      if (isDesktopApp() && remember && result?.user && result.csrf_token) {
         postDesktopMessage({ type: 'creds-save', username, password });
       }
+      let shopSaved = false;
       document.getElementById('setupPassword').value = '';
       document.getElementById('setupPasswordConfirm').value = '';
       if (result?.csrf_token && shopName) {
         csrf = result.csrf_token;
-        await securedFetch('/smartassist/api/meta', {
+        shopSaved = await securedFetch('/smartassist/api/meta', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -323,9 +401,10 @@ window.BirdeskAuth = (function () {
             email: shopEmail,
             sms_text: ''
           })
-        }).catch(() => {});
+        }).then(() => true, () => false);
       }
       await establish(result);
+      if (!shopSaved) window.BirdeskWorkspace?.notify(tr('setup_partial', 'Account creato. Controlla i dati del negozio in Opzioni.'), 'error');
     } catch (e) { errNode.textContent = e.message; }
     finally { finish(); button.disabled = false; }
   }
@@ -451,5 +530,5 @@ window.BirdeskAuth = (function () {
     return logoutWithToken(csrf);
   }
 
-  return { fetch: securedFetch, request, boot, logout, showLogin, __applySavedCredentials, get user() { return user; }, get capabilities() { return capabilities; }, get authenticated() { return authenticated; } };
+  return { bindPasswordToggle, maskFields, fetch: securedFetch, request, boot, logout, showLogin, __applySavedCredentials, get user() { return user; }, get capabilities() { return capabilities; }, get authenticated() { return authenticated; } };
 })();

@@ -1,0 +1,341 @@
+/* Extra browser-smoke checks. All writes below go to in-memory fixtures.
+ * The Win32 handlers are checked as source. No native service or installer runs.
+ */
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const views = ['repairs', 'customers', 'tickets', 'reports', 'remote'];
+const tabs = ['general', 'users', 'account', 'archive', 'audit'];
+const native = file => fs.readFileSync(path.resolve(__dirname, '../../desktop-win', file), 'utf8');
+const source = native('main.cpp');
+
+function checkWindowsMenus() {
+  const ids = [...native('resource.h').matchAll(/#define\s+(IDM_\w+)\s+(\d+)/g)];
+  const actions = {
+    FILE_NEW_INTAKE: 'openWizard', FILE_PRINT: 'smartassist-print-receipt', FILE_RELOAD: 'Reload(',
+    FILE_EXIT: 'WM_CLOSE', SVC_MANAGER: 'ShowServiceDialog', SVC_RESTART: 'Restart',
+    SVC_DATADIR: 'dataDir', HELP_UPDATES: 'CheckForUpdatesAsync', HELP_ABOUT: 'MessageBoxW',
+  };
+  for (const name of views) actions['VIEW_' + name.toUpperCase()] = "switchView('" + name + "')";
+  for (const name of tabs) actions['OPT_' + name.toUpperCase()] = "openOptionsTab('" + name + "')";
+  assert.equal(new Set(ids.map(m => m[2])).size, ids.length);
+  assert.deepEqual(ids.map(m => m[1]).sort(), Object.keys(actions).map(k => 'IDM_' + k).sort());
+  const items = [...source.matchAll(/AppendMenuW\(\w+, MF_STRING, (IDM_\w+),/g)].map(m => m[1]);
+  assert.deepEqual(items.sort(), ids.map(m => m[1]).sort());
+  for (const [, id] of ids) {
+    const handler = source.split('case ' + id + ':')[1]?.split(/case IDM_|case WM_APP_/)[0] || '';
+    assert.ok(handler.includes(actions[id.slice(4)]), id);
+  }
+  assert.match(source, /MB_YESNO \| MB_ICONWARNING \| MB_DEFBUTTON2\) == IDYES/);
+  assert.match(source, /case IDM_SVC_RESTART:\s*if \(ConfirmServiceInterruption\(hwnd, true\)\) RunServiceActionAsync/);
+  assert.match(source, /id == IDC_SVC_RESTART \|\| id == IDC_SVC_STOP[^{]*\{[^}]*if \(ConfirmServiceInterruption\(hwnd, restart\)\) \{\s*RunServiceActionAsync/);
+  assert.match(source, /case WM_APP_SERVICE_DONE:[\s\S]*?lParam != ERROR_SUCCESS[\s\S]*?else if \(wParam == 1 \|\| wParam == 2\) \{\s*StartReadinessProbe/);
+  assert.ok(source.includes('AddScriptToExecuteOnDocumentCreated(kReceiptPrintHandler, nullptr)'));
+}
+
+module.exports = async function optionsBrowser({ context, base, check }) {
+  const isolated = await context.browser().newContext({ locale: 'it-IT', viewport: { width: 1280, height: 800 } });
+  const page = await isolated.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  const el = selector => page.locator(selector);
+  const click = selector => el(selector).click();
+  const field = name => el('#' + name);
+  const users = [
+    { id: 'U1', name: 'Operatore demo', is_admin: true, status: 1 },
+    { id: 'U2', name: 'Tecnico demo', is_admin: false, status: 1 },
+  ];
+  let shop = { name: 'Laboratorio demo' };
+  let mode = { mode: 'standalone', public_url: 'http://127.0.0.1:8095', http_bind: '127.0.0.1:8095' };
+  let admin = true, managed = false, logState = 'items', exports = 0, imports = 0;
+  const actions = [];
+  const archive = Buffer.from('synthetic browser fixture');
+  const stamp = '2026-12-05T10:00:00Z';
+  const tab = async (name, native = false) => {
+    if (native) await page.evaluate(key => window.BirdeskWorkspace.openOptionsTab(key), name);
+    else await click('[data-opt-tab="' + name + '"]');
+    await el('[data-opt-pane="' + name + '"]:visible').waitFor();
+    assert.equal(await el('[data-opt-pane]:visible').count(), 1);
+    assert.equal(await el('[data-opt-tab][aria-selected="true"]').getAttribute('data-opt-tab'), name);
+  };
+  const open = async () => {
+    await page.goto(base + '/smartassist/');
+    await el('#repairsTableBody tr').first().waitFor();
+  };
+  try {
+    // Run the actual WebView print handler in Edge, with a stub for the print dialog.
+    const handler = source.match(/kReceiptPrintHandler\[\] = LR"js\(([\s\S]*?)\)js"/);
+    assert.ok(handler);
+    await page.addInitScript({ content: handler[1] });
+    await page.addInitScript(() => {
+      window.printCount = 0;
+      window.print = () => window.printCount++;
+      window.__BIRDESK_DESKTOP_APP__ = true;
+      window.serviceActions = [];
+      window.chrome.webview = new EventTarget();
+      window.chrome.webview.postMessage = raw => {
+        const message = JSON.parse(raw);
+        if (message.type === 'service') window.serviceActions.push(message.action);
+      };
+    });
+    await page.route('**/*', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== base) return route.abort();
+      const p = url.pathname;
+      const verb = request.method();
+      const json = (body, status = 200) => route.fulfill({ json: body, status });
+      if (p === '/birdesk/v1/auth/me') {
+        return json({
+          user: users[admin ? 0 : 1], csrf_token: 'fixture-only',
+          capabilities: managed ? { vps_auth_required: true } : { store_mode: mode.mode, vps_auth_required: false },
+        });
+      }
+      if (p === '/smartassist/api/meta') {
+        if (verb === 'POST') shop = request.postDataJSON();
+        return json({ shop, states: [{ id: 100, name: 'Aperta' }], suggestions: {} });
+      }
+      if (p === '/birdesk/v1/users' && verb === 'GET') return json({ items: users });
+      if (p === '/birdesk/v1/users/U2' && verb === 'PATCH') {
+        const { email, status, is_admin } = request.postDataJSON();
+        Object.assign(users[1], { email, status, is_admin });
+        actions.push('edit');
+        return json({ ok: true });
+      }
+      if (p === '/birdesk/v1/users' && verb === 'POST') {
+        const { name, email, is_admin } = request.postDataJSON();
+        users.push({ id: 'U3', name, email, is_admin, status: 1 });
+        actions.push('create');
+        return json(users.at(-1));
+      }
+      if (p === '/birdesk/v1/store/info') return json({ ...mode, stats: { users: users.length, repairs: 125 } });
+      if (p === '/birdesk/v1/store/mode' || p === '/birdesk/v1/store/options') {
+        mode = { ...mode, ...request.postDataJSON() };
+        return json(mode);
+      }
+      if (p === '/birdesk/v1/store/export') {
+        exports++;
+        return route.fulfill({ contentType: 'application/octet-stream', body: archive });
+      }
+      if (p === '/birdesk/v1/store/import-archive') {
+        const { archive_base64, replace_users } = request.postDataJSON();
+        if (!replace_users && archive_base64 === archive.toString('base64')) imports++;
+        return json({ customers_count: 2, repairs_count: 3, rekeyed_pins: 0 });
+      }
+      if (p === (managed ? '/birdesk/v1/audit' : '/birdesk/v1/audit-events')) {
+        if (logState === 'error') return json({ error: 'unavailable' }, 503);
+        const row = managed
+          ? { at: Date.parse(stamp) / 1000, actor: 'Demo', event: 'shop.updated', subject: 'Demo LAN' }
+          : { created: stamp, actor: 'Demo', action: 'user.updated', target: 'Tecnico demo' };
+        return json({ items: logState === 'empty' ? [] : [row] });
+      }
+      if (verb !== 'GET') {
+        errors.push('Unexpected fixture write ' + verb + ' ' + p);
+        return route.abort();
+      }
+      return route.continue();
+    });
+
+    await check('Win32 menu definitions and handlers match, workspace destinations respond to native calls', async () => {
+      checkWindowsMenus();
+      await open();
+      for (const view of views) {
+        await page.evaluate(key => window.BirdeskWorkspace.switchView(key), view);
+        await field(view + 'View').waitFor();
+        assert.equal(await el('.view-panel:visible').count(), 1);
+      }
+      for (const name of tabs) await tab(name, true);
+      await page.evaluate(() => window.BirdeskWorkspace.switchView('repairs'));
+      await page.evaluate(() => window.openWizard());
+      await el('#wizardModal.active').waitFor();
+      await page.keyboard.press('Escape');
+    });
+
+    await check('print menu and Ctrl+P require a receipt, print styles show both copies only', async () => {
+      const print = () => page.evaluate(() => window.dispatchEvent(new Event('smartassist-print-receipt')));
+      await print();
+      await field('toast').filter({ hasText: 'Apri una ricevuta' }).waitFor();
+      assert.equal(await page.evaluate(() => window.printCount), 0);
+      await el('#repairsTableBody [data-action="receipt"]').first().click();
+      await el('#doubleReceiptModal.active .receipt-half').first().waitFor();
+      await print();
+      await page.keyboard.press('Control+p');
+      assert.equal(await page.evaluate(() => window.printCount), 2);
+      await page.emulateMedia({ media: 'print' });
+      assert.equal(await el('#doubleReceiptContent .receipt-half:visible').count(), 2);
+      for (const selector of ['#workspaceMain', '.workspace-header', '#doubleReceiptModal .modal-footer', '#doubleReceiptModal .modal-header']) {
+        assert.ok(await el(selector).isHidden(), selector);
+      }
+      await page.emulateMedia({ media: 'screen' });
+      await page.keyboard.press('Escape');
+      await field('doubleReceiptModal').waitFor({ state: 'hidden' });
+      await page.keyboard.press('Control+p');
+      assert.equal(await page.evaluate(() => window.printCount), 2);
+    });
+
+    await check('options save preferences and the Unicode shop header across reloads', async () => {
+      await click('#optionsButton');
+      await tab('general');
+      assert.deepEqual(await el('[data-opt-tab]').evaluateAll(nodes => nodes.map(n => n.dataset.optTab)), tabs);
+      await field('optLangSelect').selectOption('en');
+      await el('[data-opt-tab="general"]').filter({ hasText: 'General & Shop' }).waitFor();
+      await field('optLangSelect').selectOption('it');
+      await field('optThemeSelect').selectOption('dark');
+      await field('optPageSizeSelect').selectOption('50');
+      await field('optShopName').fill('Laboratorio Città – Prova');
+      await field('optShopEmail').fill('demo@example.test');
+      await field('optShopSms').fill('Ciao [NOME], il dispositivo è pronto.');
+      await click('#saveInlineShopBtn');
+      await page.waitForFunction(() => document.title.includes('Laboratorio Città'));
+      await page.reload();
+      await field('optShopName').waitFor();
+      assert.equal(await field('optShopName').inputValue(), 'Laboratorio Città – Prova');
+      assert.equal(await field('optShopEmail').inputValue(), 'demo@example.test');
+      assert.equal(await field('optShopSms').inputValue(), 'Ciao [NOME], il dispositivo è pronto.');
+      assert.equal(await field('optThemeSelect').inputValue(), 'dark');
+      assert.equal(await field('optPageSizeSelect').inputValue(), '50');
+      assert.equal(await field('optLangSelect').inputValue(), 'it');
+    });
+
+    await check('shop users can be edited and created, existing login names are read-only', async () => {
+      await tab('users');
+      await click('[data-admin-action="edit-user"][data-id="U1"]');
+      await el('#userModal.active:visible').waitFor();
+      assert.ok(await field('userEditRole').isDisabled());
+      assert.ok(await field('userEditStatus').isDisabled());
+      await page.keyboard.press('Escape');
+      await field('userModal').waitFor({ state: 'hidden' });
+      await click('[data-admin-action="edit-user"][data-id="U2"]');
+      await field('userNameHelp').waitFor();
+      assert.equal(await field('userEditName').isEditable(), false);
+      await field('userEditEmail').fill('tecnico@example.test');
+      await field('userEditStatus').selectOption('0');
+      await click('#userSave');
+      await el('#adminUsers tr').filter({ hasText: 'tecnico@example.test' }).locator('.offline').waitFor();
+      await click('[data-admin-action="new-user"]');
+      await el('#userModal.active:visible').waitFor();
+      assert.ok(await field('userEditName').isEditable());
+      assert.ok(await field('userNameHelp').isHidden());
+      await field('userEditName').fill('Tecnico sintetico');
+      await click('#userGenPw');
+      assert.equal(await field('userPwCounter').textContent(), '16 / 10');
+      assert.ok(await field('userEditPassword').evaluate(input => input.value.length === 16));
+      await click('#userTogglePw');
+      assert.equal(await field('userEditPassword').getAttribute('type'), 'password');
+      await click('#userSave');
+      await el('#adminUsers tr').filter({ hasText: 'Tecnico sintetico' }).waitFor();
+      assert.deepEqual(actions, ['edit', 'create']);
+      await click('[data-admin-action="reset-user-pw"][data-id="U3"]');
+      await click('#resetGenPw');
+      assert.equal(await field('resetPwCounter').textContent(), '16 / 10');
+      assert.ok(await page.evaluate(() => document.querySelector('#resetPwConfirm').value === document.querySelector('#resetPwInput').value));
+      await click('#resetToggleConfirm');
+      assert.equal(await field('resetPwConfirm').getAttribute('type'), 'text');
+      await click('#resetToggleConfirm');
+      assert.equal(await field('resetPwConfirm').getAttribute('type'), 'password');
+      await page.keyboard.press('Escape');
+    });
+
+    await check('account shows status and opens the same shop details as general settings', async () => {
+      await tab('account');
+      await field('regenerateRecovery').waitFor();
+      assert.ok(await field('changePasswordForm').isVisible());
+      assert.equal(await el('[data-opt-pane="account"] a[href="/smartassist/track.html"]').count(), 0);
+      for (const name of ['currentPassword', 'newPassword', 'confirmPassword']) {
+        await click('#' + name + 'Toggle');
+        assert.equal(await field(name).getAttribute('type'), 'text');
+        await click('#' + name + 'Toggle');
+        assert.equal(await field(name).getAttribute('type'), 'password');
+      }
+      await click('#shopSettingsButton');
+      await el('#shopModal.active').waitFor();
+      assert.equal(await field('shName').inputValue(), shop.name);
+      await page.keyboard.press('Escape');
+      await field('shopModal').waitFor({ state: 'hidden' });
+    });
+
+    await check('archive uses a synthetic export and a confirmed restore, with mocked LAN and service commands', async () => {
+      await tab('archive');
+      await click('#desktopSvcDialogBtn');
+      page.once('dialog', d => d.dismiss());
+      await click('#desktopSvcRestartBtn');
+      assert.deepEqual(await page.evaluate(() => window.serviceActions), ['dialog']);
+      page.once('dialog', d => d.accept());
+      await click('#desktopSvcRestartBtn');
+      assert.deepEqual(await page.evaluate(() => window.serviceActions), ['dialog', 'restart']);
+      page.removeAllListeners('dialog');
+      await field('storeModeSelect').selectOption('network');
+      await field('storePublicUrl').fill('http://store.example.test:8095');
+      const modeSaved = page.waitForResponse('**/birdesk/v1/store/info');
+      await click('#saveModeBtn');
+      await modeSaved;
+      assert.equal(mode.mode, 'network');
+      assert.equal(mode.public_url, 'http://store.example.test:8095');
+      await el('#storeArchivePanel h2').filter({ hasText: 'LAN' }).waitFor();
+      await field('optRequireMfa').check();
+      const optionsSaved = page.waitForResponse('**/birdesk/v1/store/info');
+      await click('#saveStoreOptionsBtn');
+      await optionsSaved;
+      assert.equal(mode.require_mfa, true);
+      await field('exportPassphrase').fill('synthetic archive fixture');
+      const download = page.waitForEvent('download');
+      await click('#exportArchiveBtn');
+      const file = await download;
+      assert.match(file.suggestedFilename(), /\.bsa$/);
+      assert.equal(exports, 1);
+      await file.delete();
+      await field('importArchiveFile').setInputFiles({ name: 'demo.bsa', mimeType: 'application/octet-stream', buffer: archive });
+      await field('importPassphrase').fill('synthetic archive fixture');
+      page.once('dialog', dialog => dialog.dismiss());
+      await click('#importArchiveBtn');
+      assert.equal(imports, 0);
+      page.once('dialog', dialog => dialog.accept());
+      await click('#importArchiveBtn');
+      await field('toast').filter({ hasText: 'Archivio importato' }).waitFor();
+      assert.equal(imports, 1);
+    });
+
+    await check('activity log handles data, an empty list, a retry, and the managed event format', async () => {
+      await tab('audit');
+      const cells = el('#auditEventsList tbody td');
+      await cells.first().waitFor();
+      const localTime = await cells.first().textContent();
+      assert.match(localTime, /05\/12\/(20)?26/);
+      assert.deepEqual((await cells.allTextContents()).slice(1), ['Demo', 'user.updated', 'Tecnico demo']);
+      logState = 'empty';
+      await click('#refreshAuditBtn');
+      await field('auditEventsList').filter({ hasText: 'Nessuna attività' }).waitFor();
+      logState = 'error';
+      await click('#refreshAuditBtn');
+      await el('#auditEventsList .form-error').waitFor();
+      logState = 'items';
+      await click('#refreshAuditBtn');
+      await cells.first().waitFor();
+      managed = true;
+      await open();
+      await tab('audit', true);
+      await cells.first().waitFor();
+      const columns = await cells.allTextContents();
+      assert.equal(columns[0], localTime);
+      assert.deepEqual(columns.slice(1), ['Demo', 'shop.updated', 'Demo LAN']);
+    });
+
+    await check('technician options show only personal preferences and the account panel', async () => {
+      managed = false;
+      admin = false;
+      await open();
+      await click('#optionsButton');
+      await field('optLangSelect').waitFor();
+      assert.deepEqual(await el('[data-opt-tab]').evaluateAll(nodes => nodes.map(n => n.dataset.optTab)), ['general', 'account']);
+      assert.ok(await field('inlineShopForm').isHidden());
+      await tab('account');
+      assert.ok(await field('shopSettingsButton').isHidden());
+      assert.deepEqual(errors, []);
+    });
+  } finally {
+    await isolated.close();
+  }
+};

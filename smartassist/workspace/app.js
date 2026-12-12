@@ -236,8 +236,10 @@ function selectBackupChip(b) {
 // =====================================================================
 function onNameInput() {
   customerLookupVersion++;
-  clearTimeout(nameSearchTimer);
+  clearTimeout(nameSearchTimer); clearTimeout(checkCustomerTimer);
   document.getElementById('wzCustomerId').value = '';
+  document.getElementById('wzExistingAlert').style.display = 'none';
+  document.getElementById('wzHistoryBox').style.display = 'none';
   const q = document.getElementById('wzName').value.trim();
   const dropdown = document.getElementById('wzNameDropdown');
 
@@ -260,7 +262,7 @@ function onNameInput() {
       dropdown.innerHTML = custs.slice(0, 8).map(c => {
         const typeBadge = c.customer_type === 'Azienda' ? `<span style="background:#8b5cf6; color:var(--text-primary); font-size:10px; padding:1px 5px; border-radius:3px;">${escapeHtml(saTr('badge_biz_short', 'AZIENDA'))}</span>` : '';
         const phone = c.mobile || c.phone || saTr('no_contact', 'Senza recapito');
-        const city = c.city || 'Piombino';
+        const city = c.city || '—';
         const count = c.total_repairs || 0;
 
         return `
@@ -287,13 +289,12 @@ function onNameInput() {
 }
 
 function selectCustomerFromDropdown(c) {
+  clearTimeout(nameSearchTimer); clearTimeout(checkCustomerTimer);
   document.getElementById('wzCustomerId').value = c.id || '';
   document.getElementById('wzName').value = c.name;
-  if (c.mobile) document.getElementById('wzMobile').value = c.mobile;
-  if (c.phone) document.getElementById('wzPhone').value = c.phone;
-  if (c.email) document.getElementById('wzEmail').value = c.email;
-  if (c.city) document.getElementById('wzCity').value = c.city;
-  if (c.vat_no) document.getElementById('wzVatNo').value = c.vat_no;
+  for (const [field, key] of Object.entries({wzMobile:'mobile',wzPhone:'phone',wzEmail:'email',wzCity:'city',wzVatNo:'vat_no'})) {
+    document.getElementById(field).value = c[key] || '';
+  }
 
   if (c.customer_type === 'Azienda') {
     setCustomerType('Azienda');
@@ -303,8 +304,8 @@ function selectCustomerFromDropdown(c) {
 
   document.getElementById('wzNameDropdown').style.display = 'none';
 
-  // Trigger device history lookup right away
-  checkCustomer(c.mobile || '', c.name);
+  // Two customers can share a phone. Keep the explicit selection.
+  checkCustomer(c.mobile || '', c.name, c);
 }
 
 function setupDropdownCloser() {
@@ -572,7 +573,8 @@ function openWizard() {
   document.getElementById('wizardForm').reset();
   document.getElementById('wzPin').type='password';
   document.querySelectorAll('[data-action="reveal-pin"]').forEach(button=>{button.textContent=saTr('pin_show','Mostra');button.setAttribute('aria-pressed','false');});
-  document.getElementById('wzCity').value = 'Piombino';
+  document.getElementById('wzCustomerId').value = '';
+  document.getElementById('wzCity').value = '';
   document.getElementById('wzExistingAlert').style.display = 'none';
   document.getElementById('wzHistoryBox').style.display = 'none';
   document.getElementById('wzNameDropdown').style.display = 'none';
@@ -595,12 +597,16 @@ function onMobileInput() {
   }
 }
 
-async function checkCustomer(mob, name) {
+async function checkCustomer(mob, name, selected = null) {
   const lookupVersion = ++customerLookupVersion;
   try {
-    const res = await BirdeskAuth.fetch(`/smartassist/api/customers/check?mobile=${encodeURIComponent(mob)}&name=${encodeURIComponent(name)}`);
-    const data = await res.json();
+    const url = selected?.id
+      ? `/smartassist/api/customers/${encodeURIComponent(selected.id)}/repairs`
+      : `/smartassist/api/customers/check?mobile=${encodeURIComponent(mob)}&name=${encodeURIComponent(name)}`;
+    const response = await BirdeskAuth.fetch(url);
+    const result = await response.json();
     if (lookupVersion !== customerLookupVersion) return;
+    const data = selected?.id ? { exists: true, customer: selected, history: result } : result;
 
     const alertBox = document.getElementById('wzExistingAlert');
     const alertText = document.getElementById('wzExistingText');
@@ -625,7 +631,7 @@ async function checkCustomer(mob, name) {
 
       const histCount = data.history ? data.history.length : 0;
       const typeLabel = c.customer_type === 'Azienda' ? saTr('type_azienda', 'Azienda / P.IVA') : saTr('type_privato', 'Privato');
-      alertText.textContent = saTr('existing_cust_banner', `✓ Cliente Già Registrato: ${c.name} (${c.city || 'Piombino'}) [${typeLabel}] - ${histCount} riparazioni precedenti`, { name: c.name, city: c.city || 'Piombino', type: typeLabel, count: histCount });
+      alertText.textContent = saTr('existing_cust_banner', `✓ Cliente Già Registrato: ${c.name} (${c.city || '—'}) [${typeLabel}] - ${histCount} riparazioni precedenti`, { name: c.name, city: c.city || '—', type: typeLabel, count: histCount });
       alertBox.style.display = 'block';
 
       if (histCount > 0) {
@@ -863,9 +869,11 @@ async function openDoubleReceipt(repairId) {
             </div>
 
             <div class="doc-box highlight-box" style="background:#fffbeb; border:2px solid #b45309 !important;">
-              <div class="doc-box-title" style="color:#b45309; font-weight:900;">${en ? '🔑 UNLOCK PIN / PASSWORD' : '🔑 PIN / PASSWORD SBLOCCO'}</div>
-              <div class="highlight-text" style="color:#b45309 !important; font-family:monospace; font-size:16px !important;">
-                ${escapeHtml(r.pin || (en ? 'NO PIN / UNLOCKED' : 'NESSUN PIN / LIBERO'))}
+              <div class="doc-box-title" style="color:#b45309; font-weight:900;">${en ? 'DEVICE UNLOCK' : 'SBLOCCO DISPOSITIVO'}</div>
+              <div class="highlight-text" style="color:#b45309 !important; font-size:13px !important;">
+                ${r.pin_present || r.pin
+                  ? (en ? 'See ticket for PIN' : 'Consulta il PIN in scheda')
+                  : (en ? 'No PIN recorded' : 'Nessun PIN registrato')}
               </div>
             </div>
           </div>
@@ -1116,7 +1124,7 @@ async function loadCustomers() {
             <span style="font-family:monospace; color:#147447; font-weight:bold;">📞 ${escapeHtml(c.mobile)}</span>
             ${c.phone ? `<br><small style="color:var(--text-secondary);">${escapeHtml(saTr('cust_fixed', 'Fisso:'))} ${escapeHtml(c.phone)}</small>` : ''}
           </td>
-          <td>${escapeHtml(c.city || 'Piombino')}</td>
+          <td>${escapeHtml(c.city || '—')}</td>
           <td>
             <span class="badge" style="background:rgba(37,99,235,0.2); color:#2358a5;">
               ${escapeHtml(saTr('cust_devices_count', `${c.total_repairs} apparati`, { count: c.total_repairs }))}
@@ -1231,7 +1239,13 @@ async function saveShop(e) {
     if (res.ok) {
       closeModal('shopModal');
       await loadMetadata();
-      alert(saTr('shop_saved', 'Dati del laboratorio salvati con successo!'));
+      for (const [field, key] of Object.entries({
+        Name: 'name', Tag: 'tagline', Addr: 'address', Vat: 'vat', Phone: 'phone', Email: 'email', Sms: 'sms_text'
+      })) {
+        const control = document.getElementById('optShop' + field);
+        if (control) control.value = payload[key];
+      }
+      BirdeskWorkspace.notify(saTr('shop_saved', 'Dati del laboratorio salvati con successo!'));
     }
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
