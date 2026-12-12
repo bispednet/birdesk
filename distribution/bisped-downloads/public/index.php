@@ -105,6 +105,7 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
         <p class="hero-note">
           <?php if ($lite !== null): ?>
             <?= $t('Versione', 'Version') ?> <?= $e($lite->version) ?> · Windows 64 bit · <?= $e(Http::size($lite->size_bytes)) ?> ·
+            <?php if (!$lite->code_signed): ?><?= $t('Anteprima senza firma digitale', 'Unsigned preview') ?> ·<?php endif; ?>
           <?php endif; ?>
           <?= $t(
             'Accetti <a href="terms.php?lang=it">Termini</a>, <a href="privacy.php?lang=it">Privacy</a> e <a href="cookie-policy.php?lang=it">Cookie</a>.',
@@ -175,6 +176,9 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
             <p class="card-desc" itemprop="description"><?= $e($cardDesc) ?></p>
             <p class="version"><?= $t('Versione', 'Version') ?> <?= $e($release->version) ?> <span>· <?= $e(Http::size($release->size_bytes)) ?></span></p>
             <p class="date"><?= $t('Pubblicato il', 'Published on') ?> <time datetime="<?= $e($release->published_at) ?>"><?= $e(substr($release->published_at, 0, 10)) ?></time></p>
+            <p class="date" data-signature="<?= $release->code_signed ? 'signed' : 'unsigned' ?>"><?= $release->code_signed
+              ? $t('Firma digitale Windows presente', 'Windows digital signature present')
+              : $t('Eseguibile senza firma digitale', 'Unsigned executable') ?></p>
             <a class="button" href="<?= $e($downloadUrl) ?>"><?= $t('Scarica per Windows', 'Download for Windows') ?><span class="sr-only"> <?= $e($product . ', ' . $arch . ', ' . $release->version) ?></span></a>
             <details class="details"><summary><?= $t('SHA-256 e codice sorgente', 'SHA-256 & source code') ?></summary>
               <p class="hash"><span>SHA-256</span><code><?= $e($release->sha256) ?></code></p>
@@ -184,7 +188,7 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
         <?php endforeach; ?>
         </div>
       <?php endif; ?>
-      <p class="signing-line">Free code signing provided by <a href="https://signpath.io" rel="noopener noreferrer">SignPath.io</a>, certificate by <a href="https://signpath.org" rel="noopener noreferrer">SignPath Foundation</a> · <a href="https://github.com/bispednet/birdesk/blob/main/CODE_SIGNING_POLICY.md" rel="noopener noreferrer"><?= $t('Policy firma', 'Code Signing Policy') ?></a>.</p>
+      <p class="signing-line"><?= $t('Lo stato della firma Windows è indicato per ciascun file. Puoi confrontare il codice SHA-256 del download con quello riportato nella scheda.', 'Each file lists its Windows signature status. You can compare the SHA-256 hash of your download with the one on its card.') ?></p>
     </section>
 
     <aside class="notice"><strong><?= $t('Il controllo resta a te.', 'You stay in control.') ?></strong>
