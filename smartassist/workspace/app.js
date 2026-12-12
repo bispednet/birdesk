@@ -489,6 +489,14 @@ function getCategoryIcon(cat) {
   }
 }
 
+function remoteShortcut(customerId, customerName, repair = null) {
+  const label = saTr('nav_remote', saIsEn() ? 'Remote support' : 'Teleassistenza');
+  const number = repair?.number ? [repair.number, repair.year].filter(Boolean).join('/') : '';
+  const target = [customerName || customerId, number && '#' + number].filter(Boolean).join(' · ');
+  const repairAttrs = repair?.id ? ` data-repair-id="${escapeHtml(repair.id)}" data-repair-number="${escapeHtml(number)}"` : '';
+  return `<div class="subline"><button type="button" class="text-button" data-action="open-remote" data-customer-id="${escapeHtml(customerId)}" data-customer-name="${escapeHtml(customerName)}"${repairAttrs} aria-label="${escapeHtml(target ? label + ' · ' + target : label)}">${escapeHtml(label)}</button></div>`;
+}
+
 function renderRepairsTable(list) {
   const tbody = document.getElementById('repairsTableBody');
   if (!list || list.length === 0) {
@@ -520,6 +528,7 @@ function renderRepairsTable(list) {
           ${r.mobile ? `<br><span style="font-family:monospace; font-size:0.78rem; color:#147447;">📞 ${escapeHtml(r.mobile)}</span>` : ''}
           ${r.phone ? `<br><span style="font-family:monospace; font-size:0.74rem; color:var(--text-secondary);">☎️ ${escapeHtml(r.phone)}</span>` : ''}
           ${r.email ? `<br><small style="color:var(--text-secondary); font-size:0.72rem;">✉️ ${escapeHtml(r.email)}</small>` : ''}
+          ${remoteShortcut(r.customer_id, r.customer_name, r)}
         </td>
         <td>
           <span style="font-size:0.85rem;">${catIcon}</span> <strong style="color:var(--text-primary);">${escapeHtml(r.model || 'Dispositivo')}</strong>
@@ -1101,6 +1110,7 @@ async function loadCustomers() {
           <td>
             <strong style="color:var(--text-primary);">${escapeHtml(c.name)}</strong> ${typeBadge}
             ${c.email ? `<br><small style="color:var(--text-secondary);">✉️ ${escapeHtml(c.email)}</small>` : ''}
+            ${remoteShortcut(c.id, c.name)}
           </td>
           <td>
             <span style="font-family:monospace; color:#147447; font-weight:bold;">📞 ${escapeHtml(c.mobile)}</span>

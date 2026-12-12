@@ -6,6 +6,7 @@ param(
     [ValidateSet('All','Store','Server')][string]$Product = 'All',
     [string]$Output = '',
     [ValidateRange(1,64)][int]$Jobs = 4,
+    [ValidatePattern('^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$')][string]$DevelopmentLabel,
     [switch]$Check,
     [switch]$Offline,
     [switch]$AllowHostedCiBuild
@@ -17,6 +18,7 @@ $Repo = Split-Path -Parent $PSScriptRoot
 $Rust = '1.100.1'
 $Target = 'x86_64-pc-windows-msvc'
 $Version = (Get-Content (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
+if ($DevelopmentLabel -and $Mode -ne 'Development') { throw 'Development labels are only supported on development packages.' }
 if ($Version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?$') { throw 'Unsupported source version format.' }
 if (-not $Output) { $Output = Join-Path $Repo 'dist/windows' }
 $Output = [IO.Path]::GetFullPath($Output)
@@ -173,6 +175,7 @@ try {
     if ($Problems.Count) { throw ($Problems -join "`n") }
     $Products = if ($Product -eq 'All') { @('store','server') } else { @($Product.ToLowerInvariant()) }
     $Suffix = if ($Mode -eq 'Development') { '-UNSIGNED-DEVELOPMENT' } else { '' }
+    if ($DevelopmentLabel) { $Suffix = "-$DevelopmentLabel$Suffix" }
     $null = [IO.Directory]::CreateDirectory($Output)
     $OutputLock = [IO.File]::Open((Join-Path $Output '.package.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     $RecordPath = Join-Path $Output "artifacts-$Version-$Product-$Mode.json"

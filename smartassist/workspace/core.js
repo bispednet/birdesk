@@ -24,9 +24,30 @@
     return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat(loc(), { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' }).format(date);
   }
   function normalizeId(value) {
-    const id = String(value || '').trim().replace(/\s+/g, '');
+    const raw = String(value || '').trim();
+    const id = /^\d{1,3}(?:[ \u00a0]\d{3})+$/.test(raw) ? raw.replace(/[ \u00a0]/g, '') : raw;
     if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) throw new Error(tr('core_invalid_id', 'Inserisci un ID birdesk valido, senza password o indirizzi web.'));
     return id;
+  }
+  function localStore(caps) {
+    return caps?.vps_auth_required === false && ['standalone', 'network'].includes(caps.store_mode);
+  }
+  function supportId(value, local) {
+    const id = normalizeId(value);
+    if (local && !/^\d{6,16}$/.test(id)) {
+      throw new Error(tr('core_local_id', 'Inserisci solo le 6–16 cifre dell’ID mostrato in Birdesk Lite.'));
+    }
+    return id;
+  }
+  function pastedSupportId(value, local) {
+    // Lite copies a labelled two-line message. Only the ID may enter the form.
+    const raw = String(value || '').trim();
+    const lite = /^birdesk · ID: ([0-9 \u00a0]+)\r?\nPassword: [^\r\n]+$/i.exec(raw);
+    return { id: supportId(lite ? lite[1] : raw, local), fromLite: Boolean(lite) };
+  }
+  function openRequest(rows, technician, device) {
+    return rows.find(s => technician && s.technician_id === technician && s.device_id === device &&
+      (s.state === 'requested' || s.state === 'active'));
   }
   function connectionUri(id) { return 'birdesk://connection/new/' + encodeURIComponent(normalizeId(id)); }
   function isAdmin(user) { return Boolean(user && (user.is_admin === true || user.role === 'admin')); }
@@ -115,5 +136,5 @@
     const aria = tr('barcode_aria', `Codice ${text}`, { code: text });
     return `<svg role="img" aria-label="${escape(aria)}" width="${width}" height="46" viewBox="0 0 ${width} 46" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#fff"/>${bars.join('')}<text x="${width / 2}" y="43" font-family="monospace" font-size="9" text-anchor="middle" fill="#000">${escape(text)}</text></svg>`;
   }
-  return { escape, safeColor, duration, hours, money, dateTime, normalizeId, connectionUri, isAdmin, measuredSeconds, sessionLabel, verificationLabel, billingLabel, canEditBilling, reportQuery, beginSubmission, validPassword, code39SVG };
+  return { escape, safeColor, duration, hours, money, dateTime, normalizeId, supportId, pastedSupportId, openRequest, localStore, connectionUri, isAdmin, measuredSeconds, sessionLabel, verificationLabel, billingLabel, canEditBilling, reportQuery, beginSubmission, validPassword, code39SVG };
 });

@@ -24,15 +24,33 @@ richiedono comunque protezione.
 
 ## Teleassistenza
 
-**Cliente finale:** avvia Birdesk Lite, comunica ID e password al tecnico oppure
-segue la richiesta di assistenza. Lite riceve connessioni e non presenta una
-funzione per collegarsi ad altri computer. La password temporanea ruota secondo
-il ciclo del client; l'installazione del servizio non abilita di per sé accesso
-non presidiato.
+Il cliente apre Birdesk Lite. Sulla postazione del negozio installare anche
+Birdesk Technician. Se SmartAssist è aperto in un browser sulla rete LAN,
+Technician serve sul PC del tecnico che avvia la richiesta.
 
-**Tecnico:** usa Birdesk Technician per avviare connessioni, consultare la rubrica
-e aprire il gestionale. È possibile collegarsi senza avere già associato il
-dispositivo a un cliente e completare l'associazione successivamente.
+### Dalla scheda al desktop remoto
+
+1. In **Interventi** o **Clienti**, scegliere **Teleassistenza** sotto il nome.
+   Controllare cliente e numero della scheda. Per un intervento occasionale si
+   può partire anche dalla scheda **Teleassistenza** o premere **Alt + R**.
+2. Digitare l'ID del PC oppure incollare il messaggio standard copiato da Lite.
+   SmartAssist ne trattiene solo l'ID. Confermare con **Apri Technician**.
+3. Completare l'accesso nella finestra di Technician con il consenso del cliente.
+   Inserire lì l'eventuale password. Il riscontro di Windows indica che ha
+   ricevuto la richiesta. Controllare nella finestra remota che il PC sia connesso.
+4. Se la finestra non compare, controllare che l'edizione installata sia Technician
+   e usare **Riapri Technician**. In un browser può essere necessario confermare
+   la richiesta di apertura dell'applicazione esterna.
+5. Usare **Torna agli interventi** o **Torna ai clienti** per riprendere la stessa
+   riga. **Nuovo collegamento** azzera il modulo e il riferimento alla scheda.
+   Entrambi i comandi lasciano aperte le connessioni. Per terminarle, disconnettersi
+   in Technician.
+
+In modalità locale o LAN il riferimento alla scheda facilita il ritorno al lavoro.
+Il tempo non viene rilevato automaticamente. Annotare l'attività nella scheda.
+Nella configurazione con server integrato il dispositivo deve essere già censito.
+SmartAssist può associare la richiesta alla scheda e riaprire quella dello stesso
+tecnico per lo stesso PC. Un errore di registrazione interrompe l'apertura.
 
 L'ID e la chiave del dispositivo sono persistenti: vanno conservati durante gli
 aggiornamenti. Un reset o una clonazione della configurazione può richiedere una

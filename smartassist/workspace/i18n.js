@@ -291,6 +291,7 @@
 
       // Core labels
       core_invalid_id: 'Inserisci un ID birdesk valido, senza password o indirizzi web.',
+      core_local_id: 'Inserisci solo le 6–16 cifre dell’ID mostrato in Birdesk Lite.',
       sess_requested: 'In apertura',
       sess_active: 'Collegata',
       sess_closed: 'Terminata',
@@ -710,6 +711,7 @@
       err_invalid_login_resp: 'Invalid sign-in server response.',
 
       core_invalid_id: 'Enter a valid birdesk ID without passwords or URLs.',
+      core_local_id: 'Enter only the 6–16 digits of the ID shown in Birdesk Lite.',
       sess_requested: 'Opening',
       sess_active: 'Connected',
       sess_closed: 'Ended',

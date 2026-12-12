@@ -51,29 +51,109 @@ window.BirdeskWorkspace = (function () {
     return `<div class="empty-state"><span>${icon(glyph, 30)}</span><strong>${esc(title)}</strong><p>${esc(text)}</p></div>`;
   }
 
+  const isShop = () => C.localStore(BirdeskAuth.capabilities);
+  let launchSource = null, lastLaunch = null, launching = false;
+  const launchAllowed = () => BirdeskAuth.authenticated && view === 'remote' && !enrollmentRequired() && !recoveryMustAcknowledge;
+
+  function launchForm(local, en) {
+    return `
+      <section class="connect-card panel">
+        <div class="panel-kicker">${icon('monitor')}<span>BIRDESK TECHNICIAN</span><kbd class="keyboard-hint">Alt + R</kbd></div>
+        <h2>${en ? 'Connect to a customer’s PC' : 'Collegati al PC del cliente'}</h2>
+        <p>${en ? 'Ask the customer to open Birdesk Lite and read out their ID.' : 'Chiedi al cliente di aprire Birdesk Lite e di leggerti il suo ID.'}</p>
+        <form id="connectionForm">
+          <div class="remote-origin" id="remoteOrigin" hidden>
+            <strong id="remoteOriginLabel"></strong>
+            <button type="button" class="text-button" data-action="return-source" id="returnSource"></button>
+          </div>
+          <label for="remoteId">${en ? 'PC’s Birdesk ID' : 'ID Birdesk del PC'}</label>
+          <div class="connection-input">
+            <input id="remoteId" name="device_id" ${local ? 'inputmode="numeric"' : ''} autocomplete="off" spellcheck="false" placeholder="123 456 789" maxlength="64" required aria-describedby="remoteIdHelp launchStatus">
+            <button type="submit" class="btn btn-primary" id="connectSubmit">${en ? 'Open Technician' : 'Apri Technician'} ${icon('arrow', 16)}</button>
+          </div>
+          <p class="field-help" id="remoteIdHelp">${en ? 'You can paste the Lite message. Only the ID is used. Enter the password in Technician.' : 'Puoi incollare il messaggio di Lite. Usiamo solo l’ID. Inserisci la password in Technician.'}</p>
+          <div class="launch-result" hidden id="launchResult">
+            <p id="launchStatus" role="status" aria-live="polite"></p>
+            <button type="button" class="text-button" data-action="reset-launch" id="resetLaunch">${en ? 'New connection' : 'Nuovo collegamento'}</button>
+          </div>
+          ${local ? '' : `<div class="connection-customer">
+            <div><label>${en ? 'Link intervention' : 'Associa l’intervento'}</label><span id="connectionCustomer"></span></div>
+            <button type="button" class="text-button" data-action="choose-launch-customer">${en ? 'Select customer' : 'Scegli cliente'}</button>
+          </div>
+          <div class="connection-options">
+            <label class="check-label"><input type="checkbox" id="rememberCustomer" disabled>${en ? 'Remember customer link in directory' : 'Ricorda l’associazione in rubrica'}</label>
+            <button class="text-button" type="button" id="clearLaunchCustomer" hidden>${en ? 'Unassigned' : 'Senza anagrafica'}</button>
+          </div>
+          <label class="sr-only" for="connectionNote">${en ? 'Session reason' : 'Motivo dell’intervento'}</label>
+          <input id="connectionNote" class="connection-note" maxlength="2000" placeholder="${en ? 'Reason for support (optional)' : 'Motivo dell’intervento (facoltativo)'}">`}
+        </form>
+      </section>`;
+  }
+
+  function shopGuide(en) {
+    return `<aside class="panel shop-guide">
+      <div class="panel-kicker">${icon('people', 20)} ${en ? 'AT THE SERVICE DESK' : 'AL BANCO'}</div>
+      <h3>${en ? 'Before you connect' : 'Prima di iniziare'}</h3>
+      <p>${en ? 'Install Technician on this PC. The customer only needs Lite.' : 'Installa Technician su questo PC. Al cliente basta Lite.'}</p>
+      <a class="text-button" href="https://rd.bisped.net/#downloads" target="_blank" rel="noopener noreferrer">${en ? 'Go to downloads ↗' : 'Vai ai download ↗'}</a>
+      <div class="shop-note">${icon('clock', 19)}<p>${en ? 'Local and LAN setups do not track time automatically. Record the work on the repair form.' : 'In locale e in rete LAN il tempo non viene conteggiato automaticamente. Annota il lavoro nella scheda dell’intervento.'}</p></div>
+      <p>${en ? 'End remote access from the Technician window.' : 'Per terminare l’assistenza, disconnettiti dalla finestra di Technician.'}</p>
+    </aside>`;
+  }
+
   function renderRemoteShell() {
-    const en = isEn();
+    const en = isEn(), local = isShop();
     const prevQ = byId('deviceSearch')?.value || '';
     const prevRemoteId = byId('remoteId')?.value || '';
     const prevNote = byId('connectionNote')?.value || '';
-    byId('remoteView').innerHTML = `
-      <div class="remote-top">
-        <section class="connect-card panel"><div class="panel-kicker">${icon('monitor')}<span>${en ? 'NEW CONNECTION' : 'NUOVA CONNESSIONE'}</span><span class="keyboard-hint">Alt + R</span></div><h2>${en ? 'One ID. Right to work.' : 'Un ID. Sei già al lavoro.'}</h2><p>${en ? 'Ask the customer to open birdesk and share their Device ID.' : 'Chiedi al cliente di aprire birdesk e comunicarti il suo ID.'}</p>
-          <form id="connectionForm"><label for="remoteId">${en ? 'Customer Device ID' : 'ID del cliente'}</label><div class="connection-input"><input id="remoteId" name="device_id" autocomplete="off" placeholder="123 456 789" maxlength="64" required aria-describedby="remoteIdHelp"><button type="submit" class="btn btn-primary" id="connectSubmit">${en ? 'Connect' : 'Connetti'}</button></div><p class="field-help" id="remoteIdHelp">${en ? 'Enter the temporary password inside the remote session window.' : 'La password temporanea si inserisce nella finestra remota.'}</p>
-          <div class="connection-customer"><div><label>${en ? 'Link intervention' : 'Associa l’intervento'}</label><span id="connectionCustomer"></span></div><button type="button" class="text-button" data-action="choose-launch-customer">${en ? 'Select customer' : 'Scegli cliente'}</button></div>
-          <div class="connection-options"><label class="check-label"><input type="checkbox" id="rememberCustomer" disabled>${en ? 'Remember customer link in directory' : 'Ricorda l’associazione in rubrica'}</label><button class="text-button" type="button" id="clearLaunchCustomer" hidden>${en ? 'Unassigned' : 'Senza anagrafica'}</button></div><label class="sr-only" for="connectionNote">${en ? 'Session reason' : 'Motivo dell’intervento'}</label><input id="connectionNote" class="connection-note" maxlength="2000" placeholder="${en ? 'Reason for support (optional)' : 'Motivo dell’intervento (facoltativo)'}"></form>
-        </section>
+    const remember = byId('rememberCustomer')?.checked;
+    byId('remoteView').innerHTML = local
+      ? `<div class="remote-top local-support">${launchForm(true, en)}${shopGuide(en)}</div>`
+      : `<div class="remote-top">
+        ${launchForm(false, en)}
         <aside class="overview-card panel"><div class="panel-kicker">${en ? 'STATUS RIGHT NOW' : 'LA SITUAZIONE, ADESSO'}</div><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><p class="overview-note">${icon('shield', 18)}${en ? 'Each remote session tracks its own customer and verified duration.' : 'Ogni sessione mantiene il proprio cliente e il proprio conteggio.'}</p><a class="text-button" href="https://rd.bisped.net/" target="_blank" rel="noopener">${en ? 'Open customer download portal ↗' : 'Apri il portale download clienti ↗'}</a></aside>
       </div>
       <section class="workspace-section"><div class="section-heading"><h2>${en ? 'Your remote sessions' : 'Le tue connessioni'} <span class="muted-count" id="sessionCount">0</span></h2><span class="field-help">${en ? 'Device-verified time · refreshes every 20s' : 'Tempo verificato dal dispositivo · aggiornamento ogni 20 s'}</span></div><div id="sessionCards" class="session-grid">${empty(en ? 'Loading sessions' : 'Caricamento connessioni', en ? 'Fetching active sessions from server.' : 'Recupero delle sessioni dal server.')}</div></section>
       <section class="workspace-section panel directory"><div class="section-heading"><div><h2>${en ? 'Device Directory' : 'Rubrica dispositivi'}</h2><p>${en ? 'Find customer endpoints or assign newly registered IDs.' : 'Ritrova le postazioni dei clienti o associa quelle appena arrivate.'}</p></div><div class="directory-search">${icon('search', 18)}<input id="deviceSearch" type="search" placeholder="${en ? 'ID, alias or customer…' : 'ID, nome o cliente…'}" aria-label="${en ? 'Search device directory' : 'Cerca nella rubrica dispositivi'}"></div></div><div id="newDevicesNotice" class="device-notice" hidden></div><div class="table-responsive"><table><thead><tr><th>${en ? 'Device / ID' : 'Dispositivo / ID'}</th><th>${en ? 'Customer' : 'Cliente'}</th><th>${en ? 'Last seen' : 'Ultima attività'}</th><th>${en ? 'Presence' : 'Presenza'}</th><th class="text-right">${en ? 'Actions' : 'Azioni'}</th></tr></thead><tbody id="devicesBody"><tr><td colspan="5">${en ? 'Loading directory…' : 'Caricamento rubrica…'}</td></tr></tbody></table></div><p class="table-footnote">${en ? 'Presence shows recent server check-in activity. You can still connect even if status is stale.' : 'La presenza indica un’attività rilevata di recente. Se manca un dato aggiornato, puoi comunque provare a collegarti.'}</p></section>`;
-    byId('deviceSearch').value = prevQ;
-    byId('remoteId').value = prevRemoteId;
-    byId('connectionNote').value = prevNote;
+    const input = byId('remoteId');
+    input.value = prevRemoteId;
+    input.addEventListener('input', () => {
+      if (lastLaunch && input.value !== lastLaunch.id) {
+        if (byId('connectionNote')) byId('connectionNote').value = '';
+        if (byId('rememberCustomer')) byId('rememberCustomer').checked = false;
+      }
+      clearLaunchStatus();
+    });
+    input.addEventListener('paste', e => {
+      e.preventDefault();
+      try {
+        const pasted = C.pastedSupportId(e.clipboardData?.getData('text/plain'), local);
+        input.value = pasted.id;
+        input.dispatchEvent(new Event('input'));
+        if (pasted.fromLite) launchMessage(en ? 'Only the ID was pasted.' : 'È stato incollato solo l’ID.');
+      } catch (error) {
+        input.value = '';
+        clearLaunchStatus();
+        launchMessage(error.message, true);
+      }
+    });
+    if (!local) {
+      byId('deviceSearch').value = prevQ;
+      byId('connectionNote').value = prevNote;
+      byId('rememberCustomer').checked = Boolean(remember && selectedCustomer);
+      byId('clearLaunchCustomer').addEventListener('click', () => setLaunchCustomer(null));
+      byId('deviceSearch').addEventListener('input', renderDevices);
+    }
     byId('connectionForm').addEventListener('submit', singleSubmission(launchConnection));
-    byId('clearLaunchCustomer').addEventListener('click', () => setLaunchCustomer(null));
-    byId('deviceSearch').addEventListener('input', renderDevices);
     setLaunchCustomer(selectedCustomer);
+    showSource();
+    if (lastLaunch) showHandoff();
+    if (local) {
+      byId('newDeviceBadge').hidden = true;
+      byId('serverStatus').textContent = BirdeskAuth.capabilities.store_mode === 'network'
+        ? 'SmartAssist · LAN' : (en ? 'SmartAssist · Local' : 'SmartAssist · Locale');
+      byId('serverStatus').parentElement.classList.remove('offline');
+    }
   }
 
   function renderReportsShell() {
@@ -127,7 +207,8 @@ window.BirdeskWorkspace = (function () {
     byId('refreshWorkspace').addEventListener('click', () => refreshCurrent());
     document.addEventListener('click', onAction);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('focus', () => { if (BirdeskAuth.authenticated && view === 'remote') refreshRemote(); });
+    window.chrome?.webview?.addEventListener?.('message', onLaunchResult);
+    window.addEventListener('focus', () => { if (BirdeskAuth.authenticated && view === 'remote' && !isShop()) refreshRemote(); });
     window.addEventListener('hashchange', () => {
       const requested = location.hash.slice(1);
       if (BirdeskAuth.authenticated && ['remote', 'tickets', 'repairs', 'customers', 'reports', 'security'].includes(requested)) switchView(requested);
@@ -150,6 +231,7 @@ window.BirdeskWorkspace = (function () {
     user = account;
     const epoch = generation;
     if (!initialized) { initShell(); initialized = true; }
+    else renderRemoteShell();
     document.querySelectorAll('[data-view], [data-bind-click="0"]').forEach(button => { button.disabled = enrollmentRequired(); });
     if (!enrollmentRequired()) {
       if (!smartAssistInitialized) { await initializeSmartAssist(); smartAssistInitialized = true; }
@@ -167,10 +249,10 @@ window.BirdeskWorkspace = (function () {
     const desired = location.hash.slice(1);
     const initial = ['repairs','customers','tickets','reports','remote','security'].includes(desired) ? desired : 'repairs';
     switchView(initial);
-    if (initial !== 'remote') refreshRemote().catch(() => {});
+    if (!isShop() && initial !== 'remote') refreshRemote().catch(() => {});
     if (initial !== 'tickets') BirdeskInbox.load().catch(() => {});
     clearInterval(poller);
-    poller = setInterval(() => { if (!document.hidden && view !== 'security') refreshRemote(); }, 20000);
+    if (!isShop()) poller = setInterval(() => { if (!document.hidden && view !== 'security') refreshRemote(); }, 20000);
   }
 
   function suspend() {
@@ -181,6 +263,9 @@ window.BirdeskWorkspace = (function () {
     if (typeof suspendSmartAssist === 'function') suspendSmartAssist();
     sessions = []; devices = []; report = null; selectedBilling = null; selectedCustomer = null;
     reportFilters = {}; customerTarget = null;
+    launchSource = null; lastLaunch = null; launching = false;
+    for (const id of ['remoteOriginLabel','launchStatus']) byId(id)?.replaceChildren();
+    if (byId('launchResult')) byId('launchResult').hidden = true;
     if (byId('reportCustomerButton')) byId('reportCustomerButton').textContent = isEn() ? 'All customers' : 'Tutti i clienti';
     for (const id of ['devicesBody', 'sessionCards', 'reportContent', 'repairsTableBody', 'customersTableBody', 'doubleReceiptContent', 'custHistoryContent', 'securityView', 'wzNameDropdown', 'wzExistingText', 'wzHistoryList', 'customerPickerResults', 'ticketRows', 'ticketDetails', 'ticketComments', 'ticketTitle', 'editTitle', 'custHistoryTitle', 'customerEditTitle', 'daneaSummary', 'billingSummary', 'connectionCustomer', 'newDevicesNotice', 'toast']) byId(id)?.replaceChildren();
     for (const id of ['statOpen', 'statWaiting', 'statReady', 'statRevenue', 'userName', 'userInitial', 'ticketCount', 'newDeviceBadge', 'custCountLabel']) if (byId(id)) byId(id).textContent = '—';
@@ -208,6 +293,7 @@ window.BirdeskWorkspace = (function () {
     byId(next + 'View').style.display = 'block';
     document.querySelectorAll('[data-view]').forEach(b => { b.classList.toggle('active', b.dataset.view === next); b.setAttribute('aria-current', b.dataset.view === next ? 'page' : 'false'); });
     byId('repairStats').style.display = next === 'repairs' ? 'grid' : 'none';
+    byId('workspaceMain').querySelector('.heading-actions').hidden = next === 'remote' && isShop();
     byId('filtersSection').style.display = next === 'repairs' ? 'flex' : 'none';
     const titles = {
       tickets: [tr('vw_tickets_eyebrow', 'RICHIESTE DAL PORTALE'), tr('vw_tickets_title', 'Ogni richiesta, al posto giusto.'), tr('vw_tickets_desc', 'Segui le richieste dei clienti e condividi gli aggiornamenti con la squadra.')],
@@ -218,8 +304,11 @@ window.BirdeskWorkspace = (function () {
       security: [tr('vw_security_eyebrow', 'OPZIONI, ACCOUNT E ARCHIVIO'), tr('vw_security_title', 'Opzioni e impostazioni.'), tr('vw_security_desc', 'Lingua, tema, preferenze del gestionale, archivio del negozio (.bsa) e sicurezza.')]
     };
     [byId('sectionEyebrow').textContent, byId('sectionTitle').textContent, byId('sectionDescription').textContent] = titles[next];
+    if (next === 'remote' && isShop()) byId('sectionDescription').textContent = isEn()
+      ? 'Open each remote desktop in a separate window and keep your work here.'
+      : 'Apri ogni desktop remoto in una finestra separata e continua a lavorare qui.';
     if (location.hash !== '#' + next) history.replaceState(null, '', '#' + next);
-    refreshCurrent();
+    return refreshCurrent();
   }
 
   async function refreshCurrent() {
@@ -233,7 +322,7 @@ window.BirdeskWorkspace = (function () {
   }
 
   async function refreshRemote() {
-    if (refreshing || !BirdeskAuth.authenticated || enrollmentRequired()) return;
+    if (isShop() || refreshing || !BirdeskAuth.authenticated || enrollmentRequired()) return;
     const epoch = generation; refreshing = true;
     try {
       const [deviceRows, sessionRows] = await Promise.all([api('/devices'), api('/sessions')]);
@@ -266,7 +355,7 @@ window.BirdeskWorkspace = (function () {
     const en = isEn();
     const q = (byId('deviceSearch')?.value || '').trim().toLocaleLowerCase(locale());
     const list = devices.filter(d => [d.id, d.alias, d.hostname, d.customer_name].join(' ').toLocaleLowerCase(locale()).includes(q));
-    byId('devicesBody').innerHTML = list.length ? list.map(d => `<tr><td><div class="device-identity"><span class="device-glyph">${icon('monitor', 19)}</span><div><strong>${esc(d.alias || d.hostname || (en ? 'Customer workstation' : 'Postazione cliente'))}</strong><span class="mono subline">${esc(d.id)}<span class="platform-label">${esc(d.platform || '')}</span></span></div></div></td><td>${d.customer_id ? `<button class="table-link" data-action="history" data-customer-id="${esc(d.customer_id)}" data-name="${esc(d.customer_name)}">${esc(d.customer_name || d.customer_id)}</button>` : `<span class="muted">${en ? 'Unassigned' : 'Senza anagrafica'}</span>`}<button class="text-button subline" data-action="device-customer" data-id="${esc(d.id)}">${d.customer_id ? (en ? 'Change link' : 'Modifica associazione') : (en ? 'Assign customer' : 'Associa cliente')}</button></td><td>${esc(d.last_seen_at ? C.dateTime(d.last_seen_at) : (en ? 'Registered · awaiting ping' : 'Registrato · presenza da verificare'))}</td><td><span class="status-pill ${d.online === true ? 'online' : 'offline'}"><i></i>${d.online === true ? (en ? 'Recently active' : 'Attività recente') : d.last_seen_at ? (en ? 'Unverified' : 'Da verificare') : (en ? 'Registered' : 'Registrato')}</span></td><td><div class="table-actions"><button class="icon-button" data-action="device-edit" data-id="${esc(d.id)}" title="${en ? 'Edit name and notes' : 'Modifica nome e note'}" aria-label="${esc(d.alias || d.id)}">⋯</button><button class="btn btn-secondary btn-sm" data-action="device-connect" data-id="${esc(d.id)}">${en ? 'Connect' : 'Connetti'}</button></div></td></tr>`).join('') : `<tr><td colspan="5">${q ? (en ? 'No devices matching filter.' : 'Nessun dispositivo corrisponde alla ricerca.') : (en ? 'Directory is empty. Registered clients appear here automatically.' : 'La rubrica è vuota. I dispositivi compariranno dopo la registrazione sul server birdesk.')}</td></tr>`;
+    byId('devicesBody').innerHTML = list.length ? list.map(d => `<tr><td><div class="device-identity"><span class="device-glyph">${icon('monitor', 19)}</span><div><strong>${esc(d.alias || d.hostname || (en ? 'Customer workstation' : 'Postazione cliente'))}</strong><span class="mono subline">${esc(d.id)}<span class="platform-label">${esc(d.platform || '')}</span></span></div></div></td><td>${d.customer_id ? `<button class="table-link" data-action="history" data-customer-id="${esc(d.customer_id)}" data-name="${esc(d.customer_name)}">${esc(d.customer_name || d.customer_id)}</button>` : `<span class="muted">${en ? 'Unassigned' : 'Senza anagrafica'}</span>`}<button class="text-button subline" data-action="device-customer" data-id="${esc(d.id)}">${d.customer_id ? (en ? 'Change link' : 'Modifica associazione') : (en ? 'Assign customer' : 'Associa cliente')}</button></td><td>${esc(d.last_seen_at ? C.dateTime(d.last_seen_at) : (en ? 'Registered · awaiting ping' : 'Registrato · presenza da verificare'))}</td><td><span class="status-pill ${d.online === true ? 'online' : 'offline'}"><i></i>${d.online === true ? (en ? 'Recently active' : 'Attività recente') : d.last_seen_at ? (en ? 'Unverified' : 'Da verificare') : (en ? 'Registered' : 'Registrato')}</span></td><td><div class="table-actions"><button class="icon-button" data-action="device-edit" data-id="${esc(d.id)}" title="${en ? 'Edit name and notes' : 'Modifica nome e note'}" aria-label="${esc(d.alias || d.id)}">⋯</button><button class="btn btn-secondary btn-sm" data-action="device-connect" data-id="${esc(d.id)}">${en ? 'Use ID' : 'Usa ID'}</button></div></td></tr>`).join('') : `<tr><td colspan="5">${q ? (en ? 'No devices matching filter.' : 'Nessun dispositivo corrisponde alla ricerca.') : (en ? 'Directory is empty. Registered clients appear here automatically.' : 'La rubrica è vuota. I dispositivi compariranno dopo la registrazione sul server birdesk.')}</td></tr>`;
     const newDevices = devices.filter(d => !d.customer_id && d.created_at && Date.now() - Date.parse(d.created_at) < 86400000);
     byId('newDevicesNotice').hidden = !newDevices.length;
     byId('newDevicesNotice').textContent = newDevices.length
@@ -278,10 +367,15 @@ window.BirdeskWorkspace = (function () {
     const en = isEn();
     const active = sessions.filter(s => !['closed', 'stopped', 'expired', 'rejected'].includes(s.state));
     byId('sessionCount').textContent = active.length;
-    byId('sessionCards').innerHTML = active.length ? active.map(s => `<article class="session-card"><div class="session-top"><span class="status-pill ${s.state === 'active' ? 'online' : 'pending'}"><i></i>${esc(C.sessionLabel(s))}</span><span class="mono session-id">${esc(s.device_id)}</span></div><h3>${esc(s.customer_name || (en ? 'Unassigned session' : 'Intervento senza anagrafica'))}</h3><p>${esc(s.note || (en ? 'Remote assistance' : 'Assistenza remota'))}</p><div class="session-time"><strong>${C.duration(C.measuredSeconds(s))}</strong><span>${s.state === 'active' ? (en ? 'verified duration' : 'tempo verificato') : (en ? 'awaiting connection' : 'in attesa di connessione')}</span></div><div class="session-meta"><span>${esc(s.technician_name || (en ? 'Technician' : 'Tecnico'))}</span><button class="text-button" data-action="session-customer" data-id="${esc(s.id)}">${s.customer_id ? (en ? 'Change customer' : 'Cambia cliente') : (en ? 'Assign customer' : 'Associa cliente')}</button></div><div class="session-footer"><a class="btn btn-secondary btn-sm" href="${esc(C.connectionUri(s.device_id))}">${en ? 'Open viewer' : 'Apri finestra'}</a><button type="button" class="text-button" data-action="session-stop" data-id="${esc(s.id)}">${en ? 'Stop recording' : 'Chiudi registrazione'}</button></div></article>`).join('') : empty(en ? 'Ready for next remote session' : 'Pronto per la prossima assistenza', en ? 'Active remote sessions and timers appear here.' : 'Le connessioni aperte compariranno qui, ognuna con il proprio tempo.');
+    byId('sessionCards').innerHTML = active.length ? active.map(s => `<article class="session-card"><div class="session-top"><span class="status-pill ${s.state === 'active' ? 'online' : 'pending'}"><i></i>${esc(C.sessionLabel(s))}</span><span class="mono session-id">${esc(s.device_id)}</span></div><h3>${esc(s.customer_name || (en ? 'Unassigned session' : 'Intervento senza anagrafica'))}</h3><p>${esc(s.note || (en ? 'Remote assistance' : 'Assistenza remota'))}</p><div class="session-time"><strong>${C.duration(C.measuredSeconds(s))}</strong><span>${s.state === 'active' ? (en ? 'verified duration' : 'tempo verificato') : (en ? 'awaiting connection' : 'in attesa di connessione')}</span></div><div class="session-meta"><span>${esc(s.technician_name || (en ? 'Technician' : 'Tecnico'))}</span><button class="text-button" data-action="session-customer" data-id="${esc(s.id)}">${s.customer_id ? (en ? 'Change customer' : 'Cambia cliente') : (en ? 'Assign customer' : 'Associa cliente')}</button></div><div class="session-footer"><button type="button" class="btn btn-secondary btn-sm" data-action="session-reopen" data-id="${esc(s.id)}">${en ? 'Reopen Technician' : 'Riapri Technician'}</button><button type="button" class="text-button" data-action="session-stop" data-id="${esc(s.id)}">${en ? 'Stop recording' : 'Chiudi registrazione'}</button></div></article>`).join('') : empty(en ? 'Ready for next remote session' : 'Pronto per la prossima assistenza', en ? 'Active remote sessions and timers appear here.' : 'Le connessioni aperte compariranno qui, ognuna con il proprio tempo.');
   }
 
   function setLaunchCustomer(customer) {
+    if (launchSource && launchSource.customerId !== customer?.id) {
+      launchSource = null;
+      showSource();
+    }
+    if (customer?.id !== selectedCustomer?.id && byId('rememberCustomer')) byId('rememberCustomer').checked = false;
     selectedCustomer = customer;
     const node = byId('connectionCustomer');
     if (node) node.textContent = customer ? `${customer.name} · ${customer.id}` : (isEn() ? 'Unassigned · ad-hoc intervention' : 'Nessuna anagrafica · intervento occasionale');
@@ -292,30 +386,173 @@ window.BirdeskWorkspace = (function () {
     }
   }
 
-  async function launchConnection(e) {
-    e.preventDefault(); const button = byId('connectSubmit'); button.disabled = true;
+  function showSource() {
+    const source = launchSource, en = isEn();
+    byId('remoteOrigin').hidden = !source;
+    byId('remoteOriginLabel').textContent = source
+      ? [source.customerName, source.repairNumber && '#' + source.repairNumber].filter(Boolean).join(' · ') : '';
+    byId('returnSource').textContent = source?.view === 'repairs'
+      ? (en ? '← Back to repairs' : '← Torna agli interventi')
+      : (en ? '← Back to customers' : '← Torna ai clienti');
+  }
+
+  function clearLaunchStatus() {
+    lastLaunch = null;
+    byId('launchStatus').textContent = '';
+    byId('launchResult').hidden = true;
+    byId('remoteId').removeAttribute('aria-invalid');
+    byId('connectSubmit').firstChild.textContent = isEn() ? 'Open Technician ' : 'Apri Technician ';
+  }
+
+  function launchMessage(text, error = false) {
+    const box = byId('launchResult');
+    box.hidden = false;
+    box.classList.toggle('launch-error', error);
+    byId('resetLaunch').hidden = !lastLaunch;
+    byId('launchStatus').textContent = text;
+    if (error && !lastLaunch) byId('remoteId').setAttribute('aria-invalid', 'true');
+  }
+
+  function resetConnection() {
+    if (launching) return;
+    clearLaunchStatus();
+    launchSource = null;
+    byId('connectionForm').reset();
+    setLaunchCustomer(null);
+    showSource();
+    byId('remoteId').focus();
+  }
+
+  function fromRecord(d) {
+    if (launching || !BirdeskAuth.authenticated || enrollmentRequired() || recoveryMustAcknowledge) return;
+    const origin = view;
+    if (!['customers', 'repairs'].includes(origin)) return;
+    switchView('remote');
+    resetConnection();
+    launchSource = { view: origin, customerId: d.customerId, customerName: d.customerName,
+      repairId: d.repairId, repairNumber: d.repairNumber };
+    setLaunchCustomer(d.customerId ? { id: d.customerId, name: d.customerName } : null);
+    showSource();
+    byId('remoteId').focus();
+  }
+
+  async function returnToRecord() {
+    const source = launchSource, epoch = generation;
+    if (!source || launching) return;
+    resetConnection();
+    await switchView(source.view);
+    if (generation !== epoch || view !== source.view) return;
+    const buttons = byId(source.view + 'View').querySelectorAll('[data-action="open-remote"]');
+    const target = Array.from(buttons).find(({dataset}) => source.repairId
+      ? dataset.repairId === source.repairId : dataset.customerId === source.customerId);
+    (target || byId('workspaceMain')).focus();
+  }
+
+  function showHandoff() {
     const en = isEn();
+    const { accepted, warning, recorded, reused } = lastLaunch;
+    const status = accepted === false
+      ? (en ? 'Windows could not open Technician. Check that Technician is installed on this PC and try again.' : 'Windows non ha aperto Technician. Verifica che su questo PC sia installata l’edizione Technician e riprova.')
+      : accepted === true
+        ? (en ? 'Windows accepted the request. Complete the connection in Technician. If no window appears, check that Technician is installed.' : 'Windows ha ricevuto la richiesta. Completa la connessione in Technician. Se la finestra non compare, verifica che sia installata l’edizione Technician.')
+        : (en ? 'Continue in Technician. If no window appears, check the installed edition and try again.' : 'Prosegui in Technician. Se la finestra non compare, verifica l’edizione installata e riprova.');
+    const extra = recorded ? (reused
+      ? (en ? 'Using the existing request.' : 'È stata riutilizzata la richiesta esistente.')
+      : (en ? 'Request saved. Time starts at confirmed connection.' : 'Richiesta salvata. Il tempo parte alla conferma della connessione.')) : '';
+    launchMessage([extra, status, warning].filter(Boolean).join(' '), accepted === false || Boolean(warning));
+    byId('connectSubmit').firstChild.textContent = en ? 'Reopen Technician ' : 'Riapri Technician ';
+  }
+
+  function onLaunchResult(event) {
+    if (event.data?.type !== 'birdesk-launch-result' || typeof event.data.accepted !== 'boolean') return;
+    if (!lastLaunch || lastLaunch.accepted !== null || !BirdeskAuth.authenticated) return;
+    // The shell's response says nothing about the remote computer or the timer.
+    lastLaunch.accepted = event.data.accepted;
+    showHandoff();
+  }
+
+  function openViewer(id, options = {}) {
+    if (!launchAllowed()) return;
+    const uri = C.connectionUri(id);
+    lastLaunch = { id, accepted: null, ...options };
+    showHandoff();
+    const link = document.createElement('a');
+    link.href = uri;
+    link.hidden = true;
+    document.body.append(link);
+    try { link.click(); } finally { link.remove(); }
+  }
+
+  async function launchConnection(e) {
+    e.preventDefault();
+    if (launching || !launchAllowed()) return;
+    const en = isEn(), epoch = generation;
+    const input = byId('remoteId'), form = byId('connectionForm');
+    const current = () => epoch === generation && launchAllowed() && form === byId('connectionForm');
+    let device_id;
     try {
-      const device_id = C.normalizeId(byId('remoteId').value);
+      device_id = C.supportId(input.value, isShop());
+    } catch (error) {
+      clearLaunchStatus();
+      launchMessage(error.message, true);
+      input.focus();
+      return;
+    }
+    input.value = device_id;
+    input.removeAttribute('aria-invalid');
+    // Store has no device enrollment or verified timer. Only its explicit
+    // standalone / network modes can open the desktop client directly.
+    if (isShop()) {
+      openViewer(device_id);
+      return;
+    }
+    const customer_id = selectedCustomer?.id || null;
+    const repair_id = launchSource && launchSource.customerId === customer_id ? launchSource.repairId || null : null;
+    const note = byId('connectionNote').value.trim(), remember = byId('rememberCustomer').checked;
+    const controls = Array.from(form.querySelectorAll('input,button')).filter(el => !el.disabled);
+    launching = true;
+    controls.forEach(el => { el.disabled = true; });
+    try {
       if (BirdeskAuth.capabilities?.vps_auth_required !== false) {
         const mfa = await authApi('/mfa/status');
+        if (!current()) return;
         if (mfa.required_for_remote && !mfa.enabled) {
           switchView('security');
           notify(en ? 'Enable 2FA on your account before starting remote sessions.' : 'Per connetterti ai clienti, attiva prima il secondo fattore del tuo account.', 'error');
           return;
         }
       }
-      const session = await api('/sessions', 'POST', { device_id, customer_id: selectedCustomer?.id || null, note: byId('connectionNote').value.trim() });
-      if (selectedCustomer && byId('rememberCustomer').checked) {
-        try { await api('/devices/' + encodeURIComponent(device_id) + '/customer', 'PUT', { customer_id: selectedCustomer.id }); }
-        catch { notify(en ? 'Session logged, but directory customer link failed.' : 'La richiesta è stata creata, ma l’associazione in rubrica non è stata salvata. Potrai completarla in seguito.', 'error'); }
+      const rows = await api('/sessions');
+      if (!current()) return;
+      const previous = C.openRequest(Array.isArray(rows) ? rows : rows.items || [], user?.id, device_id);
+      if (previous) {
+        if ((customer_id && customer_id !== previous.customer_id) || (repair_id && repair_id !== previous.repair_id) ||
+            (note && note !== previous.note) || (remember && !lastLaunch)) {
+          notify(en ? 'This PC already has an open request. Check the customer and notes on its card before continuing.' : 'C’è già una richiesta per questo PC. Controlla il cliente e la nota nella scheda della connessione prima di proseguire.', 'error');
+          return;
+        }
+        openViewer(device_id, { recorded: true, reused: true, warning: lastLaunch?.warning });
+        await refreshRemote();
+        return;
       }
-      const nativeLink = document.createElement('a'); nativeLink.href = C.connectionUri(device_id); nativeLink.hidden = true; document.body.append(nativeLink); nativeLink.click(); nativeLink.remove();
-      notify(en ? 'Session created. Complete approval inside the birdesk desktop window; timer starts when connected.' : 'Richiesta creata. Completa l’accesso nella finestra birdesk; il conteggio partirà alla connessione verificata.');
+      await api('/sessions', 'POST', { device_id, customer_id, repair_id, note });
+      if (!current()) return;
+      let warning = '';
+      if (customer_id && remember) {
+        try { await api('/devices/' + encodeURIComponent(device_id) + '/customer', 'PUT', { customer_id }); }
+        catch { warning = en ? 'Directory link was not saved.' : 'Associazione in rubrica non salvata.'; }
+      }
+      if (!current()) return;
+      openViewer(device_id, { recorded: true, warning });
       await refreshRemote();
-      return session;
-    } catch (error) { notify(error.message, 'error'); }
-    finally { button.disabled = false; }
+    } catch (error) {
+      if (current()) notify(error.message, 'error');
+    } finally {
+      if (epoch === generation) {
+        launching = false;
+        controls.forEach(el => { el.disabled = false; });
+      }
+    }
   }
 
   async function pickCustomer(target) {
@@ -924,7 +1161,30 @@ window.BirdeskWorkspace = (function () {
         case 'session-customer': await pickCustomer({ type: 'session', id: d.id }); break;
         case 'choose-customer': await applyCustomer(JSON.parse(d.customer)); if (view === 'reports') await loadReport(); break;
         case 'unassociated': await applyCustomer(null); if (view === 'reports') await loadReport(); break;
-        case 'device-connect': { const device = devices.find(row => row.id === d.id); byId('remoteId').value = d.id; setLaunchCustomer(device?.customer_id ? { id: device.customer_id, name: device.customer_name } : null); byId('remoteId').scrollIntoView({ behavior: 'smooth', block: 'center' }); byId('connectSubmit').focus(); break; }
+        case 'open-remote': fromRecord(d); break;
+        case 'return-source': await returnToRecord(); break;
+        case 'reset-launch': resetConnection(); break;
+        case 'session-reopen': {
+          const s = sessions.find(row => row.id === d.id);
+          if (!s || launching || !launchAllowed()) break;
+          if (s.technician_id !== user?.id) { notify(en ? 'Only the assigned technician can reopen this request.' : 'Solo il tecnico assegnato può riaprire questa richiesta.', 'error'); break; }
+          resetConnection();
+          byId('remoteId').value = s.device_id;
+          setLaunchCustomer(s.customer_id ? {id:s.customer_id, name:s.customer_name} : null);
+          byId('connectionNote').value = s.note || '';
+          byId('connectionForm').requestSubmit();
+          break;
+        }
+        case 'device-connect': {
+          if (launching) break;
+          const device = devices.find(row => row.id === d.id);
+          resetConnection();
+          byId('remoteId').value = d.id;
+          setLaunchCustomer(device?.customer_id ? { id: device.customer_id, name: device.customer_name } : null);
+          byId('remoteId').scrollIntoView({ block: 'center' });
+          byId('connectSubmit').focus();
+          break;
+        }
         case 'device-edit': openDevice(d.id); break;
         case 'session-stop': if (confirm(en ? 'Close recording for this session? Also close the remote desktop window to end access.' : 'Chiudere la registrazione di questo intervento? Per interrompere il controllo remoto, chiudi anche la finestra della connessione.')) { await api('/sessions/' + encodeURIComponent(d.id) + '/stop', 'POST', {}); await refreshRemote(); notify(en ? 'Recording closed.' : 'Registrazione chiusa. Chiudi la finestra remota per interrompere il collegamento.'); } break;
         case 'billing-edit': openBilling(d.id); break;
@@ -965,7 +1225,7 @@ window.BirdeskWorkspace = (function () {
       return;
     }
     if (!BirdeskAuth.authenticated || top || enrollmentRequired()) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); (view === 'remote' ? byId('deviceSearch') : view === 'customers' ? byId('custSearchInput') : byId('searchInput')).focus(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); (view === 'remote' ? (byId('deviceSearch') || byId('remoteId')) : view === 'customers' ? byId('custSearchInput') : byId('searchInput')).focus(); }
     if (e.altKey && e.key.toLowerCase() === 'r') { e.preventDefault(); switchView('remote'); byId('remoteId').focus(); }
     if (e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openWizard(); }
     if (e.key === 'Enter' && e.target.matches('[role="button"][data-action]')) e.target.click();

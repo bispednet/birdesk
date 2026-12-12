@@ -24,6 +24,24 @@ test('native launch accepts only an opaque ID and never credentials or alternate
  assert.equal(C.connectionUri(' 123 456 789 '),'birdesk://connection/new/123456789');
  for(const value of ['javascript:alert(1)','x/1234','https://host','1234?password=secret','1234#token','1234@host',''])assert.throws(()=>C.connectionUri(value));
 });
+test('only explicit local Store modes use the direct viewer',()=>{
+ for(const store_mode of ['standalone','network'])assert.ok(C.localStore({vps_auth_required:false,store_mode}));
+ for(const caps of [null,{}, {vps_auth_required:false},{vps_auth_required:true,store_mode:'network'}, {vps_auth_required:false,store_mode:'unknown'}])assert.equal(C.localStore(caps),false);
+});
+test('only the numeric ID is retained from the Lite copy format',()=>{
+ const msg='birdesk · ID: 123 456 789\r\nPassword: synthetic-only';
+ assert.deepEqual(C.pastedSupportId(msg,true),{id:'123456789',fromLite:true});
+ assert.equal(C.pastedSupportId('123 456 789',true).id,'123456789');
+ for(const bad of ['123456\nabcdef','123456 abcdef','123456 123456','123456\nPassword: sample','abcdef','12345','12345678901234567',msg+'\nextra'])assert.throws(()=>C.pastedSupportId(bad,true));
+ assert.equal(C.supportId('pc-test_1',false),'pc-test_1');
+});
+test('only reuse the same technician and device while a request is open',()=>{
+ const row={device_id:'123456789',technician_id:'u1',state:'requested'};
+ const find=(r)=>C.openRequest([r],'u1','123456789');
+ assert.equal(find(row),row);
+ assert.ok(find({...row,state:'active'}));
+ for(const delta of [{state:'closed'},{state:'rejected'},{technician_id:'u2'},{device_id:'987654321'}])assert.equal(find({...row,...delta}),undefined);
+});
 test('session time is always the server-measured duration, including multiple sessions',()=>{
  assert.equal(C.measuredSeconds({state:'requested',started_at:'2020-01-01',actual_seconds:0}),0);
  assert.equal(C.measuredSeconds({state:'active',actual_seconds:1530}),1530);

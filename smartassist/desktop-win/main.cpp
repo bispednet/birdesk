@@ -46,6 +46,7 @@ constexpr wchar_t kCredTarget[] = L"BirdeskSmartAssistDesktop:Login";
 constexpr UINT WM_APP_READY_PROBE = WM_APP + 10;
 constexpr UINT WM_APP_SERVICE_DONE = WM_APP + 11;
 constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 12;
+constexpr UINT WM_APP_BIRDESK_LAUNCH_FAILED = WM_APP + 13;
 constexpr UINT_PTR kSvcRefreshTimerId = 1;
 
 struct AppConfig {
@@ -214,13 +215,12 @@ bool ValidateExternalUrl(const std::wstring& url) {
         if (c <= 0x20) return false;
     }
     if (_wcsnicmp(url.c_str(), L"https://", 8) == 0) return ValidateSafeHttpUrl(url);
-    if (_wcsnicmp(url.c_str(), L"birdesk://", 10) == 0) {
-        if (url.find(L'@') != std::wstring::npos || url.find(L'?') != std::wstring::npos || url.find(L'#') != std::wstring::npos) {
-            return false;
-        }
-        return true;
-    }
-    return false;
+    constexpr wchar_t prefix[] = L"birdesk://connection/new/";
+    constexpr size_t offset = _countof(prefix) - 1;
+    if (_wcsnicmp(url.c_str(), prefix, offset) != 0) return false;
+    // Keep the desktop handoff limited to the opaque IDs accepted by SmartAssist.
+    return url.size() >= offset + 4 && url.size() <= offset + 64 &&
+           url.find_first_not_of(L"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-", offset) == std::wstring::npos;
 }
 
 bool ParseHttpOrigin(const std::wstring& url, INTERNET_SCHEME& scheme, std::wstring& host, INTERNET_PORT& port) {
@@ -294,13 +294,14 @@ void ClearDesktopCredentials() {
     CredDeleteW(kCredTarget, CRED_TYPE_GENERIC, 0);
 }
 
-void LaunchBirdeskUri(const std::wstring& url) {
+void LaunchBirdeskUri(ICoreWebView2* sender, const std::wstring& url) {
     if (!ValidateExternalUrl(url)) return;
+    const bool isBirdesk = _wcsnicmp(url.c_str(), L"birdesk://", 10) == 0;
+    if (isBirdesk && !IsTrustedSmartAssistOrigin(sender)) return;
     HINSTANCE launched = ShellExecuteW(g_hwndMain, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    if (reinterpret_cast<INT_PTR>(launched) > 32) {
-        return;
-    }
-    if (_wcsnicmp(url.c_str(), L"birdesk://", 10) == 0) {
+    if (!isBirdesk) return;
+    bool accepted = reinterpret_cast<INT_PTR>(launched) > 32;
+    if (!accepted) {
         std::vector<std::wstring> candidates;
         wchar_t buf[MAX_PATH]{};
         DWORD n = GetEnvironmentVariableW(L"ProgramFiles", buf, MAX_PATH);
@@ -317,15 +318,21 @@ void LaunchBirdeskUri(const std::wstring& url) {
                 std::wstring param = L"\"" + url + L"\"";
                 HINSTANCE fallback = ShellExecuteW(g_hwndMain, L"open", exe.c_str(), param.c_str(), nullptr, SW_SHOWNORMAL);
                 if (reinterpret_cast<INT_PTR>(fallback) > 32) {
-                    return;
+                    accepted = true;
+                    break;
                 }
             }
         }
-        MessageBoxW(
-            g_hwndMain,
-            L"Impossibile avviare Birdesk Technician automaticamente.\n\nApri o installa Birdesk Technician su questo PC e riprova.",
-            L"SmartAssist - Teleassistenza",
-            MB_OK | MB_ICONWARNING);
+    }
+    // A shell handoff is not a confirmed connection. Do not echo the URI.
+    if (IsTrustedSmartAssistOrigin(sender)) {
+        sender->PostWebMessageAsJson(accepted
+            ? LR"({"type":"birdesk-launch-result","accepted":true})"
+            : LR"({"type":"birdesk-launch-result","accepted":false})");
+    }
+    if (!accepted) {
+        // Avoid running a modal dialog inside a WebView2 callback.
+        PostMessageW(g_hwndMain, WM_APP_BIRDESK_LAUNCH_FAILED, 0, 0);
     }
 }
 
@@ -869,14 +876,14 @@ void SetupWebViewHandlers() {
     EventRegistrationToken tok{};
     g_webview->add_NavigationStarting(
         MakeComCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
-            [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+            [](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                 LPWSTR uri = nullptr;
                 if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
                     std::wstring u(uri);
                     CoTaskMemFree(uri);
-                    if (_wcsnicmp(u.c_str(), L"birdesk://", 10) == 0 && ValidateExternalUrl(u)) {
+                    if (_wcsnicmp(u.c_str(), L"birdesk://", 10) == 0) {
                         args->put_Cancel(TRUE);
-                        LaunchBirdeskUri(u);
+                        LaunchBirdeskUri(sender, u);
                     }
                 }
                 return S_OK;
@@ -900,12 +907,12 @@ void SetupWebViewHandlers() {
 
     g_webview->add_NewWindowRequested(
         MakeComCallback<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(
-            [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+            [](ICoreWebView2* sender, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
                 LPWSTR uri = nullptr;
                 if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
                     std::wstring u(uri);
                     CoTaskMemFree(uri);
-                    LaunchBirdeskUri(u);
+                    LaunchBirdeskUri(sender, u);
                 }
                 args->put_Handled(TRUE);
                 return S_OK;
@@ -935,7 +942,7 @@ void SetupWebViewHandlers() {
                         StartReadinessProbe(5000);
                     } else if (type == "open-external") {
                         std::wstring u = Utf8ToWide(ExtractJsonStringField(json, "url"));
-                        LaunchBirdeskUri(u);
+                        LaunchBirdeskUri(sender, u);
                     } else if (type == "creds-save") {
                         if (IsTrustedSmartAssistOrigin(sender)) {
                             std::wstring uname = Utf8ToWide(ExtractJsonStringField(json, "username"));
@@ -974,6 +981,12 @@ void SetupWebViewHandlers() {
             [](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
                 BOOL success = FALSE;
                 args->get_IsSuccess(&success);
+                // A cancelled external launch leaves the workspace open.
+                COREWEBVIEW2_WEB_ERROR_STATUS status{};
+                if (!success && SUCCEEDED(args->get_WebErrorStatus(&status)) &&
+                    status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) {
+                    return S_OK;
+                }
                 LPWSTR uri = nullptr;
                 std::wstring currentUri;
                 if (SUCCEEDED(sender->get_Source(&uri)) && uri) {
@@ -1176,6 +1189,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             if (wParam == 1 || wParam == 2) {
                 StartReadinessProbe(15000);
             }
+            return 0;
+        case WM_APP_BIRDESK_LAUNCH_FAILED:
+            MessageBoxW(hwnd,
+                L"Impossibile avviare Birdesk Technician automaticamente.\n\nApri o installa Birdesk Technician su questo PC e riprova.",
+                L"SmartAssist - Teleassistenza", MB_OK | MB_ICONWARNING);
             return 0;
         case WM_APP_UPDATE_RESULT: {
             auto* ver = reinterpret_cast<std::wstring*>(lParam);
