@@ -23,9 +23,12 @@ class EditionReleaseGate(unittest.TestCase):
             evidence = root / 'evidence.json'
             evidence.write_text(json.dumps(data))
             self.assertEqual(gate.verify(artifact, evidence), digest)
-            data['checks']['password_rotates_gui_with_live_service']['result'] = 'pending'
-            evidence.write_text(json.dumps(data))
-            with self.assertRaisesRegex(ValueError, 'password_rotates'): gate.verify(artifact, evidence)
+            for key in ('unattended_unique_password', 'password_rotates_gui_with_live_service'):
+                data['checks'][key]['result'] = 'pending'
+                evidence.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, key):
+                    gate.verify(artifact, evidence)
+                data['checks'][key]['result'] = 'passed'
             data['edition'] = 'technician'
             evidence.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError, 'edition differ'): gate.verify(artifact, evidence)

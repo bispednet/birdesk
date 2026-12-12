@@ -6,6 +6,7 @@ import 'package:window_manager/window_manager.dart';
 import '../common.dart';
 import '../models/platform_model.dart';
 import '../mobile/pages/server_page.dart' as mobile;
+import 'access_state.dart';
 import 'account_panel.dart';
 import 'birdesk_i18n.dart';
 import 'birdesk_updater.dart';
@@ -25,12 +26,16 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
   final BirdeskUpdaterController _updater = BirdeskUpdaterController.instance;
   Timer? _timer;
   bool _rotateOnReturn = false;
-  bool _ready = false,
-      _polling = false,
+  bool _opened = false;
+  final _temporary = TemporaryPassword();
+  bool _polling = false,
       _busy = false,
-      _service = false,
-      _hasFixedPassword = false;
-  String _password = '', _error = '';
+      _service = false;
+  FixedPasswordState _fixed = FixedPasswordState.unknown;
+  bool get _hasFixedPassword => _fixed == FixedPasswordState.active;
+  bool get _ready => _temporary.available;
+  String get _password => _temporary.value;
+  String _error = '';
   int _status = 0, _connections = 0;
 
   @override
@@ -52,20 +57,23 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
 
   Future<void> _open() async {
     if (_busy) return;
+    final revision = _temporary.invalidate();
     setState(() {
       _busy = true;
-      _ready = false;
-      _password = '';
+      _opened = false;
       _error = '';
+      _status = 0;
+      _connections = 0;
     });
     // The local service may still be starting. A displayed password is always an ACKed one.
     for (var attempt = 0; attempt < 8 && mounted; attempt++) {
+      if (revision != _temporary.revision) return;
       try {
         final password = await bind.mainBirdeskOpenAssistance();
-        if (!mounted) return;
+        if (!mounted || revision != _temporary.revision) return;
+        if (!_temporary.accept(revision, password)) throw StateError('Empty code');
         setState(() {
-          _password = password;
-          _ready = true;
+          _opened = true;
           _busy = false;
         });
         await _refresh();
@@ -74,9 +82,10 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
         await Future<void>.delayed(const Duration(milliseconds: 600));
       }
     }
-    if (mounted) {
+    if (mounted && revision == _temporary.revision) {
       setState(() {
         _busy = false;
+        _fixed = FixedPasswordState.unknown;
         _error = BirdeskI18n.tr(
           'Il servizio non risponde. Riprova ad avviare l’assistenza.',
           'The background service is not responding. Try starting assistance again.',
@@ -86,18 +95,20 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
   }
 
   Future<void> _refresh() async {
-    if (_polling || !_ready || !mounted) return;
+    if (_polling || !_opened || _busy || _rotateOnReturn || !mounted) return;
+    final revision = _temporary.revision;
     _polling = true;
     try {
       await gFFI.serverModel.fetchID();
       if (isAndroid) mobile.checkService();
       final status =
           jsonDecode(await bind.mainGetConnectStatus()) as Map<String, dynamic>;
-      final password = await bind.mainBirdeskTemporaryPassword();
       final service = await bind.mainGetCommon(key: 'birdesk-service-running');
-      final hasFixed =
-          await bind.mainGetCommon(key: 'local-permanent-password-set');
-      if (!mounted) return;
+      final fixed = FixedPasswordState.parse(
+          await bind.mainGetCommon(key: 'birdesk-fixed-state'));
+      final password = await bind.mainBirdeskTemporaryPassword();
+      if (!mounted || revision != _temporary.revision) return;
+      if (!_temporary.accept(revision, password)) throw StateError('Empty code');
       setState(() {
         _status = (status['status_num'] as num?)?.toInt() ?? 0;
         _connections = isAndroid
@@ -105,15 +116,18 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                 .where((client) => client.authorized && !client.disconnected)
                 .length
             : (status['video_conn_count'] as num?)?.toInt() ?? 0;
-        _password = password;
         _service = service == 'true';
-        _hasFixedPassword = hasFixed == 'true';
+        _fixed = fixed;
         _error = '';
       });
     } catch (_) {
-      if (mounted) {
+      if (mounted && revision == _temporary.revision) {
         setState(() {
+          _temporary.invalidate();
           _status = 0;
+          _connections = 0;
+          _fixed = FixedPasswordState.unknown;
+          _service = false;
           _error = BirdeskI18n.tr(
             'Connessione al servizio interrotta. Verifica che birdesk sia in esecuzione.',
             'Connection to service interrupted. Check that birdesk is running.',
@@ -174,7 +188,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
           Widget buildBody() {
             switch (section) {
               case 0:
-                return BirdeskUnattendedAccessPanel(onChanged: _refresh);
+                return BirdeskUnattendedAccessPanel(
+                    onChanged: () => _opened ? _refresh() : _open());
               case 1:
                 return const BirdeskAccountPanel();
               case 2:
@@ -194,8 +209,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                     const SizedBox(height: 6),
                     Text(
                       BirdeskI18n.tr(
-                        'Trasforma questa installazione nella versione completa per controllare altri computer, usare la Rubrica sincronizzata e aprire SmartAssist, mantenendo il tuo ID e la password fissa.',
-                        'Upgrade cleanly to full Technician edition to control remote PCs, use the synced Address Book and SmartAssist while keeping your ID and fixed password.',
+                        'Technician permette di controllare altri computer, usare la Rubrica sincronizzata e aprire SmartAssist. Dopo il passaggio verifica ID e accesso non presidiato.',
+                        'Technician lets you control other computers and use the synced address book and SmartAssist. Check the ID and unattended access after switching.',
                       ),
                       style:
                           TextStyle(fontSize: 12.5, color: p.muted, height: 1.4),
@@ -445,12 +460,16 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
 
   @override
   void onWindowClose() {
+    if (!mounted || _rotateOnReturn) return;
     _rotateOnReturn = true;
-  }
-
-  @override
-  void onWindowMinimize() {
-    _rotateOnReturn = true;
+    setState(() {
+      _temporary.invalidate();
+      _opened = false;
+      _busy = false;
+    });
+    // Closing to the tray leaves the receiver alive. Request rotation now,
+    // and require a fresh acknowledged code when the window is reopened.
+    unawaited(bind.mainUpdateTemporaryPassword().catchError((_) {}));
   }
 
   @override
@@ -585,7 +604,12 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      _hasFixedPassword
+                      !_fixed.canChange || _fixed == FixedPasswordState.invalid ||
+                          _fixed == FixedPasswordState.inactive
+                          ? BirdeskI18n.tr(
+                              'Verifica password e servizio in Opzioni',
+                              'Check password and service in Options')
+                          : _hasFixedPassword
                           ? (isWindows && installed && !_service
                               ? BirdeskI18n.tr(
                                   'Servizio Windows fermo · Clicca per avviare in Opzioni',
@@ -684,8 +708,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                 p,
                 '3',
                 BirdeskI18n.tr(
-                  'Autorizza la sessione: il controllo resta sempre tuo.',
-                  'Approve the session: control stays in your hands.',
+                  'Il tecnico può collegarsi con il codice, senza un’altra conferma.',
+                  'The technician can connect with the code without further approval.',
                 ),
               ),
               const SizedBox(height: 16),
@@ -701,7 +725,7 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      onPressed: online
+                      onPressed: online && id.isNotEmpty
                           ? () => _copyText(
                                 'birdesk · ID: $id\nPassword: $_password',
                                 BirdeskI18n.tr(
@@ -787,8 +811,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                           'A fixed password is active on this PC. Manage it anytime in Options.',
                         )
                       : BirdeskI18n.tr(
-                          'La password scade automaticamente a fine sessione o alla chiusura. Nessun accesso non autorizzato.',
-                          'The session password expires when you close the app or end support. No unattended access.',
+                          'Il codice cambia all’accesso e alla riapertura. Per invalidarlo subito premi Rigenera. Ridurre a icona non lo cambia.',
+                          'The code changes on connection and reopening. Select Refresh to replace it now. Minimizing keeps the same code.',
                         ),
                   style: TextStyle(fontSize: 11, color: p.muted, height: 1.35),
                 ),
@@ -900,7 +924,9 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
         _status > 0 &&
         _error.isEmpty &&
         (!isAndroid || (gFFI.serverModel.isStart && gFFI.serverModel.mediaOk));
-    final statusText = !_ready
+    final statusText = !_ready && _error.isNotEmpty
+        ? BirdeskI18n.tr('Ricevitore non disponibile', 'Receiver unavailable')
+        : !_ready
         ? BirdeskI18n.tr('Preparazione assistenza…', 'Preparing session…')
         : _connections > 0
             ? BirdeskI18n.tr('Tecnico connesso · $_connections',

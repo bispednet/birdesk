@@ -155,7 +155,9 @@ esposto. Controllare servizio e log con `systemctl status` e `journalctl -u`.
 Generare i client con hostname e chiave pubblica del server effettivo.
 Lite riceve assistenza; Technician permette al tecnico di collegarsi e aprire il
 gestionale. La funzione di installazione comprende il servizio Windows.
-Il setup del servizio non abilita automaticamente accesso non presidiato.
+Il setup del servizio non crea una password fissa. Può importare un profilo
+che ne contiene già una. Vedi la [guida Windows per il negozio](BIRDESK-WINDOWS.md)
+per verificare password, avvio, aggiornamento e disinstallazione.
 
 Prima di distribuirli provare i file generati su Windows: avvio portatile,
 installazione, riavvio, ID persistente, rotazione password, trasferimento file,

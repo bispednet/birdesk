@@ -761,6 +761,16 @@ mod tests {
         event
     }
 
+    // Load these files when running their tests so a Windows source kit
+    // without Flutter fixtures can still compile other native tests.
+    fn shortcut_fixture(name: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("flutter/test/fixtures")
+            .join(name);
+        std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("Cannot read {}: {e}", path.display()))
+    }
+
     /// Cross-language parity for default bindings. The fixture file is the
     /// shared source of truth — Dart has a mirror test against the same file
     /// (`kDefaultShortcutBindings matches fixture` in
@@ -768,10 +778,9 @@ mod tests {
     /// side breaks one of the two tests.
     #[test]
     fn default_bindings_match_fixture_json() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../flutter/test/fixtures/default_keyboard_shortcuts.json"
-        ))
-        .expect("fixture is valid JSON");
+        let fixture: serde_json::Value =
+            serde_json::from_str(&shortcut_fixture("default_keyboard_shortcuts.json"))
+                .expect("fixture is valid JSON");
         let actual: serde_json::Value =
             serde_json::to_value(default_bindings()).expect("serialize defaults");
         assert_eq!(
@@ -910,10 +919,9 @@ mod tests {
     /// matches the key that was pressed.
     #[test]
     fn usb_hid_keys_match_fixture() {
-        let pairs: Vec<(String, u32)> = serde_json::from_str(include_str!(
-            "../../flutter/test/fixtures/shortcut_key_usb_hid.json"
-        ))
-        .expect("parse fixture");
+        let pairs: Vec<(String, u32)> =
+            serde_json::from_str(&shortcut_fixture("shortcut_key_usb_hid.json"))
+                .expect("parse fixture");
         for (name, usage) in pairs {
             let key = rdev::usb_hid_key_from_code(usage);
             assert_eq!(
@@ -1471,10 +1479,9 @@ mod tests {
     fn key_up_actions_match_fixture() {
         use std::collections::BTreeSet;
 
-        let fixture: Vec<String> = serde_json::from_str(include_str!(
-            "../../flutter/test/fixtures/key_up_shortcut_actions.json"
-        ))
-        .expect("parse fixture");
+        let fixture: Vec<String> =
+            serde_json::from_str(&shortcut_fixture("key_up_shortcut_actions.json"))
+                .expect("parse fixture");
         let expected: BTreeSet<&str> = fixture.iter().map(String::as_str).collect();
         let actual: BTreeSet<&str> = RELEASE_ACTION_IDS.iter().copied().collect();
         assert_eq!(

@@ -1508,7 +1508,7 @@ fn get_install_info_with_subkey(subkey: String) -> (String, String, String, Stri
 
 pub fn copy_raw_cmd(src_raw: &str, _raw: &str, _path: &str) -> ResultType<String> {
     let main_raw = format!(
-        "XCOPY \"{}\" \"{}\" /Y /E /H /C /I /K /R /Z",
+        "XCOPY \"{}\" \"{}\" /Y /E /H /I /K /R /Z",
         PathBuf::from(src_raw)
             .parent()
             .ok_or(anyhow!("Can't get parent directory of {src_raw}"))?
@@ -1524,7 +1524,9 @@ pub fn copy_exe_cmd(src_exe: &str, exe: &str, path: &str) -> ResultType<String> 
     Ok(format!(
         "
         {main_exe}
+        if errorlevel 1 exit /b %errorlevel%
         copy /Y \"{ORIGIN_PROCESS_EXE}\" \"{path}\\{broker_exe}\"
+        if errorlevel 1 exit /b %errorlevel%
         ",
         ORIGIN_PROCESS_EXE = win_topmost_window::ORIGIN_PROCESS_EXE,
         broker_exe = win_topmost_window::INJECTED_PROCESS_EXE,
@@ -1545,6 +1547,7 @@ pub fn rename_exe_cmd(src_exe: &str, path: &str) -> ResultType<String> {
         Ok(format!(
             "
         move /Y \"{path}\\{src_exe_filename}\" \"{path}\\{app_name}.exe\"
+        if errorlevel 1 exit /b %errorlevel%
         ",
         ))
     }
@@ -1625,6 +1628,32 @@ fn get_after_install(
     ", create_service=get_create_service(&exe))
 }
 
+// Windows displays the suite release. The wire protocol still uses crate::VERSION.
+const INSTALLER_VERSION: &str = match option_env!("BIRDESK_APP_VERSION") {
+    Some(version) => version,
+    None => crate::VERSION,
+};
+
+fn installer_version_numbers(version: &str) -> ResultType<[u32; 3]> {
+    // DisplayVersion keeps the release suffix. Only the numeric core fits REG_DWORD.
+    if !version
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+    {
+        bail!("Invalid Birdesk release version");
+    }
+    let core = version.split(['-', '+']).next().unwrap_or_default();
+    let mut parts = core.split('.');
+    let mut numbers = [0; 3];
+    for number in &mut numbers {
+        *number = parts.next().unwrap_or_default().parse()?;
+    }
+    if parts.next().is_some() {
+        bail!("Expected three version numbers");
+    }
+    Ok(numbers)
+}
+
 pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> ResultType<()> {
     // MSI and EXE installations use different registry layouts, so MSI-to-EXE upgrades are not supported.
     let (installed_subkey, _, _, _) = get_install_info();
@@ -1640,19 +1669,8 @@ pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> Res
     } else {
         exe = exe.replace(&_path, &path);
     }
-    let mut version_major = "0";
-    let mut version_minor = "0";
-    let mut version_build = "0";
-    let versions: Vec<&str> = crate::VERSION.split(".").collect();
-    if versions.len() > 0 {
-        version_major = versions[0];
-    }
-    if versions.len() > 1 {
-        version_minor = versions[1];
-    }
-    if versions.len() > 2 {
-        version_build = versions[2];
-    }
+    let [version_major, version_minor, version_build] =
+        installer_version_numbers(INSTALLER_VERSION)?;
     let app_name = crate::get_app_name();
 
     let current_exe = std::env::current_exe()?;
@@ -1806,7 +1824,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
     ",
         display_icon = shortcut_icon_location.as_deref().unwrap_or(exe.as_str()),
         nested_exe = escape_nested_cmd_ampersands(&exe),
-        version = crate::VERSION.replace("-", "."),
+        version = INSTALLER_VERSION,
         build_date = crate::BUILD_DATE,
         sleep = if debug { "timeout 300" } else { "" },
         dels = if debug { "" } else { &dels },
@@ -3296,6 +3314,25 @@ impl Drop for WakeLock {
     }
 }
 
+fn tray_mutex_name() -> Vec<u16> {
+    wide_string(&format!("Local\\{}_tray", crate::get_app_name()))
+}
+
+// Avoid an extra process on every click, including when another desktop
+// session is signed in with the same account. The child still acquires the lock.
+pub(crate) fn is_tray_running_in_session() -> bool {
+    use winapi::um::{synchapi::OpenMutexW, winnt::SYNCHRONIZE};
+    let name = tray_mutex_name();
+    unsafe {
+        let handle = OpenMutexW(SYNCHRONIZE, FALSE, name.as_ptr());
+        if handle.is_null() {
+            return GetLastError() == ERROR_ACCESS_DENIED;
+        }
+        CloseHandle(handle);
+        true
+    }
+}
+
 // `check_process("--tray", ..)` can miss a tray process that is already running,
 // and every miss spawns one more tray icon.
 //
@@ -3323,7 +3360,7 @@ pub fn try_lock_tray_single_instance() -> bool {
     };
     // `Local\` is the per session namespace, so the name is scoped to this
     // session already and cannot be squatted by another user.
-    let name = wide_string(&format!("Local\\{}_tray", crate::get_app_name()));
+    let name = tray_mutex_name();
     unsafe {
         // A successful `CreateMutexW` doesn't clear the last error, clear it to
         // reliably detect `ERROR_ALREADY_EXISTS`.
@@ -3503,9 +3540,18 @@ fn get_directory_size_kb(path: &str) -> u64 {
 }
 
 pub fn update_me(debug: bool) -> ResultType<()> {
+    let version = INSTALLER_VERSION;
+    let [version_major, version_minor, version_build] = installer_version_numbers(version)?;
     let app_name = crate::get_app_name();
     let src_exe = std::env::current_exe()?.to_string_lossy().to_string();
     let (subkey, path, _, exe) = get_install_info();
+    validate_install_app_name(&app_name)?;
+    for value in [&path, &exe, &src_exe] {
+        validate_install_value(value)?;
+    }
+    if is_cur_exe_the_installed() {
+        bail!("Start the update from the new package");
+    }
     let is_installed = std::fs::metadata(&exe).is_ok();
     if !is_installed {
         bail!("{} is not installed.", &app_name);
@@ -3543,20 +3589,6 @@ pub fn update_me(debug: bool) -> ResultType<()> {
     kill_process_by_pids(&app_exe_name, tray_pids)?;
     let is_service_running = is_self_service_running();
 
-    let mut version_major = "0";
-    let mut version_minor = "0";
-    let mut version_build = "0";
-    let versions: Vec<&str> = crate::VERSION.split(".").collect();
-    if versions.len() > 0 {
-        version_major = versions[0];
-    }
-    if versions.len() > 1 {
-        version_minor = versions[1];
-    }
-    if versions.len() > 2 {
-        version_build = versions[2];
-    }
-    let version = crate::VERSION.replace("-", ".");
     let size = get_directory_size_kb(&path);
     let build_date = crate::BUILD_DATE;
     // Use the icon in the previous installation directory if possible.
@@ -3568,9 +3600,9 @@ pub fn update_me(debug: bool) -> ResultType<()> {
         display_icon: &str,
         version: &str,
         build_date: &str,
-        version_major: &str,
-        version_minor: &str,
-        version_build: &str,
+        version_major: u32,
+        version_minor: u32,
+        version_build: u32,
         size: u64,
     ) -> String {
         let reg_display_icon = if is_msi.unwrap_or(false) {
@@ -3600,11 +3632,11 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
             &subkey,
             is_msi,
             &display_icon,
-            &version,
+            version,
             &build_date,
-            &version_major,
-            &version_minor,
-            &version_build,
+            version_major,
+            version_minor,
+            version_build,
             size,
         );
         let reg_cmd_msi = if let Some(reg_msi_key) = &reg_msi_key {
@@ -3619,7 +3651,7 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
 
     let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
     let restore_service_cmd = if is_service_running {
-        format!("sc start {}", &app_name)
+        format!("sc start {app_name}\r\nif errorlevel 1 exit /b %errorlevel%")
     } else {
         "".to_owned()
     };
@@ -3653,10 +3685,10 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
 chcp 65001
 sc stop {app_name}
 taskkill /F /IM {app_name}.exe{filter}
-{reg_cmd}
 {copy_exe}
 {rename_exe}
 {remove_meta_toml}
+{reg_cmd}
 {restore_service_cmd}
 {uninstall_printer_cmd}
 {install_printer_cmd}
@@ -4119,8 +4151,10 @@ fn run_after_run_cmds(silent: bool) {
             .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
             .spawn());
     }
-    if Config::get_option("stop-service") != "Y" {
-        allow_err!(std::process::Command::new(&exe).arg("--tray").spawn());
+    // This path is also used after service removal. Lite overrides stop-service,
+    // so that preference cannot tell us whether the service is still installed.
+    if is_self_service_running() {
+        crate::tray::ensure_windows_tray();
     }
     std::thread::sleep(std::time::Duration::from_millis(300));
 }
@@ -4899,6 +4933,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn windows_release_version_keeps_suffix_out_of_numeric_registry_fields() {
+        for release in ["2.3.4", "2.3.4-rc.12", "2.3.4-rc.12+build.5"] {
+            assert_eq!(installer_version_numbers(release).unwrap(), [2, 3, 4]);
+        }
+        for invalid in ["", "2.3", "2.3.x", "2.3.4.5", "2.3.4-rc\n"] {
+            assert!(installer_version_numbers(invalid).is_err());
+        }
+    }
+
+    #[test]
     fn vbs_files_use_utf16le_with_bom_and_crlf() {
         const EXPECTED: &[u8] = &[0xFF, 0xFE, b'a', 0, b'\r', 0, b'\n', 0, b'b', 0];
         let tip = format!("vbs_encoding_{}", uuid::Uuid::new_v4().simple());
@@ -5016,7 +5060,7 @@ pub fn birdesk_autostart_state() -> ResultType<String> {
 }
 
 pub fn birdesk_set_autostart(enabled: bool) -> ResultType<()> {
-    if !is_installed() { bail!("Installa birdesk prima di cambiare l'avvio con Windows"); }
+    if !is_cur_exe_the_installed() { bail!("Apri Birdesk dal menu Start di Windows"); }
     let app = crate::get_app_name();
     validate_install_app_name(&app)?;
     let (_, _, _, exe) = get_install_info();
@@ -5024,13 +5068,24 @@ pub fn birdesk_set_autostart(enabled: bool) -> ResultType<()> {
     let sc = installer_shell::get_system_executable("sc.exe")?;
     let sc = installer_shell::path_for_cmd_environment(&sc)?;
     if enabled {
+        // Repair the registered service in place. Importing the user's copy
+        // here would remove a live service and could restore obsolete settings.
+        if is_self_service_running() && birdesk_autostart_state()? == "automatic" {
+            crate::tray::ensure_windows_tray();
+            return Ok(());
+        }
+        let (shortcut, shortcut_file) = staged_tray_shortcut_commands(&app, &exe, None)?;
         Config::set_option("stop-service".into(), "".into());
-        let import_config = get_import_config(&exe);
         let create_service = service_control_command("create-service", &exe, true)?;
         run_cmds(
-            format!(
-                "chcp 65001\r\n{import_config}\r\n{create_service}\r\n\"{sc}\" config \"{app}\" start= auto\r\nif not \"%errorlevel%\"==\"0\" exit /b %errorlevel%"
-            ),
+            InstallCommands {
+                script: format!(
+                    "{create_service}\r\n{shortcut}\r\n\
+                     copy /Y \"%RUSTDESK_OUTPUT_DIR%\\{app} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\\"\r\n\
+                     if errorlevel 1 exit /b %errorlevel%"
+                ),
+                files: vec![shortcut_file],
+            },
             false,
             "birdesk_startup",
         )?;
@@ -5043,6 +5098,7 @@ pub fn birdesk_set_autostart(enabled: bool) -> ResultType<()> {
         if birdesk_autostart_state()? != "automatic" || !is_self_service_running() {
             bail!("Windows non ha confermato l'avvio del servizio di sistema");
         }
+        crate::tray::ensure_windows_tray();
     } else {
         run_cmds(
             format!("\"{sc}\" config \"{app}\" start= demand\r\nif not \"%errorlevel%\"==\"0\" exit /b %errorlevel%"),

@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p_path;
 import 'package:url_launcher/url_launcher.dart';
+import '../models/platform_model.dart';
 import 'birdesk_i18n.dart';
+import 'birdesk_version.dart';
 import 'bisped_ui.dart';
 
 const String kDefaultBirdeskOrigin = 'https://rd.bisped.net';
@@ -14,48 +16,117 @@ const String kDefaultBirdeskOrigin = 'https://rd.bisped.net';
 class BirdeskReleaseInfo {
   const BirdeskReleaseInfo({
     required this.id,
+    required this.edition,
     required this.version,
     required this.filename,
     required this.sizeBytes,
     required this.sha256,
     required this.downloadUrl,
+    required this.codeSigned,
   });
 
   final String id;
+  final String edition;
   final String version;
   final String filename;
   final int sizeBytes;
   final String sha256;
   final String downloadUrl;
+  final bool codeSigned;
 }
 
 class _Sha256Sink {
   static const List<int> _k = <int>[
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    0x428a2f98,
+    0x71374491,
+    0xb5c0fbcf,
+    0xe9b5dba5,
+    0x3956c25b,
+    0x59f111f1,
+    0x923f82a4,
+    0xab1c5ed5,
+    0xd807aa98,
+    0x12835b01,
+    0x243185be,
+    0x550c7dc3,
+    0x72be5d74,
+    0x80deb1fe,
+    0x9bdc06a7,
+    0xc19bf174,
+    0xe49b69c1,
+    0xefbe4786,
+    0x0fc19dc6,
+    0x240ca1cc,
+    0x2de92c6f,
+    0x4a7484aa,
+    0x5cb0a9dc,
+    0x76f988da,
+    0x983e5152,
+    0xa831c66d,
+    0xb00327c8,
+    0xbf597fc7,
+    0xc6e00bf3,
+    0xd5a79147,
+    0x06ca6351,
+    0x14292967,
+    0x27b70a85,
+    0x2e1b2138,
+    0x4d2c6dfc,
+    0x53380d13,
+    0x650a7354,
+    0x766a0abb,
+    0x81c2c92e,
+    0x92722c85,
+    0xa2bfe8a1,
+    0xa81a664b,
+    0xc24b8b70,
+    0xc76c51a3,
+    0xd192e819,
+    0xd6990624,
+    0xf40e3585,
+    0x106aa070,
+    0x19a4c116,
+    0x1e376c08,
+    0x2748774c,
+    0x34b0bcb5,
+    0x391c0cb3,
+    0x4ed8aa4a,
+    0x5b9cca4f,
+    0x682e6ff3,
+    0x748f82ee,
+    0x78a5636f,
+    0x84c87814,
+    0x8cc70208,
+    0x90befffa,
+    0xa4506ceb,
+    0xbef9a3f7,
+    0xc67178f2,
   ];
 
   final Uint32List _h = Uint32List.fromList(<int>[
-    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    0x6a09e667,
+    0xbb67ae85,
+    0x3c6ef372,
+    0xa54ff53a,
+    0x510e527f,
+    0x9b05688c,
+    0x1f83d9ab,
+    0x5be0cd19,
   ]);
   final Uint8List _buffer = Uint8List(64);
   final Uint32List _w = Uint32List(64);
   int _bufferLen = 0;
   int _totalBytes = 0;
 
-  static int _rotr(int x, int n) => ((x & 0xffffffff) >>> n) | ((x << (32 - n)) & 0xffffffff);
+  static int _rotr(int x, int n) =>
+      ((x & 0xffffffff) >>> n) | ((x << (32 - n)) & 0xffffffff);
 
   void add(List<int> data) {
     var offset = 0;
     while (offset < data.length) {
-      final take = (64 - _bufferLen) < (data.length - offset) ? (64 - _bufferLen) : (data.length - offset);
+      final take = (64 - _bufferLen) < (data.length - offset)
+          ? (64 - _bufferLen)
+          : (data.length - offset);
       _buffer.setRange(_bufferLen, _bufferLen + take, data, offset);
       _bufferLen += take;
       offset += take;
@@ -153,31 +224,51 @@ BirdeskReleaseInfo parseEditionRelease(
     throw const FormatException('Invalid release manifest JSON.');
   }
   final editions = decoded['editions'];
-  if (editions is! Map<String, dynamic> || editions[edition] is! Map<String, dynamic>) {
-    throw FormatException('Edition "$edition" download is not published on the server.');
+  if (editions is! Map<String, dynamic> ||
+      editions[edition] is! Map<String, dynamic>) {
+    throw FormatException(
+        'Edition "$edition" download is not published on the server.');
   }
   final item = editions[edition] as Map<String, dynamic>;
   final id = (item['id'] ?? '').toString().trim();
   final version = (item['version'] ?? '').toString().trim();
   final filename = (item['filename'] ?? '').toString().trim();
-  final sizeBytes = (item['size_bytes'] as num?)?.toInt() ?? 0;
+  final sizeBytes = item['size_bytes'];
   final sha256 = (item['sha256'] ?? '').toString().trim().toLowerCase();
   final rawUrl = (item['download_url'] ?? '').toString().trim();
-  if (id.isEmpty || sha256.length != 64 || rawUrl.isEmpty) {
+  if (!const ['lite', 'technician'].contains(edition) ||
+      (item['edition'] ?? edition) != edition ||
+      (item['platform'] ?? 'windows') != 'windows' ||
+      (item['architecture'] ?? 'x86_64') != 'x86_64') {
+    throw const FormatException('Incompatible Birdesk release.');
+  }
+  if (id.isEmpty ||
+      !isBirdeskVersion(version) ||
+      !filename.toLowerCase().endsWith('.exe') ||
+      sizeBytes is! int ||
+      sizeBytes < 1 ||
+      sizeBytes > 2147483648 ||
+      !RegExp(r'^[a-f0-9]{64}$').hasMatch(sha256) ||
+      rawUrl.isEmpty) {
     throw const FormatException('Incomplete release metadata.');
   }
   final base = Uri.parse(origin);
   final resolved = base.resolve(rawUrl);
-  if (resolved.scheme != 'https' || resolved.host != base.host) {
+  if (resolved.scheme != 'https' ||
+      resolved.userInfo.isNotEmpty ||
+      resolved.origin != base.origin ||
+      resolved.queryParameters['id'] != id) {
     throw const FormatException('Untrusted download origin.');
   }
   return BirdeskReleaseInfo(
     id: id,
+    edition: edition,
     version: version,
-    filename: filename.isEmpty ? 'birdesk-$edition.exe' : filename,
+    filename: filename,
     sizeBytes: sizeBytes,
     sha256: sha256,
     downloadUrl: resolved.toString(),
+    codeSigned: item['code_signed'] == true,
   );
 }
 
@@ -192,11 +283,20 @@ Future<BirdeskReleaseInfo> fetchLatestEditionRelease(
   String origin = kDefaultBirdeskOrigin,
 }) async {
   final uri = Uri.parse('$origin/api/latest.php');
-  final response = await http.get(uri).timeout(const Duration(seconds: 20));
-  if (response.statusCode != 200) {
-    throw HttpException('HTTP ${response.statusCode}', uri: uri);
+  final client = http.Client();
+  try {
+    final request = http.Request('GET', uri)..followRedirects = false;
+    final response = await client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw HttpException('HTTP ${response.statusCode}', uri: uri);
+    }
+    return parseEditionRelease(response.body, edition, origin: origin);
+  } finally {
+    client.close();
   }
-  return parseEditionRelease(response.body, edition, origin: origin);
 }
 
 Future<BirdeskReleaseInfo> fetchLatestTechnicianRelease({
@@ -204,11 +304,125 @@ Future<BirdeskReleaseInfo> fetchLatestTechnicianRelease({
 }) =>
     fetchLatestEditionRelease('technician', origin: origin);
 
-String _psSingleQuote(String value) {
-  if (value.contains('\r') || value.contains('\n') || value.contains('\x00')) {
-    throw const FormatException('Unsafe path characters');
+enum BirdeskUpdateMode {
+  portable([]),
+  install(['--install']),
+  update(['--update']);
+
+  const BirdeskUpdateMode(this.arguments);
+  final List<String> arguments;
+}
+
+// mainIsInstalled checks whether a registered copy exists anywhere on the PC.
+// Never use a portable client's version to replace another installed edition.
+bool isRegisteredBirdeskCopy(String executable, String installDirectory) {
+  final path = p_path.windows;
+  String localPath(String value) =>
+      value.startsWith(r'\\?\') ? value.substring(4) : value;
+  final directory = localPath(installDirectory);
+  return path.isAbsolute(directory) &&
+      path.equals(localPath(executable), path.join(directory, 'birdesk.exe'));
+}
+
+BirdeskUpdateMode birdeskUpdateMode({
+  required bool installOnPc,
+  required bool installed,
+  required bool runningInstalled,
+}) {
+  if (!installOnPc) return BirdeskUpdateMode.portable;
+  if (!installed) return BirdeskUpdateMode.install;
+  if (!runningInstalled) {
+    throw StateError('Open the installed Birdesk app to update it.');
   }
-  return "'${value.replaceAll("'", "''")}'";
+  return BirdeskUpdateMode.update;
+}
+
+String birdeskPortablePath(String localAppData, String edition) {
+  // The launcher clears LOCALAPPDATA\birdesk before unpacking a new build.
+  return p_path.windows
+      .join(localAppData, 'Birdesk-Downloads', 'birdesk-$edition.exe');
+}
+
+/// Writes only to staging. The caller publishes this file after verification.
+Future<bool> downloadBirdeskPackage(
+  http.Client client,
+  BirdeskReleaseInfo release,
+  File staging, {
+  required bool Function() cancelled,
+  required void Function(int received) onProgress,
+  required void Function() onVerifying,
+}) async {
+  const timeout = Duration(seconds: 30);
+  final request = http.Request('GET', Uri.parse(release.downloadUrl))
+    ..followRedirects = false;
+  final response = await client.send(request).timeout(timeout);
+  if (response.statusCode != 200) {
+    throw HttpException('HTTP ${response.statusCode}');
+  }
+  final expected = release.sizeBytes;
+  if (response.contentLength != null && response.contentLength != expected) {
+    throw const FormatException('Unexpected download size.');
+  }
+  var received = 0;
+  final output = await staging.open(mode: FileMode.write);
+  try {
+    await for (final chunk in response.stream.timeout(timeout)) {
+      if (cancelled()) return false;
+      received += chunk.length;
+      if (received > expected) {
+        throw const FormatException('Unexpected download size.');
+      }
+      await output.writeFrom(chunk);
+      if (cancelled()) return false;
+      onProgress(received);
+    }
+    await output.flush();
+  } finally {
+    await output.close();
+  }
+  if (cancelled()) return false;
+  if (received != expected) {
+    throw const FormatException('Incomplete download.');
+  }
+  onVerifying();
+  final actual = await computeFileSha256Hex(staging);
+  if (cancelled()) return false;
+  if (actual != release.sha256) {
+    throw FormatException(BirdeskI18n.tr(
+      'Controllo SHA-256 non riuscito. Il file scaricato non corrisponde.',
+      'SHA-256 verification failed. The downloaded file does not match.',
+    ));
+  }
+  return true;
+}
+
+Future<void> _launchAfterExit(File package, BirdeskUpdateMode mode) async {
+  // The portable EXE needs the old UI to release the extracted files before
+  // unpacking. Wait only for this process. Paths are data, never script text.
+  const script = r'''
+$previous = Get-Process -Id $env:BIRDESK_PREVIOUS_PID -ErrorAction SilentlyContinue
+if ($previous -and !$previous.WaitForExit(15000)) { exit 1 }
+[System.Diagnostics.Process]::Start($env:BIRDESK_PACKAGE, [string]$env:BIRDESK_ACTION)
+''';
+  await Process.start(
+    'powershell.exe',
+    [
+      '-NoLogo',
+      '-NoProfile',
+      '-NonInteractive',
+      '-WindowStyle',
+      'Hidden',
+      '-Command',
+      script
+    ],
+    workingDirectory: package.parent.path,
+    environment: {
+      'BIRDESK_PREVIOUS_PID': pid.toString(),
+      'BIRDESK_PACKAGE': package.path,
+      'BIRDESK_ACTION': mode.arguments.join(' '),
+    },
+    mode: ProcessStartMode.detached,
+  );
 }
 
 Future<void> showSwitchToTechnicianDialog(
@@ -260,27 +474,52 @@ class _VerifiedInstallDialog extends StatefulWidget {
 
 class _VerifiedInstallDialogState extends State<_VerifiedInstallDialog> {
   late bool _installOnPc;
+  late final String _installDirectory;
+  late final bool _runningInstalled;
   bool _loadingMeta = true;
   bool _downloading = false;
+  bool _launching = false;
   bool _cancelled = false;
+  http.Client? _client;
   double? _progress;
   int _receivedBytes = 0;
   BirdeskReleaseInfo? _release;
   String? _error;
   String? _statusNote;
 
-  String get _editionLabel => widget.edition == 'lite' ? 'birdesk Lite' : 'birdesk Technician';
+  String get _editionLabel =>
+      widget.edition == 'lite' ? 'birdesk Lite' : 'birdesk Technician';
+
+  String get _portablePath => birdeskPortablePath(
+      Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path,
+      widget.edition);
+
+  BirdeskUpdateMode get _mode => birdeskUpdateMode(
+        installOnPc: _installOnPc,
+        installed: widget.isInstalled,
+        runningInstalled: _runningInstalled,
+      );
 
   @override
   void initState() {
     super.initState();
-    _installOnPc = widget.isInstalled;
+    _installDirectory = bind.installInstallPath();
+    _runningInstalled = widget.isInstalled &&
+        isRegisteredBirdeskCopy(Platform.resolvedExecutable, _installDirectory);
+    _installOnPc = _runningInstalled;
     if (widget.preloadedRelease != null) {
       _release = widget.preloadedRelease;
       _loadingMeta = false;
     } else {
       _loadMetadata();
     }
+  }
+
+  @override
+  void dispose() {
+    _cancelled = true;
+    _client?.close();
+    super.dispose();
   }
 
   Future<void> _loadMetadata() async {
@@ -323,113 +562,107 @@ class _VerifiedInstallDialogState extends State<_VerifiedInstallDialog> {
     });
 
     final client = http.Client();
-    File? tempFile;
+    _client = client;
+    File? staging;
     try {
-      final request = http.Request('GET', Uri.parse(rel.downloadUrl));
-      final streamed = await client.send(request).timeout(const Duration(seconds: 30));
-      if (streamed.statusCode != 200) {
-        throw HttpException('HTTP ${streamed.statusCode}');
-      }
-      final total = streamed.contentLength ?? rel.sizeBytes;
-      final safeName = p_path.basename(rel.filename).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      tempFile = File(p_path.join(
-        Directory.systemTemp.path,
-        'birdesk-${widget.edition}-${DateTime.now().millisecondsSinceEpoch}-$safeName',
-      ));
-      final sink = tempFile.openWrite();
-      try {
-        await for (final chunk in streamed.stream) {
-          if (_cancelled) {
-            await sink.close();
-            await _safeDelete(tempFile);
-            return;
-          }
-          sink.add(chunk);
-          _receivedBytes += chunk.length;
-          if (mounted) {
-            setState(() {
-              _progress = total > 0 ? (_receivedBytes / total).clamp(0.0, 1.0) : null;
-            });
-          }
-        }
-        await sink.flush();
-      } finally {
-        await sink.close();
+      final comparison =
+          compareBirdeskVersions(kBirdeskAppVersion, rel.version);
+      if (rel.edition != widget.edition ||
+          comparison < 0 ||
+          (widget.preloadedRelease != null && comparison == 0)) {
+        throw FormatException(BirdeskI18n.tr(
+          'Edizione o versione incompatibile. Ricontrolla gli aggiornamenti.',
+          'Incompatible edition or version. Check for updates again.',
+        ));
       }
 
-      if (!mounted || _cancelled) {
-        await _safeDelete(tempFile);
-        return;
+      final mode = _mode;
+      final installedUpdate = mode == BirdeskUpdateMode.update;
+      final directory =
+          installedUpdate ? Directory.systemTemp : File(_portablePath).parent;
+      await directory.create(recursive: true);
+      final suffix = installedUpdate ? 'exe' : 'part';
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final file = File(p_path.join(
+          directory.path, 'birdesk-${rel.edition}-$pid-$stamp.$suffix'));
+      await file.create(exclusive: true);
+      staging = file;
+      if (_cancelled || !mounted) return;
+      final verified = await downloadBirdeskPackage(
+        client,
+        rel,
+        file,
+        cancelled: () => _cancelled || !mounted,
+        onProgress: (received) => setState(() {
+          _receivedBytes = received;
+          _progress = received / rel.sizeBytes;
+        }),
+        onVerifying: () => setState(() {
+          _progress = null;
+          _statusNote = BirdeskI18n.tr(
+            'Verifica integrità SHA-256 in corso…',
+            'Verifying SHA-256 integrity…',
+          );
+        }),
+      );
+      if (!verified || !mounted || _cancelled) return;
+      if (mode != BirdeskUpdateMode.portable &&
+          (widget.isInstalled != bind.mainIsInstalled() ||
+              !p_path.windows
+                  .equals(_installDirectory, bind.installInstallPath()))) {
+        throw StateError(BirdeskI18n.tr(
+          'L’installazione è cambiata. Riapri Birdesk prima di continuare.',
+          'The installation has changed. Reopen Birdesk before continuing.',
+        ));
       }
-
       setState(() {
-        _progress = null;
-        _statusNote = BirdeskI18n.tr(
-          'Verifica integrità SHA-256 in corso…',
-          'Verifying SHA-256 integrity…',
-        );
-      });
-
-      final actualSha = await computeFileSha256Hex(tempFile);
-      if (actualSha.toLowerCase() != rel.sha256.toLowerCase()) {
-        await _safeDelete(tempFile);
-        throw FormatException(
-          BirdeskI18n.tr(
-            'Controllo integrità non riuscito: il file scaricato non corrisponde.',
-            'Integrity check failed: downloaded file checksum mismatch.',
-          ),
-        );
-      }
-
-      setState(() {
+        _launching = true;
         _statusNote = BirdeskI18n.tr(
           'Avvio di $_editionLabel…',
           'Starting $_editionLabel…',
         );
       });
 
-      if (_installOnPc) {
-        final pf = Platform.environment['ProgramFiles'] ?? r'C:\Program Files';
-        final installedExe = p_path.join(pf, 'birdesk', 'birdesk.exe');
-        final script = "& ${_psSingleQuote(tempFile.path)} --silent-install; "
-            "Start-Sleep -Seconds 2; "
-            "if (Test-Path -LiteralPath ${_psSingleQuote(installedExe)}) { "
-            "Start-Process -FilePath ${_psSingleQuote(installedExe)} "
-            "}; "
-            "Remove-Item -LiteralPath ${_psSingleQuote(tempFile.path)} -Force -ErrorAction SilentlyContinue";
-        await Process.start(
-          'powershell.exe',
-          ['-NoLogo', '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', script],
-          mode: ProcessStartMode.detached,
-        );
-      } else {
-        final localAppData = Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path;
-        final targetDir = Directory(p_path.join(localAppData, 'Birdesk'));
-        if (!await targetDir.exists()) {
-          await targetDir.create(recursive: true);
+      if (installedUpdate) {
+        // The native updater detects the running UI, stops it and restores it
+        // after copying. Exiting here would leave it with no window to restore.
+        final wrapper = await Process.start(file.path, mode.arguments,
+            mode: ProcessStartMode.inheritStdio);
+        final exitCode = await wrapper.exitCode;
+        if (exitCode != 0) {
+          throw ProcessException(
+              file.path,
+              mode.arguments,
+              BirdeskI18n.tr(
+                'Impossibile avviare l’aggiornamento. Chiudi le copie portatili e riprova.',
+                'Could not start the update. Close portable copies and try again.',
+              ),
+              exitCode);
         }
-        final targetPath = p_path.join(targetDir.path, 'birdesk-${widget.edition}.exe');
-        await tempFile.copy(targetPath);
-        await _safeDelete(tempFile);
-        await Process.start(
-          targetPath,
-          const [],
-          workingDirectory: targetDir.path,
-          mode: ProcessStartMode.detached,
-        );
+        // The wrapper has launched the updater. Only the native updater knows
+        // the actual result, including whether the user accepted Windows UAC.
+        if (mounted) Navigator.of(context).pop();
+        return;
       }
 
+      // Publish a verified file in the same directory without copying over a
+      // previous working portable EXE during an interrupted download.
+      final package = await file.rename(_portablePath);
+      staging = null;
+      await _launchAfterExit(package, mode);
       exit(0);
     } catch (e) {
-      await _safeDelete(tempFile);
-      if (!mounted) return;
+      if (!mounted || _cancelled) return;
       setState(() {
         _downloading = false;
+        _launching = false;
         _statusNote = null;
         _error = e.toString();
       });
     } finally {
       client.close();
+      _client = null;
+      await _safeDelete(staging);
     }
   }
 
@@ -444,153 +677,207 @@ class _VerifiedInstallDialogState extends State<_VerifiedInstallDialog> {
 
   String _formatMb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
 
+  String _targetDescription() {
+    switch (_mode) {
+      case BirdeskUpdateMode.update:
+        return BirdeskI18n.tr(
+          'Sostituisce i file in $_installDirectory senza reinstallare il servizio o importare un altro profilo. La password temporanea può cambiare.',
+          'Replaces files in $_installDirectory without reinstalling the service or importing another profile. The temporary password may change.',
+        );
+      case BirdeskUpdateMode.install:
+        return BirdeskI18n.tr(
+          'Apre la procedura di installazione sul PC. Verifica le opzioni e conferma in Windows.',
+          'Opens setup on this PC. Review the options and confirm in Windows.',
+        );
+      case BirdeskUpdateMode.portable:
+        return BirdeskI18n.tr(
+          'Avvia $_portablePath. Le copie in altre cartelle restano invariate.',
+          'Starts $_portablePath. Copies in other folders stay unchanged.',
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = BispedPalette.of(context);
     final rel = _release;
     final isUpdate = widget.preloadedRelease != null;
-    return AlertDialog(
-      title: Row(
-        children: [
-          Icon(isUpdate ? Icons.system_update_alt_rounded : Icons.swap_horiz_rounded, size: 22, color: p.red),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(isUpdate
-                ? BirdeskI18n.tr('Aggiorna $_editionLabel', 'Update $_editionLabel')
-                : BirdeskI18n.tr('Passa a $_editionLabel', 'Switch to $_editionLabel')),
-          ),
-        ],
-      ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final otherInstalled = widget.isInstalled && !_runningInstalled;
+    return PopScope(
+      canPop: !_downloading,
+      child: AlertDialog(
+        scrollable: true,
+        title: Row(
           children: [
-            Text(
-              isUpdate
+            Icon(
+                isUpdate
+                    ? Icons.system_update_alt_rounded
+                    : Icons.swap_horiz_rounded,
+                size: 22,
+                color: p.red),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(isUpdate
                   ? BirdeskI18n.tr(
-                      'Scarica e installa la nuova versione ufficiale da rd.bisped.net mantenendo ID, password e rubrica.',
-                      'Download and install the latest official release from rd.bisped.net while keeping your ID, passwords and address book.',
-                    )
+                      'Aggiorna $_editionLabel', 'Update $_editionLabel')
                   : BirdeskI18n.tr(
-                      'Passa subito alla versione Technician completa (controllo remoto, Rubrica sincronizzata e SmartAssist) senza disinstallare manualmente: il tuo ID e l’eventuale password fissa restano salvati.',
-                      'Switch seamlessly to the full Technician edition (outbound remote control, synced Address Book and SmartAssist) without manual uninstall: your Device ID and fixed password stay preserved.',
-                    ),
-              style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4),
+                      'Passa a $_editionLabel', 'Switch to $_editionLabel')),
             ),
-            const SizedBox(height: 14),
-            if (_loadingMeta)
-              Row(
-                children: [
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(BirdeskI18n.tr('Verifica versione in corso…', 'Checking latest release…')),
-                ],
-              ),
-            if (rel != null && !_loadingMeta) ...[
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: p.surfaceAlt,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: p.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$_editionLabel · v${rel.version}',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.text),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Windows x64 · ${_formatMb(rel.sizeBytes)} MB · SHA-256 ${rel.sha256.substring(0, 12)}…',
-                      style: TextStyle(fontSize: 11, color: p.muted, fontFamily: 'monospace'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                activeColor: p.red,
-                value: _installOnPc,
-                onChanged: _downloading ? null : (v) => setState(() => _installOnPc = v ?? false),
-                title: Text(
-                  BirdeskI18n.tr(
-                    'Installa sul PC (mantiene il servizio Windows)',
-                    'Install on this PC (keeps Windows service)',
-                  ),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text),
-                ),
-                subtitle: Text(
-                  _installOnPc
-                      ? BirdeskI18n.tr(
-                          'Aggiorna l’installazione in C:\\Program Files\\birdesk.',
-                          'Updates installation in C:\\Program Files\\birdesk.',
-                        )
-                      : BirdeskI18n.tr(
-                          'Avvia la nuova versione in modalità portatile.',
-                          'Launches the new version in standalone mode.',
-                        ),
-                  style: TextStyle(fontSize: 11, color: p.muted),
-                ),
-              ),
-            ],
-            if (_downloading) ...[
-              const SizedBox(height: 10),
-              LinearProgressIndicator(value: _progress, color: p.red),
-              const SizedBox(height: 6),
-              Text(
-                '${_statusNote ?? ""} ${rel != null && _receivedBytes > 0 ? "(${_formatMb(_receivedBytes)} / ${_formatMb(rel.sizeBytes)} MB)" : ""}',
-                style: TextStyle(fontSize: 11.5, color: p.muted),
-              ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: p.redSoft,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: p.redBorder),
-                ),
-                child: Text(_error!, style: TextStyle(fontSize: 11.5, color: p.text)),
-              ),
-            ],
           ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            _cancelled = true;
-            Navigator.pop(context);
-          },
-          child: Text(BirdeskI18n.tr('Annulla', 'Cancel')),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                BirdeskI18n.tr(
+                  'Birdesk si chiuderà dopo il download da rd.bisped.net. Termina prima le sessioni e i trasferimenti in corso.',
+                  'Birdesk will close after downloading from rd.bisped.net. Finish active sessions and file transfers first.',
+                ),
+                style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4),
+              ),
+              const SizedBox(height: 14),
+              if (_loadingMeta)
+                Row(
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(BirdeskI18n.tr('Verifica versione in corso…',
+                        'Checking latest release…')),
+                  ],
+                ),
+              if (rel != null && !_loadingMeta) ...[
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$_editionLabel · v${rel.version}',
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.text),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Windows x64 · ${_formatMb(rel.sizeBytes)} MB · SHA-256 ${rel.sha256.substring(0, 12)}…',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: p.muted,
+                            fontFamily: 'monospace'),
+                      ),
+                      if (!rel.codeSigned)
+                        Text(
+                          BirdeskI18n.tr(
+                              'Firma digitale non confermata dal catalogo.',
+                              'Digital signature not confirmed by the catalog.'),
+                          style: TextStyle(fontSize: 12, color: p.red),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  activeColor: p.red,
+                  value: _installOnPc,
+                  onChanged: _downloading || otherInstalled
+                      ? null
+                      : (v) => setState(() => _installOnPc = v ?? false),
+                  title: Text(
+                    widget.isInstalled
+                        ? BirdeskI18n.tr('Aggiorna la copia installata',
+                            'Update the installed copy')
+                        : BirdeskI18n.tr(
+                            'Installa sul PC', 'Install on this PC'),
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.text),
+                  ),
+                  subtitle: Text(
+                    _targetDescription(),
+                    style: TextStyle(fontSize: 11, color: p.muted),
+                  ),
+                ),
+                if (otherInstalled)
+                  Text(
+                    BirdeskI18n.tr(
+                      'Stai usando una copia portatile. Per aggiornare il servizio, apri Birdesk da $_installDirectory.',
+                      'This is a portable copy. To update the service, open Birdesk from $_installDirectory.',
+                    ),
+                    style: TextStyle(fontSize: 12, color: p.text),
+                  ),
+              ],
+              if (_downloading) ...[
+                const SizedBox(height: 10),
+                LinearProgressIndicator(value: _progress, color: p.red),
+                const SizedBox(height: 6),
+                Text(
+                  '${_statusNote ?? ""} ${rel != null && _receivedBytes > 0 ? "(${_formatMb(_receivedBytes)} / ${_formatMb(rel.sizeBytes)} MB)" : ""}',
+                  style: TextStyle(fontSize: 11.5, color: p.muted),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.redSoft,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.redBorder),
+                  ),
+                  child: Text(_error!,
+                      style: TextStyle(fontSize: 11.5, color: p.text)),
+                ),
+              ],
+            ],
+          ),
         ),
-        if (!_loadingMeta && rel == null)
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: p.red, foregroundColor: Colors.white),
-            onPressed: _loadMetadata,
-            child: Text(BirdeskI18n.tr('Riprova', 'Retry')),
+        actions: [
+          TextButton(
+            onPressed: _launching
+                ? null
+                : () {
+                    _cancelled = true;
+                    _client?.close();
+                    Navigator.pop(context);
+                  },
+            child: Text(BirdeskI18n.tr('Annulla', 'Cancel')),
           ),
-        if (rel != null)
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: p.red, foregroundColor: Colors.white),
-            onPressed: _downloading ? null : _startSwitch,
-            icon: const Icon(Icons.download_rounded, size: 17),
-            label: Text(isUpdate
-                ? BirdeskI18n.tr('Aggiorna ora', 'Update now')
-                : BirdeskI18n.tr('Passa a Technician', 'Switch to Technician')),
-          ),
-      ],
+          if (!_loadingMeta && rel == null)
+            FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: p.red, foregroundColor: Colors.white),
+              onPressed: _loadMetadata,
+              child: Text(BirdeskI18n.tr('Riprova', 'Retry')),
+            ),
+          if (rel != null)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  backgroundColor: p.red, foregroundColor: Colors.white),
+              onPressed: _downloading ? null : _startSwitch,
+              icon: const Icon(Icons.download_rounded, size: 17),
+              label: Text(isUpdate
+                  ? BirdeskI18n.tr('Aggiorna ora', 'Update now')
+                  : BirdeskI18n.tr(
+                      'Passa a Technician', 'Switch to Technician')),
+            ),
+        ],
+      ),
     );
   }
 }

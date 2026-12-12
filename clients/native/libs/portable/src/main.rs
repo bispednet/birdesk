@@ -11,9 +11,9 @@ pub mod bin_reader;
 #[cfg(windows)]
 mod ui;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 const APP_METADATA: &[u8] = include_bytes!("../app_metadata.toml");
-#[cfg(not(windows))]
+#[cfg(any(not(windows), test))]
 const APP_METADATA: &[u8] = &[];
 const APP_METADATA_CONFIG: &str = "meta.toml";
 const META_LINE_PREFIX_TIMESTAMP: &str = "timestamp = ";
@@ -65,14 +65,13 @@ fn is_timestamp_matches(dir: &Path, ts: &mut u64) -> bool {
     false
 }
 
-fn write_meta(dir: &Path, ts: u64, package_paths: &[String]) {
+fn write_meta(dir: &Path, ts: u64, package_paths: &[String]) -> std::io::Result<()> {
     let meta_file = dir.join(APP_METADATA_CONFIG);
     let mut content = format!("{}{}\n", META_LINE_PREFIX_TIMESTAMP, ts);
     for path in package_paths {
         content.push_str(&format!("{}{}\n", META_LINE_PREFIX_FILE, path));
     }
-    // Ignore is ok here
-    let _ = std::fs::write(meta_file, content);
+    std::fs::write(meta_file, content)
 }
 
 fn previous_package_files(dir: &Path) -> Vec<String> {
@@ -158,9 +157,18 @@ fn setup(
     reader: BinaryReader,
     dir: Option<PathBuf>,
     clear: bool,
-    _args: &Vec<String>,
+    _args: &[String],
     _ui: &mut bool,
-) -> Option<PathBuf> {
+) -> Result<PathBuf, String> {
+    let exe_key = normalize_path(&reader.exe);
+    if exe_key.is_empty()
+        || !reader
+            .files
+            .iter()
+            .any(|file| normalize_path(&file.path) == exe_key)
+    {
+        return Err("Missing executable in the portable package".to_owned());
+    }
     let dir = if let Some(dir) = dir {
         dir
     } else {
@@ -168,13 +176,12 @@ fn setup(
         if let Some(dir) = dirs::data_local_dir() {
             dir.join(app_dir_name(&reader.exe))
         } else {
-            eprintln!("not found data local dir");
-            return None;
+            return Err("Missing local application data directory".to_owned());
         }
     };
 
     let mut ts = 0;
-    if clear || !is_timestamp_matches(&dir, &mut ts) {
+    if !is_timestamp_matches(&dir, &mut ts) || clear {
         #[cfg(windows)]
         if _args.is_empty() {
             *_ui = true;
@@ -185,14 +192,15 @@ fn setup(
     let mut metadata_paths = reader.package_paths.clone();
     metadata_paths.extend(remove_dropped_package_files(&dir, &reader.package_paths));
     for file in reader.files.iter() {
-        file.write_to_file(&dir);
+        file.write_to_file(&dir)
+            .map_err(|error| format!("{}: {error}", file.path))?;
     }
-    write_meta(&dir, ts, &metadata_paths);
+    write_meta(&dir, ts, &metadata_paths).map_err(|error| error.to_string())?;
     #[cfg(windows)]
     win::copy_runtime_broker(&dir);
     #[cfg(linux)]
     reader.configure_permission(&dir);
-    Some(dir.join(&reader.exe))
+    Ok(dir.join(&reader.exe))
 }
 
 fn use_null_stdio() -> bool {
@@ -229,7 +237,7 @@ fn is_windows_7() -> bool {
     false
 }
 
-fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
+fn execute(path: PathBuf, args: Vec<String>, _ui: bool) -> std::io::Result<()> {
     println!("executing {}", path.display());
     // setup env
     let exe = std::env::current_exe().unwrap_or_default();
@@ -256,22 +264,37 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
     }
-    let _child = cmd.spawn();
+    let _child = cmd.spawn()?;
 
     #[cfg(windows)]
     if _ui {
-        match _child {
-            Ok(child) => unsafe {
-                winapi::um::winuser::AllowSetForegroundWindow(child.id() as u32);
-            },
-            Err(e) => {
-                eprintln!("{:?}", e);
-            }
+        unsafe {
+            winapi::um::winuser::AllowSetForegroundWindow(_child.id());
         }
     }
+    Ok(())
 }
 
 fn main() -> Result<(), String> {
+    let result = launch();
+    #[cfg(windows)]
+    if let Err(error) = &result {
+        if std::env::args_os()
+            .nth(1)
+            .is_none_or(|arg| arg == "--install")
+        {
+            native_windows_gui::error_message(
+                "Birdesk",
+                &format!(
+                    "Impossibile preparare o avviare Birdesk. Chiudi le altre copie portatili e riprova. Se il problema persiste, scarica di nuovo il programma.\n\n{error}"
+                ),
+            );
+        }
+    }
+    result
+}
+
+fn launch() -> Result<(), String> {
     let mut args = Vec::new();
     let mut arg_exe = Default::default();
     let mut i = 0;
@@ -298,21 +321,19 @@ fn main() -> Result<(), String> {
 
     let mut ui = false;
     let reader = BinaryReader::new()?;
-    if let Some(exe) = setup(
+    let exe = setup(
         reader,
         None,
         click_setup || args.contains(&"--silent-install".to_owned()),
         &args,
         &mut ui,
-    ) {
-        if click_setup {
-            args = vec!["--install".to_owned()];
-        } else if quick_support {
-            args = vec!["--quick_support".to_owned()];
-        }
-        execute(exe, args, ui);
+    )?;
+    if click_setup {
+        args = vec!["--install".to_owned()];
+    } else if quick_support {
+        args = vec!["--quick_support".to_owned()];
     }
-    Ok(())
+    execute(exe, args, ui).map_err(|error| error.to_string())
 }
 
 #[cfg(windows)]
@@ -382,6 +403,19 @@ mod win {
 #[cfg(test)]
 mod meta_tests {
     use super::*;
+
+    #[test]
+    fn refuses_to_launch_a_cached_executable_missing_from_the_package() {
+        let reader = BinaryReader {
+            files: Vec::new(),
+            exe: "./birdesk.exe".to_owned(),
+            package_paths: Vec::new(),
+        };
+        let path = std::env::temp_dir().join(format!("birdesk-empty-{}", std::process::id()));
+        let mut ui = false;
+        assert!(setup(reader, Some(path), false, &["--test".to_owned()], &mut ui).is_err());
+        assert!(!ui);
+    }
 
     #[test]
     fn resolve_within_rejects_paths_that_escape() {

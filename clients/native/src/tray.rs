@@ -1,13 +1,53 @@
 use crate::client::translate;
 #[cfg(windows)]
 use crate::ipc::Data;
+use base::config::keys;
 #[cfg(windows)]
 use hbb_common::tokio;
 use hbb_common::{allow_err, log};
-use base::config::keys;
 use std::sync::{Arc, Mutex};
 #[cfg(windows)]
 use std::time::Duration;
+
+#[cfg(windows)]
+mod status;
+#[cfg(windows)]
+use status::TrayStatus;
+
+#[cfg(windows)]
+pub(crate) fn ensure_windows_tray() {
+    use crate::platform::windows;
+    if windows::is_tray_running_in_session()
+        || hbb_common::config::is_outgoing_only()
+        || crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_TRAY) == "Y"
+    {
+        return;
+    }
+    let startup = windows::birdesk_autostart_state();
+    if status::show_for_installation(startup.as_deref().ok(), windows::is_self_service_running()) {
+        // Repair can be requested from a portable copy. Always reopen the
+        // installed edition, using the existing interactive desktop session.
+        let (_, _, _, exe) = windows::get_install_info();
+        allow_err!(windows::run_exe_in_cur_session(&exe, vec!["--tray"], false));
+    }
+}
+
+#[cfg(windows)]
+fn confirm_service_removal() -> bool {
+    use crate::platform::windows::wide_string;
+    use winapi::um::winuser::{MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO};
+    let title = wide_string(status::product(crate::birdesk_policy::LITE));
+    let text = wide_string(&translate("tray_remove_service_confirm".into()));
+    let result = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+        )
+    };
+    result == IDYES
+}
 
 pub fn start_tray() {
     if crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_TRAY) == "Y" {
@@ -51,9 +91,11 @@ fn make_tray() -> hbb_common::ResultType<()> {
     }
 
     let (icon_rgba, icon_width, icon_height) = {
-        let image = load_icon_from_asset()
-            .unwrap_or(image::load_from_memory(icon).context("Failed to open icon path")?)
-            .into_rgba8();
+        let image = match load_icon_from_asset() {
+            Some(image) => image,
+            None => image::load_from_memory(icon).context("Failed to open icon path")?,
+        }
+        .into_rgba8();
         let (width, height) = image.dimensions();
         let rgba = image.into_raw();
         (rgba, width, height)
@@ -64,44 +106,46 @@ fn make_tray() -> hbb_common::ResultType<()> {
     let mut event_loop = EventLoopBuilder::new().build();
 
     let tray_menu = Menu::new();
-    let hide_stop_service = crate::ui_interface::get_builtin_option(
-        keys::OPTION_HIDE_STOP_SERVICE,
-    ) == "Y";
-    // The tray icon is only shown when the service is running, so we don't need to check
-    // the `stop-service` option here.
+    let hide_stop_service =
+        crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_STOP_SERVICE) == "Y";
+    #[cfg(windows)]
+    let open = format!("Open {{{}}}", status::product(crate::birdesk_policy::LITE));
+    #[cfg(not(windows))]
+    let open = "Open".to_owned();
     let quit_i = if !hide_stop_service {
-        Some(MenuItem::new(translate("Stop service".to_owned()), true, None))
+        let action = if cfg!(windows) {
+            "Remove Windows service…"
+        } else {
+            "Stop service"
+        };
+        Some(MenuItem::new(translate(action.into()), true, None))
     } else {
         None
     };
-    let open_i = MenuItem::new(translate("Open".to_owned()), true, None);
+    let open_i = MenuItem::new(translate(open), true, None);
     if let Some(quit_i) = &quit_i {
         tray_menu.append_items(&[&open_i, quit_i]).ok();
     } else {
         tray_menu.append_items(&[&open_i]).ok();
     }
-    let tooltip = |count: usize| {
-        if count == 0 {
-            format!(
-                "{} {}",
-                crate::get_app_name(),
-                translate("Service is running".to_owned()),
-            )
-        } else {
-            format!(
-                "{} - {}\n{}",
-                crate::get_app_name(),
-                translate("Ready".to_owned()),
-                translate("{".to_string() + &format!("{count}") + "} sessions"),
-            )
-        }
-    };
+    #[cfg(windows)]
+    let initial_tooltip = TrayStatus {
+        running: crate::platform::is_self_service_running(),
+        sessions: 0,
+    }
+    .tooltip(crate::birdesk_policy::LITE, translate);
+    #[cfg(not(windows))]
+    let initial_tooltip = format!(
+        "{} {}",
+        crate::get_app_name(),
+        translate("Service is running".to_owned()),
+    );
     let mut _tray_icon: Arc<Mutex<Option<TrayIcon>>> = Default::default();
 
     let menu_channel = MenuEvent::receiver();
     let tray_channel = TrayEvent::receiver();
     #[cfg(windows)]
-    let (ipc_sender, ipc_receiver) = std::sync::mpsc::channel::<Data>();
+    let (ipc_sender, ipc_receiver) = std::sync::mpsc::channel::<TrayStatus>();
 
     let open_func = move || {
         if cfg!(not(feature = "flutter")) {
@@ -112,11 +156,9 @@ fn make_tray() -> hbb_common::ResultType<()> {
         crate::platform::macos::handle_application_should_open_untitled_file();
         #[cfg(target_os = "windows")]
         {
-            // Do not use "start uni link" way, it may not work on some Windows, and pop out error
-            // dialog, I found on one user's desktop, but no idea why, Windows is shit.
-            // Use `run_me` instead.
-            // `allow_multiple_instances` in `flutter/windows/runner/main.cpp` allows only one instance without args.
-            crate::run_me::<&str>(vec![]).ok();
+            // The Windows runner restores the existing main window for a
+            // launch with no arguments, or starts this edition if it closed.
+            allow_err!(crate::run_me::<&str>(vec![]));
         }
         #[cfg(target_os = "linux")]
         {
@@ -131,10 +173,10 @@ fn make_tray() -> hbb_common::ResultType<()> {
 
     #[cfg(windows)]
     std::thread::spawn(move || {
-        start_query_session_count(ipc_sender.clone());
+        start_query_session_count(ipc_sender);
     });
     #[cfg(windows)]
-    let mut last_click = std::time::Instant::now();
+    let mut last_click: Option<std::time::Instant> = None;
     #[cfg(target_os = "macos")]
     {
         use tao::platform::macos::EventLoopExtMacOS;
@@ -156,7 +198,7 @@ fn make_tray() -> hbb_common::ResultType<()> {
             let mut builder = TrayIconBuilder::new()
                 .with_id(crate::get_app_name().to_lowercase())
                 .with_menu(Box::new(tray_menu.clone()))
-                .with_tooltip(tooltip(0))
+                .with_tooltip(initial_tooltip.clone())
                 .with_icon(icon.clone());
             #[cfg(target_os = "macos")]
             {
@@ -173,6 +215,13 @@ fn make_tray() -> hbb_common::ResultType<()> {
                 Ok(tray) => _tray_icon = Arc::new(Mutex::new(Some(tray))),
                 Err(err) => {
                     log::error!("Failed to create tray icon: {}", err);
+                    #[cfg(windows)]
+                    {
+                        // Do not keep the mutex without an icon. Reopening the
+                        // app or using Repair can retry the failed registration.
+                        *control_flow = ControlFlow::Exit;
+                        return;
+                    }
                 }
             };
 
@@ -190,12 +239,10 @@ fn make_tray() -> hbb_common::ResultType<()> {
         if let Ok(event) = menu_channel.try_recv() {
             if let Some(quit_i) = &quit_i {
                 if event.id == quit_i.id() {
-                    /* failed in windows, seems no permission to check system process
-                    if !crate::check_process("--server", false) {
-                        *control_flow = ControlFlow::Exit;
+                    #[cfg(windows)]
+                    if !confirm_service_removal() {
                         return;
                     }
-                    */
                     // Remove the icon first: on success `uninstall_service()` ends
                     // this process with `std::process::exit`, which skips the
                     // destructor that would remove it, leaving a ghost icon behind.
@@ -235,11 +282,11 @@ fn make_tray() -> hbb_common::ResultType<()> {
                     if button == tray_icon::MouseButton::Left
                         && button_state == tray_icon::MouseButtonState::Up
                     {
-                        if last_click.elapsed() < std::time::Duration::from_secs(1) {
+                        if last_click.is_some_and(|last| last.elapsed() < Duration::from_secs(1)) {
                             return;
                         }
                         open_func();
-                        last_click = std::time::Instant::now();
+                        last_click = Some(std::time::Instant::now());
                     }
                 }
                 _ => {}
@@ -247,16 +294,10 @@ fn make_tray() -> hbb_common::ResultType<()> {
         }
 
         #[cfg(windows)]
-        if let Ok(data) = ipc_receiver.try_recv() {
-            match data {
-                Data::ControlledSessionCount(count) => {
-                    _tray_icon
-                        .lock()
-                        .unwrap()
-                        .as_mut()
-                        .map(|t| t.set_tooltip(Some(tooltip(count))));
-                }
-                _ => {}
+        if let Ok(status) = ipc_receiver.try_recv() {
+            if let Some(tray) = _tray_icon.lock().unwrap().as_mut() {
+                let tooltip = status.tooltip(crate::birdesk_policy::LITE, translate);
+                allow_err!(tray.set_tooltip(Some(tooltip)));
             }
         }
     });
@@ -264,11 +305,22 @@ fn make_tray() -> hbb_common::ResultType<()> {
 
 #[cfg(windows)]
 #[tokio::main(flavor = "current_thread")]
-async fn start_query_session_count(sender: std::sync::mpsc::Sender<Data>) {
-    let mut last_count = 0;
+async fn start_query_session_count(sender: std::sync::mpsc::Sender<TrayStatus>) {
+    let mut previous = None;
+    let mut report = |sessions| {
+        let status = TrayStatus {
+            running: crate::platform::is_self_service_running(),
+            sessions,
+        };
+        if previous != Some(status) {
+            previous = Some(status);
+            let _ = sender.send(status);
+        }
+    };
     loop {
         if let Ok(mut c) = crate::ipc::connect(1000, "").await {
             let mut timer = crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(1)));
+            let mut last_count = 0;
             loop {
                 tokio::select! {
                     res = c.next() => {
@@ -281,7 +333,7 @@ async fn start_query_session_count(sender: std::sync::mpsc::Sender<Data>) {
                             Ok(Some(Data::ControlledSessionCount(count))) => {
                                 if count != last_count {
                                     last_count = count;
-                                    sender.send(Data::ControlledSessionCount(count)).ok();
+                                    report(count);
                                 }
                             }
                             _ => {}
@@ -289,11 +341,16 @@ async fn start_query_session_count(sender: std::sync::mpsc::Sender<Data>) {
                     }
 
                     _ = timer.tick() => {
-                        c.send(&Data::ControlledSessionCount(0)).await.ok();
+                        report(last_count);
+                        if c.send(&Data::ControlledSessionCount(0)).await.is_err() {
+                            break;
+                        }
                     }
                 }
             }
         }
+        // Drop stale counts on disconnect, including during a service restart.
+        report(0);
         hbb_common::sleep(1.).await;
     }
 }

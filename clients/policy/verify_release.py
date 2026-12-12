@@ -60,14 +60,8 @@ def verify(artifact, evidence):
         raise ValueError("Acceptance must name the native edition: lite or technician")
     if f"-{edition}-" not in artifact.name.lower():
         raise ValueError("Artifact filename and acceptance edition differ")
-    required = (
-        tuple(
-            key
-            for key in REQUIRED
-            if not (edition == "lite" and key == "unattended_unique_password")
-        )
-        + EDITION_CHECKS[edition]
-    )
+    # Both Windows editions now expose the fixed-password controls.
+    required = REQUIRED + EDITION_CHECKS[edition]
     checks = data.get("checks", {})
     if not isinstance(checks, dict):
         raise ValueError("Acceptance checks must be an object")

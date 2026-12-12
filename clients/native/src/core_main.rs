@@ -102,7 +102,7 @@ pub fn core_main() -> Option<CoreMainAction> {
         return None;
     }
     #[cfg(windows)]
-    if crate::birdesk_policy::LITE && args.is_empty() && crate::platform::is_installed()
+    if crate::birdesk_policy::LITE && args.is_empty() && crate::platform::is_cur_exe_the_installed()
         && !crate::platform::is_self_service_running()
         && matches!(crate::platform::windows::birdesk_autostart_state().as_deref(), Ok("manual"))
     {
@@ -111,21 +111,20 @@ pub fn core_main() -> Option<CoreMainAction> {
             Err(_) => eprintln!("Servizio birdesk non avviato: autorizzazione Windows non concessa"),
         }
     }
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    if args.is_empty() {
-        #[cfg(target_os = "linux")]
-        let should_check_start_tray = crate::check_process("--server", false);
-        // We can use `crate::check_process("--server", false)` on Windows.
-        // Because `--server` process is the System user's process. We can't get the arguments in `check_process()`.
-        // We can assume that self service running means the server is also running on Windows.
-        #[cfg(target_os = "windows")]
-        let should_check_start_tray = crate::platform::is_self_service_running()
-            && crate::platform::is_cur_exe_the_installed();
-        if should_check_start_tray && !crate::check_process("--tray", true) {
-            #[cfg(target_os = "linux")]
-            hbb_common::allow_err!(crate::platform::check_autostart_config());
-            hbb_common::allow_err!(crate::run_me(vec!["--tray"]));
-        }
+    #[cfg(target_os = "linux")]
+    if args.is_empty()
+        && crate::check_process("--server", false)
+        && !crate::check_process("--tray", true)
+    {
+        hbb_common::allow_err!(crate::platform::check_autostart_config());
+        hbb_common::allow_err!(crate::run_me(vec!["--tray"]));
+    }
+    #[cfg(windows)]
+    if args.is_empty() && crate::platform::is_cur_exe_the_installed() {
+        // The Windows receiver owns the installed profile. Do not start a
+        // second host from the interactive profile while SCM is starting it.
+        no_server = true;
+        crate::tray::ensure_windows_tray();
     }
     #[cfg(not(debug_assertions))]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -257,7 +256,11 @@ pub fn core_main() -> Option<CoreMainAction> {
                     log::error!("Failed to uninstall: {}", err);
                 }
                 return None;
-            } else if args[0] == "--update" {
+            } else if args[0] == "--update"
+                // The rc.9 GUI starts the new package with this bare flag
+                // even for an upgrade. Do not uninstall the existing profile.
+                || (args[0] == "--silent-install" && args.len() == 1 && platform::is_installed())
+            {
                 // The elevated updater cannot delete its running verified copy.
                 if let Err(err) = platform::schedule_current_verified_update_file_cleanup() {
                     log::warn!("Failed to schedule verified update file cleanup: {}", err);
@@ -266,19 +269,13 @@ pub fn core_main() -> Option<CoreMainAction> {
                     return None;
                 }
 
-                let text = match crate::platform::prepare_custom_client_update() {
-                    Err(e) => {
-                        log::error!("Error preparing custom client update: {}", e);
+                // Use the same compiled deployment settings as a fresh setup.
+                let text = match platform::update_me(false) {
+                    Ok(_) => "Updated successfully!".to_string(),
+                    Err(err) => {
+                        log::error!("Failed with error: {err}");
                         "Update failed!".to_string()
                     }
-                    Ok(false) => "Update failed!".to_string(),
-                    Ok(true) => match platform::update_me(false) {
-                        Ok(_) => "Updated successfully!".to_string(),
-                        Err(err) => {
-                            log::error!("Failed with error: {err}");
-                            "Update failed!".to_string()
-                        }
-                    },
                 };
                 Toast::new(Toast::POWERSHELL_APP_ID)
                     .title(&config::APP_NAME.read().unwrap())
@@ -383,7 +380,9 @@ pub fn core_main() -> Option<CoreMainAction> {
                 return None;
             }
         } else if args[0] == "--tray" {
-            if !crate::check_process("--tray", true) {
+            // On Windows two concurrent launches can see one another and both
+            // exit. Only the per-session mutex in make_tray() elects the owner.
+            if cfg!(windows) || !crate::check_process("--tray", true) {
                 crate::tray::start_tray();
             }
             return None;
@@ -756,13 +755,14 @@ fn import_config(path: &str) {
         && get_modified_time(&path) < get_exe_time()
     {
         if store_path(Config::file(), config).is_err() {
-            log::info!("config written");
+            log::error!("Failed to import host configuration");
+            return;
         }
     }
     let config2: Config2 = load_path(path2.into());
     if get_modified_time(&path2) > get_modified_time(&Config2::file()) {
         if store_path(Config2::file(), config2).is_err() {
-            log::info!("config2 written");
+            log::error!("Failed to import host options");
         }
     }
 }

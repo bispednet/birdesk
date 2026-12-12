@@ -138,10 +138,12 @@ inline DWORD InstallService(const wchar_t* name, const wchar_t* executable,
         manager.get(), name,
         SERVICE_CHANGE_CONFIG | SERVICE_START | SERVICE_QUERY_STATUS));
     if (service) {
-      ChangeServiceConfigW(service.get(), SERVICE_WIN32_OWN_PROCESS,
-                           SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
-                           binary_path.c_str(), nullptr, nullptr, nullptr,
-                           nullptr, nullptr, display_name.c_str());
+      if (!ChangeServiceConfigW(service.get(), SERVICE_WIN32_OWN_PROCESS,
+                                SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
+                                binary_path.c_str(), nullptr, nullptr, nullptr,
+                                nullptr, nullptr, display_name.c_str())) {
+        return GetLastError();
+      }
     }
   }
   if (!service) {

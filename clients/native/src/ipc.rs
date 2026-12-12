@@ -973,6 +973,10 @@ async fn handle(data: Data, stream: &mut Connection) {
                     value = Some(password::temporary_password());
                 } else if name == "temporary-password" {
                     value = Some(password::temporary_password());
+                } else if name == "birdesk-fixed-state" {
+                    // Report only state. Polling Lite must not copy the password
+                    // record to the user profile every second.
+                    value = Some(birdesk_fixed_state().to_owned());
                 } else if name == "permanent-password-storage-and-salt" {
                     let (storage, salt) = Config::get_local_permanent_password_storage_and_salt();
                     value = Some(storage + "\n" + &salt);
@@ -1034,7 +1038,10 @@ async fn handle(data: Data, stream: &mut Connection) {
                 } else if name == "temporary-password" {
                     password::update_temporary_password();
                 } else if name == "permanent-password" {
-                    if Config::is_disable_change_permanent_password() {
+                    if !birdesk_password_host_ready() {
+                        log::warn!("Password change requires the installed receiver");
+                        updated = false;
+                    } else if Config::is_disable_change_permanent_password() {
                         log::warn!("Changing permanent password is disabled");
                         updated = false;
                     } else {
@@ -1816,6 +1823,42 @@ async fn sync_permanent_password_storage_from_daemon_async() -> ResultType<()> {
     apply_permanent_password_storage_and_salt_payload(v.as_deref())
 }
 
+fn birdesk_password_host_ready() -> bool {
+    // A GUI hosting a portable receiver during service startup cannot
+    // acknowledge writes on behalf of the installed Windows service.
+    #[cfg(windows)]
+    if crate::platform::is_installed() {
+        return is_server() && crate::platform::is_cur_exe_the_installed()
+            && crate::platform::is_self_service_running();
+    }
+    true
+}
+
+fn birdesk_fixed_state() -> &'static str {
+    if !birdesk_password_host_ready() {
+        return "unavailable";
+    }
+    if Config::is_disable_change_permanent_password() {
+        return "managed";
+    }
+    if Config::is_using_preset_password() {
+        return "preset";
+    }
+    if !Config::has_local_permanent_password() {
+        return if Config::get_local_permanent_password_storage_and_salt().0.is_empty() {
+            "unset"
+        } else {
+            "invalid"
+        };
+    }
+    if !password::permanent_enabled() || password::approve_mode() == password::ApproveMode::Click
+        || Config::get_option("stop-service") == "Y"
+    {
+        return "inactive";
+    }
+    "active"
+}
+
 pub fn is_permanent_password_set() -> bool {
     match get_config("permanent-password-set") {
         Ok(Some(v)) => {
@@ -1864,17 +1907,23 @@ pub async fn set_permanent_password_with_ack(v: String) -> ResultType<bool> {
 }
 
 async fn set_permanent_password_with_ack_async(v: String) -> ResultType<bool> {
-    // The daemon ACK/NACK is expected quickly since it applies the config in-process.
-    let ms_timeout = 1_000;
-    let mut c = connect(ms_timeout, "").await?;
+    // Persisting settings and revoking trusted devices can involve several
+    // disk writes. Never replay a mutation on an ambiguous timeout.
+    let mut c = connect(1_500, "").await?;
     c.send_config("permanent-password", v).await?;
-    if let Some(Data::Config((name2, Some(v)))) = c.next_timeout(ms_timeout).await? {
+    if let Some(Data::Config((name2, Some(v)))) = c.next_timeout(5_000).await? {
         if name2 == "permanent-password" {
             let v = v.trim();
             let ok = v == "Y";
             if ok {
                 #[cfg(target_os = "windows")]
-                sync_security_config_from_server(&mut c).await?;
+                {
+                    let result = sync_security_config_from_server(&mut c).await;
+                    SECURITY_SYNC_PENDING.store(result.is_err(), std::sync::atomic::Ordering::Release);
+                    if result.is_err() {
+                        log::warn!("Host accepted password change; local security sync pending");
+                    }
+                }
                 // Ensure the hashed permanent password storage is written to the user config file.
                 // This sync must not affect the daemon ACK outcome.
                 #[cfg(not(target_os = "windows"))]
@@ -1886,6 +1935,26 @@ async fn set_permanent_password_with_ack_async(v: String) -> ResultType<bool> {
         }
     }
     Ok(false)
+}
+
+// This flag describes the user copy in this UI process, never the state of
+// the receiver. Retrying a failed sync only reads the host configuration.
+#[cfg(windows)]
+static SECURITY_SYNC_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(windows)]
+#[tokio::main(flavor = "current_thread")]
+pub async fn birdesk_security_sync_pending(retry: bool) -> bool {
+    use std::sync::atomic::Ordering;
+    if retry && SECURITY_SYNC_PENDING.load(Ordering::Acquire) {
+        if let Ok(mut c) = connect(1_500, "").await {
+            if sync_security_config_from_server(&mut c).await.is_ok() {
+                SECURITY_SYNC_PENDING.store(false, Ordering::Release);
+            }
+        }
+    }
+    SECURITY_SYNC_PENDING.load(Ordering::Acquire)
 }
 
 #[cfg(feature = "flutter")]
@@ -1958,7 +2027,7 @@ async fn sync_security_config_from_server(
 ) -> ResultType<()> {
     use hbb_common::anyhow::Context;
 
-    const TIMEOUT_MS: u64 = 1000;
+    const TIMEOUT_MS: u64 = 5_000;
     // MSI removal can reactivate this user copy without running our uninstall hooks.
     async {
         connection.send(&Data::SyncConfig(None)).await?;

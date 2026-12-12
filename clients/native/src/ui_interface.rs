@@ -1493,6 +1493,12 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                 }
             }
         }
+        // A code cached from a disconnected receiver is no longer reliable.
+        TEMPORARY_PASSWD.lock().unwrap().clear();
+        #[cfg(feature = "flutter")]
+        {
+            video_conn_count = 0;
+        }
         if !reconnect {
             OPTIONS
                 .lock()

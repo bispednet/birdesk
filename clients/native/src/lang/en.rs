@@ -4,6 +4,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("desk_tip", "Your desktop can be accessed with this ID and password."),
         ("connecting_status", "Connecting to the birdesk network..."),
         ("not_ready_status", "Not ready. Please check your connection"),
+        ("tray_remove_service_confirm", "Remove the Birdesk Windows service?\n\nActive sessions may disconnect. The app will stay installed and the fixed password will not be revoked. This PC can still receive support while the app is open.\n\nTo revoke the password, choose No and remove it in Options > Unattended access before removing the service."),
         ("ID/Relay Server", "ID/Relay server"),
         ("id_change_tip", "Only a-z, A-Z, 0-9, - (dash) and _ (underscore) characters allowed. The first letter must be a-z, A-Z. Length between 6 and 16."),
         ("Slogan_tip", "Made with heart in this chaotic world!"),

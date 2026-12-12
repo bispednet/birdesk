@@ -2,7 +2,8 @@ param(
     [ValidateSet('Production','Development')][string]$Mode = 'Production',
     [ValidateSet('Lite','Technician')][string]$Edition = 'Lite',
     [string]$Output = '',
-    [ValidateRange(1,64)][int]$Jobs = 4
+    [ValidateRange(1,64)][int]$Jobs = 4,
+    [ValidatePattern('^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$')][string]$DevelopmentLabel
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -12,6 +13,14 @@ $Client = Join-Path $Repo 'clients/native'
 if (-not $Output) { $Output = Join-Path $Repo "dist/native/$($Edition.ToLowerInvariant())" }
 $Output = [IO.Path]::GetFullPath($Output)
 $env:BIRDESK_EDITION = $Edition.ToLowerInvariant()
+$AppVersion = (Get-Content (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
+if ($DevelopmentLabel) {
+    if ($Mode -ne 'Development' -or $AppVersion.Contains('+')) {
+        throw 'A local label requires a development build without existing version metadata.'
+    }
+    $AppVersion += "+$DevelopmentLabel"
+}
+$env:BIRDESK_APP_VERSION = $AppVersion
 $Features = if ($Edition -eq 'Lite') { 'flutter,hwcodec,birdesk-lite' } else { 'flutter,hwcodec' }
 New-Item -ItemType Directory -Force $Output | Out-Null
 python (Join-Path $Repo 'clients/policy/prepare.py') --edition $Edition --record (Join-Path $Output 'deployment.json')
@@ -74,7 +83,6 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Flutter dependency resolution failed' }
         $ApiUrl = [Environment]::GetEnvironmentVariable('BIRDESK_API_URL')
         $PrivacyUrl = if ($ApiUrl) { "$($ApiUrl.TrimEnd('/'))/privacy" } else { 'https://rd.bisped.net/privacy.php' }
-        $AppVersion = (Get-Content (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
         flutter build windows --release "--dart-define=BIRDESK_PRIVACY_URL=$PrivacyUrl" "--dart-define=BIRDESK_APP_VERSION=$AppVersion"
         if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows compilation failed' }
     } finally { Pop-Location }

@@ -278,7 +278,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       controller: model.serverPasswd,
       fontSize: 17,
       onDoubleTap: () {
-        if (showOneTime) {
+        if (showOneTime && model.serverPasswd.text.isNotEmpty &&
+            model.serverPasswd.text != '-') {
           Clipboard.setData(ClipboardData(text: model.serverPasswd.text));
           showToast(translate("Copied"));
         }

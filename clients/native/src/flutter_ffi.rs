@@ -2852,6 +2852,28 @@ pub fn main_get_common(key: String) -> String {
         }
         return "http://127.0.0.1:8095/smartassist/".to_owned();
     }
+    if key == "birdesk-fixed-state" {
+        #[cfg(target_os = "windows")]
+        if crate::platform::is_installed() {
+            if !crate::platform::is_cur_exe_the_installed() {
+                return "other-copy".to_owned();
+            }
+            if !crate::platform::is_self_service_running() {
+                return "unavailable".to_owned();
+            }
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        return crate::ipc::get_config("birdesk-fixed-state")
+            .ok().flatten().unwrap_or_else(|| "unavailable".to_owned());
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        return if config::Config::has_local_permanent_password() { "active" } else { "unset" }.to_owned();
+    }
+    if key == "birdesk-security-sync-pending" || key == "birdesk-retry-security-sync" {
+        #[cfg(target_os = "windows")]
+        return crate::ipc::birdesk_security_sync_pending(key == "birdesk-retry-security-sync").to_string();
+        #[cfg(not(target_os = "windows"))]
+        return "false".to_owned();
+    }
     if key == "birdesk-service-running" {
         #[cfg(target_os = "windows")]
         return crate::platform::is_self_service_running().to_string();

@@ -731,11 +731,7 @@ impl Config {
         suffix: &str,
     ) -> T {
         let file = Self::file_(suffix);
-        let cfg = load_path(file);
-        if suffix.is_empty() {
-            log::trace!("{:?}", cfg);
-        }
-        cfg
+        load_path(file)
     }
 
     fn store_<T: serde::Serialize>(config: &T, suffix: &str) {
@@ -852,6 +848,12 @@ impl Config {
     }
 
     fn store(&self) {
+        if let Err(err) = self.try_store() {
+            log::error!("Failed to store config: {err}");
+        }
+    }
+
+    fn try_store(&self) -> crate::ResultType<()> {
         let mut config = self.clone();
         Self::prepare_config_for_store(&mut config);
         if !config.password.is_empty()
@@ -868,7 +870,7 @@ impl Config {
                 encrypt_str_or_original(&config.id, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
         }
         config.id = "".to_owned();
-        Config::store_(&config, "");
+        store_path(Self::file(), &config)
     }
 
     pub fn file() -> PathBuf {
@@ -1439,11 +1441,21 @@ impl Config {
         }
 
         let mut config = CONFIG.write().unwrap();
+        Self::commit_permanent_password(&mut config, password, Self::try_store)
+    }
 
+    // A daemon ACK is a promise that the change survived a restart. Keep the
+    // previous in-memory password and salt together if persistence failed.
+    fn commit_permanent_password(
+        config: &mut Self,
+        password: &str,
+        save: impl FnOnce(&Self) -> crate::ResultType<()>,
+    ) -> bool {
+        let mut candidate = config.clone();
         let stored = if password.is_empty() {
             Some(String::new())
         } else {
-            Self::compute_permanent_password_storage_for_update(&mut config, password)
+            Self::compute_permanent_password_storage_for_update(&mut candidate, password)
         };
         let Some(stored) = stored else {
             log::error!("Failed to compute permanent password storage; refusing update");
@@ -1452,8 +1464,12 @@ impl Config {
         if stored == config.password {
             return true;
         }
-        config.password = stored;
-        config.store();
+        candidate.password = stored;
+        if save(&candidate).is_err() {
+            log::error!("Failed to persist permanent password change");
+            return false;
+        }
+        *config = candidate;
         true
     }
 
@@ -1744,6 +1760,18 @@ impl Config {
         #[cfg(target_os = "macos")]
         Self::invalidate_key_pair_cache_if_changed(&new_key_pair);
         true
+    }
+
+    /// Keep a failed Windows profile sync retryable. If the in-memory copy
+    /// changed before a failed write, a retry would incorrectly be a no-op.
+    #[cfg(windows)]
+    pub fn set_from_receiver(cfg: Config) -> crate::ResultType<()> {
+        let mut current = CONFIG.write().unwrap();
+        if *current != cfg {
+            cfg.try_store()?;
+            *current = cfg;
+        }
+        Ok(())
     }
 
     /// Invalidate KEY_PAIR cache if it differs from the new key_pair.
@@ -3385,6 +3413,27 @@ mod tests {
         Config::validate_or_decrypt_permanent_password_storage(&mut cfg).unwrap();
         assert_eq!(cfg.password, plain);
         assert!(cfg.salt.is_empty());
+    }
+
+    #[test]
+    fn birdesk_password_commit_requires_successful_storage() {
+        let mut config = Config::default();
+        let original = config.clone();
+        let fail = |_: &Config| Err(anyhow!("synthetic write failure"));
+        assert!(!Config::commit_permanent_password(&mut config, "fixture-alpha", fail));
+        assert!(config == original);
+        assert!(Config::commit_permanent_password(&mut config, "fixture-alpha", |_| Ok(())));
+        let first = config.clone();
+        assert!(!first.password.is_empty());
+        assert!(!first.salt.is_empty());
+        assert!(!Config::commit_permanent_password(&mut config, "fixture-beta", fail));
+        assert!(config == first);
+        assert!(Config::commit_permanent_password(&mut config, "fixture-beta", |_| Ok(())));
+        assert!(config.password != first.password && config.salt == first.salt);
+        assert!(!Config::commit_permanent_password(&mut config, "", fail));
+        assert!(!config.password.is_empty());
+        assert!(Config::commit_permanent_password(&mut config, "", |_| Ok(())));
+        assert!(config.password.is_empty() && config.salt == first.salt);
     }
 
     #[test]

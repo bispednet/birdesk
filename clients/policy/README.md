@@ -15,7 +15,7 @@ Both editions feature unified bisped Dark/Light themes, live bilingual **Italian
 |---|---|---|
 | Screen layout & branding | Horizontal bisped layout with `LITE` badge | Desktop workspace with `TECHNICIAN` badge + top-bar `SmartAssist` |
 | Outbound connections | Disabled in Rust core (GUI, CLI, URI, switch sides) | Multi-window simultaneous outbound control |
-| Session password | Temporary 10-char password, rotated on reopen / close | Manual + explicit optional unattended setup |
+| Session password | Temporary 10-character code rotates on admission, regeneration and reopening. Minimizing keeps the code. A fixed password is optional. | Manual rotation and optional fixed password, subject to the selected authentication method |
 | SmartAssist CRM | Not exposed | Native WebView (`Windows WebView2`, `Linux WebKitGTK`, `Android WebView`) |
 | Architecture modes | Monolith API or minimal `relay-only` VPS (`BIRDESK_API_URL=""`) | `relay-only` VPS + local/LAN `smartassist-store` OR unified HTTPS monolith |
 
@@ -49,4 +49,5 @@ Linux & Android builds are driven via `clients/policy/build-native.sh`.
 - Navigation/URL/export policy suite: `dart clients/policy/management_policy_test.dart`
 - Rust contract tests: `cargo test --manifest-path clients/policy/native-contract-check/Cargo.toml`
 - Release acceptance templates & verification: `clients/policy/verify_release.py` (`windows-lite-acceptance.example.json`, `windows-technician-acceptance.example.json`)
+- [Windows service, password changes, upgrades and acceptance checks](../../docs/BIRDESK-WINDOWS.md) (Italian)
 - Related docs: [PLATFORM_MATRIX.md](PLATFORM_MATRIX.md), [DEVICE_EVENTS.md](DEVICE_EVENTS.md), [../../docs/BUILD.md](../../docs/BUILD.md)

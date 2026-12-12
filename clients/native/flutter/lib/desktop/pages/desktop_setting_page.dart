@@ -1061,10 +1061,16 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                     'Accesso non presidiato',
                     'Unattended access',
                   ),
-                  children: const [
+                  children: [
                     Padding(
-                      padding: EdgeInsets.all(14),
-                      child: BirdeskUnattendedAccessPanel(),
+                      padding: const EdgeInsets.all(14),
+                      child: ListenableBuilder(
+                        listenable: gFFI.serverModel,
+                        builder: (_, __) => BirdeskUnattendedAccessPanel(
+                          key: ValueKey((gFFI.serverModel.verificationMethod,
+                              gFFI.serverModel.approveMode)),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1470,7 +1476,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                   enabled: tmpEnabled && !locked),
             if (usePassword) numericOneTimePassword,
             if (usePassword) radios[1],
-            if (usePassword && !isChangePermanentPasswordDisabled())
+            if (!isWindows && usePassword && !isChangePermanentPasswordDisabled())
               _SubButton('Set permanent password', setPasswordDialog,
                   permEnabled && !locked),
             // if (usePassword)

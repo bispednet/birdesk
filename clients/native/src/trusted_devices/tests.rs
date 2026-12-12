@@ -19,8 +19,13 @@ const PASSWORD: &str = "permanent-test-password";
 pub(crate) fn initialize_config() {
     static INITIALIZED: std::sync::Once = std::sync::Once::new();
     INITIALIZED.call_once(|| {
-        *hbb_common::config::APP_NAME.write().unwrap() =
-            format!("RustDeskV2Test{}", uuid::Uuid::new_v4());
+        let name = format!("RustDeskV2Test{}", uuid::Uuid::new_v4());
+        // Keep synthetic Windows profiles under the build kit's TEMP.
+        #[cfg(windows)]
+        let name = std::env::temp_dir().join(name).to_string_lossy().into_owned();
+        *hbb_common::config::APP_NAME.write().unwrap() = name;
+        #[cfg(windows)]
+        assert!(Config::file().starts_with(std::env::temp_dir()));
     });
 }
 
@@ -111,6 +116,25 @@ async fn password_and_configuration_revocation_gate_real_persisted_grants() {
     recovery::service_sync_preserves_grants_and_revocations().await;
     unavailable_grants_keep_password_totp_available().await;
     password_write_failure_is_reported().await;
+    password_change_and_removal_survive_configuration_sync().await;
+}
+
+async fn password_change_and_removal_survive_configuration_sync() {
+    let id = Config::get_id();
+    for next in ["synthetic-replacement", "", PASSWORD] {
+        let affected = config::changes_password(next);
+        assert!(config::update_auth(affected, move || config::set_password(next))
+            .await
+            .unwrap());
+        let host = Config::get();
+        let options = Config2::get_for_sync().unwrap();
+        config::sync_config(host, options).unwrap();
+        // snapshot compares disk and memory, including the revocation scope.
+        let state = config::snapshot().unwrap();
+        assert_eq!(state.h1.is_some(), !next.is_empty());
+        assert_eq!(Config::has_local_permanent_password(), !next.is_empty());
+        assert!(Config::get_id() == id);
+    }
 }
 
 async fn password_write_failure_is_reported() {

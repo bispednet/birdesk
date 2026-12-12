@@ -17,6 +17,10 @@
       "result": "pending",
       "evidence": ""
     },
+    "unattended_unique_password": {
+      "result": "pending",
+      "evidence": ""
+    },
     "uac_and_secure_desktop": {
       "result": "pending",
       "evidence": ""

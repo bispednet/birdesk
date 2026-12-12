@@ -46,6 +46,9 @@ pub async fn update_auth<T: Send + 'static>(
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos", test))]
 pub fn sync_config(value: Config, options: Config2) -> ResultType<()> {
     let _storage = super::storage()?;
+    #[cfg(windows)]
+    Config::set_from_receiver(value)?;
+    #[cfg(not(windows))]
     Config::set(value);
     Config2::set(options.clone());
     snapshot()?;

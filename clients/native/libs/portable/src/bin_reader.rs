@@ -1,13 +1,16 @@
 use std::{
     collections::HashSet,
     fs::{self},
-    io::{Cursor, Read},
+    io::{self, Cursor, Read},
     path::Path,
 };
 
 // The generic payload, shared by every customer and compiled in once per release.
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 const BIN_DATA: &[u8] = include_bytes!("../data.bin");
+// Source archives omit data.bin. Unit tests use synthetic blobs only.
+#[cfg(all(windows, test))]
+const BIN_DATA: &[u8] = &[];
 
 // The per-customer payload, injected into the RCDATA resource after the template
 // has been built, so that customizing a client needs no recompilation.
@@ -23,7 +26,7 @@ const BUF_SIZE: usize = 4096;
 
 pub(crate) struct BinaryData {
     pub md5_code: &'static [u8],
-    // compressed gzip data
+    // Brotli-compressed data
     pub raw: &'static [u8],
     pub path: String,
 }
@@ -201,36 +204,32 @@ fn read_resource(name: &str) -> Option<&'static [u8]> {
 }
 
 impl BinaryData {
-    fn decompress(&self) -> Vec<u8> {
+    fn decompress(&self) -> io::Result<Vec<u8>> {
         let cursor = Cursor::new(self.raw);
         let mut decoder = brotli::Decompressor::new(cursor, BUF_SIZE);
         let mut buf = Vec::new();
-        decoder.read_to_end(&mut buf).ok();
-        buf
+        decoder.read_to_end(&mut buf)?;
+        // Check the packer's per-file checksum before replacing a cached file.
+        if format!("{:x}", md5::compute(&buf)).as_bytes() != self.md5_code {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Portable file checksum mismatch",
+            ));
+        }
+        Ok(buf)
     }
 
-    pub fn write_to_file(&self, prefix: &Path) {
+    pub fn write_to_file(&self, prefix: &Path) -> io::Result<()> {
         let p = prefix.join(&self.path);
         if let Some(parent) = p.parent() {
-            if !parent.exists() {
-                let _ = fs::create_dir_all(parent);
-            }
+            fs::create_dir_all(parent)?;
         }
-        if p.exists() {
-            // check md5
-            let f = fs::read(p.clone()).unwrap_or_default();
-            let digest = format!("{:x}", md5::compute(&f));
-            let md5_record = String::from_utf8_lossy(self.md5_code);
-            if digest == md5_record {
-                // same, skip this file
-                println!("skip {}", &self.path);
-                return;
-            } else {
-                println!("writing {}", p.display());
-                println!("{} -> {}", md5_record, digest)
-            }
+        if p.try_exists()?
+            && format!("{:x}", md5::compute(fs::read(&p)?)).as_bytes() == self.md5_code
+        {
+            return Ok(());
         }
-        let _ = fs::write(p, self.decompress());
+        fs::write(p, self.decompress()?)
     }
 }
 
@@ -255,6 +254,35 @@ impl BinaryReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extraction_checks_payload_and_reports_an_unwritable_location() {
+        let content = b"synthetic new build";
+        let mut compressed = Vec::new();
+        brotli::CompressorReader::new(&content[..], BUF_SIZE, 1, 22)
+            .read_to_end(&mut compressed)
+            .unwrap();
+        let mut file = BinaryData {
+            path: "test.bin".to_owned(),
+            raw: Box::leak(compressed.into_boxed_slice()),
+            md5_code: Box::leak(format!("{:x}", md5::compute(content)).into_boxed_str()).as_bytes(),
+        };
+        let dir = std::env::temp_dir().join(format!("birdesk-extract-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join(&file.path);
+        fs::write(&path, b"synthetic old build").unwrap();
+        file.write_to_file(&dir).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), content);
+        assert!(file.write_to_file(&path).is_err());
+        file.md5_code = b"incorrect";
+        assert_eq!(
+            file.write_to_file(&dir).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(fs::read(&path).unwrap(), content);
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
 
     // Builds a blob in the same layout generate.py writes, so these tests pin the
     // cross-language format contract as well as the merge rules.
