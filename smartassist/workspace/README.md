@@ -2,7 +2,7 @@
 
 This directory contains the Italian and English operator interface served at `/smartassist/`. It runs in a browser and in the Windows SmartAssist desktop host. Birdesk Technician can also display the management page. The customer repair tracker lives at `/smartassist/track.html`.
 
-The **2.0.0-rc.12** Windows Store installer includes Technician 2.0.0-rc.10. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
+The **2.0.0-rc.13** Windows Store installer includes Technician 2.0.0-rc.13. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
 
 For operational procedures see the [Italian shop manual](../../docs/MANUALE.md). The [API guide](../../docs/API.md), [build guide](../../docs/BUILD.md) and [acceptance plan](../../docs/COLLAUDO.md) cover the corresponding service contracts and deployment checks.
 
@@ -17,7 +17,7 @@ For operational procedures see the [Italian shop manual](../../docs/MANUALE.md).
 | Layout | [style.css](style.css), [workspace.css](workspace.css), [assets](assets/) | Shared styles, workspace layouts, print rules, fonts and product assets. |
 | First run and sign-in | [auth.js](auth.js) | Store setup, login, second-factor challenges, session changes, desktop integration and sign-out. |
 | Repairs and customers | [app.js](app.js), [customers.js](customers.js) | Search, intake, repair updates, history, customer records, dual A4 receipt, WhatsApp preview and entry points for remote support. |
-| Workshop reports | [workspace.js](workspace.js), [lab.rs](../core/src/lab.rs) | Time buckets, delivery value, turnaround and device categories. Historical entries stay outside the totals until reopened. The requests tab is hidden in this release. |
+| Workshop reports | [workspace.js](workspace.js), [lab.rs](../core/src/lab.rs) | Time buckets, delivery value, average per delivery, annual comparison, turnaround and device categories. Historical entries stay outside the totals until reopened. The requests tab is hidden in this release. |
 | Remote support and time | [workspace.js](workspace.js), [core.js](core.js) | Store launch, managed device directory, session status, report filters, measured time and billing drafts. |
 | Administration | [admin.js](admin.js), [workspace.js](workspace.js) | Technician accounts, store preferences, second factors, archive transfer, service actions, activity log and Easyfatt export. |
 | Customer tracking | [track.html](track.html), [track.js](track.js), [track.css](track.css) | Receipt lookup, repair progress and clearing the displayed result. |
@@ -28,7 +28,7 @@ For operational procedures see the [Italian shop manual](../../docs/MANUALE.md).
 
 | Host | Operator workflow | Recording and reports |
 | --- | --- | --- |
-| SmartAssist Store, standalone | Open the local desktop app. A new shop creates its administrator in the setup form. | Open the included Technician console and record the work in the repair form. |
+| SmartAssist Store, standalone | Open the local desktop app. A new shop creates its administrator in the setup form. | Desktop sign-in pairs the Windows user with the standalone Store. Technician rc.13 reports successful desktop logins, elapsed seconds and disconnects even when launched independently. |
 | SmartAssist Store, network | Each workstation opens the shop URL. Technician must be installed on the workstation launching support. | The workstations share the Store service. Direct launches do not register sessions or supply measured time. |
 | Integrated Birdesk Server | Sign in with an assigned account and use a registered device. | A managed request links the device, technician and optional customer or repair. The server supplies confirmed time. |
 | Relay only | No workspace is served by this profile. | Adding a separate relay to Store does not enable integrated accounting. |
@@ -47,7 +47,7 @@ The browser uses `/smartassist/api` for shop records and tracking, `/birdesk/v1`
 
 1. **Alt + R** opens Remote Support. Opening support from a customer or repair row also captures the source view and record. The operator supplies the device ID before launching. In Windows Store the [desktop host](../desktop-win/technician_workspace.h) asks the compatible [Technician main window](../../clients/native/flutter/windows/runner/technician_dock.h) to join the workspace. Its child windows and active sessions stay separate. The [Technician button](../../clients/native/flutter/lib/birdesk/smartassist_desktop.dart) launches the installed SmartAssist host without arguments and honors explicitly configured alternate network origins.
 2. `core.js` recognizes the standard two-line Lite clipboard message and extracts only the numeric ID. Store accepts 6–16 digits. The launch uses `birdesk://connection/new/<id>`. Password entry happens in Technician.
-3. `localStore()` selects direct launch only for explicit `standalone` or `network` Store capabilities with `vps_auth_required` set to false. A failed managed request remains an error. Store avoids managed session and directory polling.
+3. `localStore()` selects direct launch only for explicit `standalone` or `network` Store capabilities with `vps_auth_required` set to false. A failed managed request remains an error. Store polls active sessions on the Remote Support view and never submits a managed request on launch.
 4. The managed flow checks applicable second-factor requirements and looks for the same operator’s pending or active request for the device. It reuses a compatible request or asks the operator to resolve differences. New requests are saved before launching. A failed optional directory association remains visible. In a draft, choosing a directory device for the same customer keeps the repair and note. Changing customers requires confirmation before discarding that context.
 5. The Windows host reports whether the operating system accepted the launch. The browser may ask for permission to open an external app. Neither event confirms a connected desktop. Measured time comes from the server. Closing the accounting record leaves the actual connection open.
 6. **Reopen Technician** retries the handoff. **New connection** clears the form and origin. Returning to the source view restores focus to the matching row where possible. End remote access in Technician.

@@ -6,6 +6,7 @@ mod crypto;
 pub mod error;
 mod lab;
 pub mod legacy;
+mod local_time;
 pub mod migration;
 pub mod models;
 mod remote;
@@ -14,6 +15,7 @@ pub use api::{private_router, public_router, remote_router};
 pub use billing::{DaneaExport, DaneaExportRequest};
 use crypto::Secrets;
 pub use error::{Error, Result};
+pub use local_time::{LocalKind, LocalObservation};
 pub use models::*;
 pub use remote::{NativeEventKind, NativeSessionEvent};
 use sqlx::{

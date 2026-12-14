@@ -4,6 +4,7 @@ pub mod archive;
 pub mod auth;
 pub mod config;
 pub mod crypto;
+mod local_time;
 pub mod mfa;
 pub mod store_db;
 
@@ -81,6 +82,7 @@ pub async fn build_state(config: StoreConfig) -> anyhow::Result<Arc<StoreState>>
 /// Build the complete Axum router for `smartassist-store`.
 pub fn build_router(state: Arc<StoreState>) -> Router {
     let protected_v1 = Router::new()
+        .route("/local-time/pair", post(local_time::pair))
         .route("/auth/logout", post(auth_logout))
         .route("/auth/password", post(change_password))
         .route("/users", get(list_users).post(create_user))
@@ -110,6 +112,7 @@ pub fn build_router(state: Arc<StoreState>) -> Router {
         ));
 
     let v1 = Router::new()
+        .route("/local-time/events", post(local_time::event).layer(DefaultBodyLimit::max(1024)))
         .route("/auth/me", get(auth_me))
         .route("/auth/setup", post(auth_setup))
         .route("/auth/login", post(auth_login))
@@ -164,13 +167,16 @@ pub async fn serve(state: Arc<StoreState>) -> anyhow::Result<()> {
         cfg.http_bind,
         cfg.public_url.trim_end_matches('/')
     );
+    let expiry = tokio::spawn(local_time::expire(state.clone()));
     let app = build_router(state);
-    axum::serve(
+    let result = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    .await;
+    expiry.abort();
+    result?;
     Ok(())
 }
 

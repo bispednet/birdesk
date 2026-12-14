@@ -127,7 +127,7 @@ Base `/birdesk/v2`, sessione autenticata. Il flusso descritto di sincronizzazion
 | PATCH | `/devices/{id}` | `{alias?,notes?}` |
 | GET | `/customers/{id}/devices` | PC collegati all’anagrafica, con relativa revisione. |
 | PUT | `/devices/{id}/customer` | Per la prima associazione inviare `customer_id`. Per spostare o scollegare inviare anche `expected_revision` della riga verificata. Per scollegare usare `customer_id: null`. In caso di conflitto ricaricare il dispositivo e chiedere conferma. |
-| GET | `/reports/lab` | `period` obbligatorio nei formati AAAA, AAAA-MM oppure AAAA-MM-GG. Totali, serie temporale, categorie e conteggio storico escluso. Valori in centesimi e tempi in secondi. |
+| GET | `/reports/lab` | `period` obbligatorio nei formati AAAA, AAAA-MM oppure AAAA-MM-GG. Con due anni distinti `compare=AAAA` aggiunge `comparison` e la data limite `through` per ogni serie. `average_cents` è nullo in assenza di consegne. Totali, serie temporale, categorie e conteggio storico escluso. Valori in centesimi e tempi in secondi. |
 | GET | `/sessions` | Query `state,customer_id,technician_id,from,to`; array, limite 50.000 |
 | POST | `/sessions` | `{device_id,customer_id:null,repair_id:null,note:"..."}` → 201, stato `requested` |
 | GET | `/sessions/{id}` | Sessione del tecnico oppure qualunque sessione per admin |
@@ -140,6 +140,15 @@ Base `/birdesk/v2`, sessione autenticata. Il flusso descritto di sincronizzazion
 | GET | `/reports/export.csv` | CSV dei soli consuntivi confermati, stesso perimetro del report |
 
 `customer_id:null` significa esplicitamente senza anagrafica, anche per un dispositivo già associato. Una eventuale `repair_id` deve appartenere al cliente selezionato. Nessun dispositivo fittizio viene creato per accettare un ID: il server sincronizza i peer nativi anche prima della creazione dell'intento.
+
+### Conteggio sul PC Windows Standalone
+
+- `POST /birdesk/v1/local-time/pair` richiede accesso all’area gestionale, CSRF, modalità Standalone e connessione locale. Restituisce una chiave separata per gli eventi, valida per la sessione operatore. Il desktop la sostituisce nel profilo Windows. Il servizio mantiene solo il digest.
+- `POST /birdesk/v1/local-time/events` accetta sul loopback la sola autorizzazione Bearer dedicata e il corpo JSON con `device_id` numerico, `session_id` UUID per collegamento, `kind` tra `start`, `heartbeat` ed `end`, `started_at` Unix in secondi ed `elapsed_ms` monotono. Su successo restituisce 204. Il servizio determina operatore e cliente. I duplicati non aggiungono tempo e una riga chiusa non si riapre.
+- Nel servizio locale, `native` identifica una misura di Technician per il profilo associato. È un dato operativo del PC, privo dell’attestazione crittografica del dispositivo remoto prevista dal monolite. Un programma con accesso allo stesso profilo Windows può inviare eventi. Verificare sempre i tempi prima della conferma. La chiave degli eventi non consente letture né addebiti.
+- Aggiornamento ogni 10 secondi. Dopo 120 secondi senza conferme, chiusura all’ultimo aggiornamento, con controllo periodico ogni 15 secondi. Dopo l’uscita, i collegamenti già aperti possono concludersi con la chiave iniziale per un massimo di 24 ore oltre la scadenza prevista.
+
+### Sessioni e report
 
 Una sessione restituisce `id,device_id,technician_id,technician_name,customer_id,customer_name,repair_id,state,verification,requested_at,started_at,ended_at,last_heartbeat_at,actual_seconds,billable_minutes,hourly_rate_cents,billing_status,billing_note,note,close_reason,billing_confirmed_at,export_id`.
 

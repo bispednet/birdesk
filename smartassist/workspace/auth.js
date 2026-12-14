@@ -526,6 +526,7 @@ window.BirdeskAuth = (function () {
   async function logout() {
     skipAutoLoginOnce = true;
     pendingCreds = null;
+    window.BirdeskWorkspace?.clearLocalTime?.();
     postDesktopMessage({ type: 'creds-clear' });
     return logoutWithToken(csrf);
   }

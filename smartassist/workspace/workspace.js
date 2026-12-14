@@ -58,6 +58,66 @@ window.BirdeskWorkspace = (function () {
   }
 
   const isShop = () => C.localStore(BirdeskAuth.capabilities);
+  const canPairLocalTime = () => BirdeskAuth.authenticated && isShop() &&
+    BirdeskAuth.capabilities.store_mode === 'standalone' && location.origin === 'http://127.0.0.1:8095' &&
+    window.__BIRDESK_DESKTOP_APP__ === true && typeof window.chrome?.webview?.postMessage === 'function';
+  let localTimeState = 'idle', pairTimeout = null;
+  let reportLoadedAt = 0, loadedQuery = '';
+
+  function showLocalTimeState(state) {
+    localTimeState = state;
+    const node = byId('localTimeStatus'), en = isEn();
+    if (!node) return;
+    const paired = state === 'ok', failed = state === 'error';
+    const available = canPairLocalTime();
+    node.dataset.state = state;
+    node.textContent = !available
+      ? (en ? 'Viewing recorded hours' : 'Consultazione ore')
+      : paired ? (en ? 'Technician paired on this PC' : 'Technician associato su questo PC')
+      : failed ? (en ? 'Pairing not confirmed' : 'Associazione non confermata')
+      : (en ? 'Pairing Technician…' : 'Associazione di Technician…');
+    byId('localTimeRetry').hidden = !available || !failed;
+    byId('localTimeHelp').textContent = !available
+      ? (en ? 'To track new sessions on this PC, sign into the SmartAssist desktop app in local mode. Browser and LAN access cannot pair Technician.'
+        : 'Per registrare nuove sessioni su questo PC accedi all’app desktop SmartAssist in modalità locale. L’associazione non è disponibile da browser o in LAN.')
+      : failed ? (en ? 'Check that the SmartAssist service is running and both apps are up to date. Retry before connecting.'
+        : 'Verifica che il servizio SmartAssist sia avviato e che entrambe le app siano aggiornate. Riprova prima di connetterti.')
+      : (en ? 'With the SmartAssist service running, updated Technician counts each connection until disconnect, even when opened directly. Pairing ends at sign-out or session expiry.'
+        : 'Con il servizio SmartAssist attivo, Technician aggiornato registra ogni sessione dalla connessione alla disconnessione, anche se lo apri direttamente. L’associazione termina quando esci o scade l’accesso.');
+  }
+
+  // Only the local Windows host receives the opaque pairing value. Never put it
+  // in the renderer state, a launch URI, an error message or browser storage.
+  async function pairLocalTime() {
+    if (!canPairLocalTime() || enrollmentRequired() || recoveryMustAcknowledge ||
+        ['pairing','waiting'].includes(localTimeState)) return;
+    const epoch = generation;
+    showLocalTimeState('pairing');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await BirdeskAuth.fetch('/birdesk/v1/local-time/pair', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:'{}', signal:controller.signal
+      });
+      const data = await response.json();
+      if (epoch !== generation || !canPairLocalTime() || enrollmentRequired()) return;
+      if (typeof data?.token !== 'string' || !/^[0-9a-f]{64}$/.test(data.token)) throw new Error();
+      showLocalTimeState('waiting');
+      pairTimeout = setTimeout(() => showLocalTimeState('error'), 5000);
+      window.chrome.webview.postMessage('local-time:' + data.token);
+    } catch {
+      if (epoch === generation) {
+        clearTimeout(pairTimeout);
+        showLocalTimeState('error');
+      }
+    } finally { clearTimeout(timeout); }
+  }
+
+  function clearLocalTime() {
+    if (!canPairLocalTime()) return;
+    try { window.chrome.webview.postMessage('local-time:clear'); } catch {}
+  }
+
   let launchSource = null, lastLaunch = null, launching = false;
   const launchAllowed = () => BirdeskAuth.authenticated && view === 'remote' && !enrollmentRequired() && !recoveryMustAcknowledge;
   const integrated = () => Boolean(window.__BIRDESK_TECHNICIAN__ && window.chrome?.webview?.postMessage);
@@ -144,6 +204,7 @@ window.BirdeskWorkspace = (function () {
             <button type="button" class="text-button" data-action="reset-launch" id="resetLaunch">${en ? 'New connection' : 'Nuovo collegamento'}</button>
           </div>
           <section id="launchDeviceLinks" hidden></section>
+          ${local ? `<p id="localCustomerHint" class="field-help" hidden>${en ? 'The timer uses the customer linked to this ID. To assign only this session use the button on its timer or report row.' : 'Il conteggio usa il cliente associato all’ID in rubrica. Per assegnare solo questa sessione usa il pulsante sul timer o nel report.'}</p>` : ''}
           ${local ? '' : `<label class="sr-only" for="connectionNote">${en ? 'Session reason' : 'Motivo dell’intervento'}</label>
           <input id="connectionNote" class="connection-note" maxlength="2000" placeholder="${en ? 'Reason for support (optional)' : 'Motivo dell’intervento (facoltativo)'}">`}
         </form>
@@ -156,7 +217,7 @@ window.BirdeskWorkspace = (function () {
       <h3>${en ? 'Before you connect' : 'Prima di iniziare'}</h3>
       <p>${en ? 'Install Technician on this PC. The customer only needs Lite.' : 'Installa Technician su questo PC. Al cliente basta Lite.'}</p>
       <a class="text-button" href="https://rd.bisped.net/#downloads" target="_blank" rel="noopener noreferrer">${en ? 'Go to downloads ↗' : 'Vai ai download ↗'}</a>
-      <div class="shop-note">${icon('clock', 19)}<p>${en ? 'Local and LAN setups do not track time automatically. Record the work on the repair form.' : 'In locale e in rete LAN il tempo non viene conteggiato automaticamente. Annota il lavoro nella scheda dell’intervento.'}</p></div>
+      <div class="shop-note">${icon('clock', 19)}<p>${en ? 'Technician starts recording only once the customer’s PC is connected. Check pairing below.' : 'Il conteggio parte quando Technician si collega al PC del cliente. Verifica l’associazione qui sotto.'}</p></div>
       <p>${en ? 'End remote access from the Technician window.' : 'Per terminare l’assistenza, disconnettiti dalla finestra di Technician.'}</p>
     </aside>`;
   }
@@ -221,8 +282,9 @@ window.BirdeskWorkspace = (function () {
 
   // Periods and repair timestamps use the workshop's calendar in Rome.
   let labVersion = 0, labDate = '', labLevel = 'month', labMetric = 'jobs';
+  let labCompareYear = '', labCompareMetric = 'delivered';
   const romeToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
-  const labPeriod = () => labDate.slice(0, { year:4, month:7, day:10 }[labLevel]);
+  const labPeriod = () => labDate.slice(0, { compare:4, year:4, month:7, day:10 }[labLevel]);
   const labCount = n => Number(n).toLocaleString(locale());
   const labPad = n => String(n).padStart(2, '0');
 
@@ -237,19 +299,32 @@ window.BirdeskWorkspace = (function () {
   function renderLabControls() {
     const en = isEn();
     labDate ||= romeToday();
-    const names = {year:en?'Year':'Anno', month:en?'Month':'Mese', day:en?'Day':'Giorno'};
+    const names = {year:en?'Year':'Anno', month:en?'Month':'Mese', day:en?'Day':'Giorno', compare:en?'Compare years':'Confronta anni'};
+    const compare = labLevel === 'compare', current = romeToday().slice(0,4);
+    if (compare) {
+      if (labPeriod() > current) labDate = romeToday();
+      if (!labCompareYear || labCompareYear === labPeriod()) {
+        labCompareYear = labPeriod()==='1900' ? '1901' : String(Number(labPeriod())-1);
+      }
+    }
+    const years = selected => Array.from({length:Number(current)-1899}, (_,i) => Number(current)-i)
+      .map(y=>`<option${String(y)===selected?' selected':''}>${y}</option>`).join('');
     const type = {year:'number', month:'month', day:'date'}[labLevel];
     const range = {year:'min="1900" max="9998"', month:'min="1900-01" max="9998-12"', day:'min="1900-01-01" max="9998-12-31"'}[labLevel];
     byId('reportsView').innerHTML = `
       <div class="lab-controls">
         <div class="lab-toggle" role="group" aria-label="${en?'Time scale':'Periodo'}">${Object.entries(names).map(([k, label])=>
           `<button type="button" data-lab-level="${k}" aria-pressed="${k===labLevel}">${label}</button>`).join('')}</div>
-        <div class="lab-stepper">
+        ${compare ? `<div class="lab-years">
+          <label>${en?'Year':'Anno'}<select id="labPeriod">${years(labPeriod())}</select></label>
+          <button type="button" class="btn btn-secondary" id="labSwap" aria-label="${en?'Swap years':'Scambia anni'}">⇄</button>
+          <label>${en?'Reference':'Riferimento'}<select id="labCompareYear">${years(labCompareYear)}</select></label>
+        </div>` : `<div class="lab-stepper">
           <button type="button" class="btn btn-secondary" data-lab-step="-1" aria-label="${en?'Previous period':'Periodo precedente'}">←</button>
           <input id="labPeriod" type="${type}" ${range} required value="${labPeriod()}" aria-label="${names[labLevel]}">
           <button type="button" class="btn btn-secondary" data-lab-step="1" aria-label="${en?'Next period':'Periodo successivo'}">→</button>
-        </div>
-        <button type="button" class="text-button" id="labToday">${en?'Current period':'Periodo corrente'}</button>
+        </div>`}
+        <button type="button" class="text-button" id="labToday">${compare ? (en?'This year vs last year':'Anno corrente e precedente') : (en?'Current period':'Periodo corrente')}</button>
       </div>
       <div id="labResults" aria-busy="false"></div>`;
     function change(nextDate, level, focus) {
@@ -270,7 +345,22 @@ window.BirdeskWorkspace = (function () {
       else dt.setUTCDate(dt.getUTCDate()+step);
       change(dt.toISOString().slice(0,10), labLevel, '[data-lab-step="' + step + '"]');
     });
-    byId('labToday').onclick = () => change(romeToday(), labLevel, '#labToday');
+    byId('labToday').onclick = () => {
+      if (compare) labCompareYear = '';
+      change(romeToday(), labLevel, '#labToday');
+    };
+    if (compare) {
+      const chooseYears = (year, reference, focus) => {
+        labCompareYear = reference;
+        change(year===labPeriod() ? labDate : year+'-01-01', 'compare', focus);
+      };
+      byId('labSwap').onclick = () => chooseYears(labCompareYear, labPeriod(), '#labSwap');
+      byId('labPeriod').onchange = e => chooseYears(e.target.value,
+        e.target.value===labCompareYear ? labPeriod() : labCompareYear, '#labPeriod');
+      byId('labCompareYear').onchange = e => chooseYears(e.target.value===labPeriod() ? labCompareYear : labPeriod(),
+        e.target.value, '#labCompareYear');
+      return;
+    }
     byId('labPeriod').onchange = e => {
       const input = e.target;
       if (!input.reportValidity() || (labLevel === 'year' && !/^\d{4}$/.test(input.value))) {
@@ -284,9 +374,10 @@ window.BirdeskWorkspace = (function () {
   function labLabels() {
     const en = isEn();
     return {
-      jobs:en?'Jobs':'Schede', value:en?'Value':'Valore', stay:en?'Average stay':'Permanenza media',
+      jobs:en?'Jobs':'Schede', value:en?'Delivery value':'Valore consegnato', stay:en?'Average stay':'Permanenza media',
+      average:en?'Average value':'Valore medio',
       opened:en?'Intakes':'Ingressi', delivered:en?'Delivered':'Consegne',
-      scale:labLevel === 'year' ? (en?'Month':'Mese') : labLevel === 'month' ? (en?'Day':'Giorno') : (en?'Hour':'Ora')
+      scale:labLevel === 'day' ? (en?'Hour':'Ora') : labLevel === 'month' ? (en?'Day':'Giorno') : (en?'Month':'Mese')
     };
   }
 
@@ -296,9 +387,13 @@ window.BirdeskWorkspace = (function () {
     node.setAttribute('aria-busy','true');
     node.textContent = isEn() ? 'Loading workshop data…' : 'Caricamento dei dati di laboratorio…';
     try {
-      const report = await api('/reports/lab?period=' + encodeURIComponent(period));
+      const compare = labLevel === 'compare' ? labCompareYear : '';
+      const report = await api('/reports/lab?period=' + encodeURIComponent(period) + (compare ? '&compare='+encodeURIComponent(compare) : ''));
       if (request !== labVersion || !BirdeskAuth.authenticated || view !== 'reports') return;
       if (report.period !== period || !report.summary || !Array.isArray(report.timeline)) throw new Error();
+      if (compare && (report.comparison?.period !== compare || !report.comparison.summary ||
+        ![report,report.comparison].every(r=>Array.isArray(r.timeline) && r.timeline.length===12 &&
+          /^\d{4}-\d{2}-\d{2}$/.test(r.through) && r.through.startsWith(r.period+'-')))) throw new Error();
       renderLabReport(report, node);
     } catch {
       if (request === labVersion && BirdeskAuth.authenticated) {
@@ -307,83 +402,139 @@ window.BirdeskWorkspace = (function () {
     } finally { if (request === labVersion) node.setAttribute('aria-busy','false'); }
   }
 
+  // Amounts stay in cents until formatting. A missing average is different
+  // from a free job. Single-period reports also work with the earlier Store.
+  function labValue(row, key) {
+    if (key === 'value') return row.value_cents;
+    if (key === 'average') return row.delivered ? row.average_cents ?? Math.round(row.value_cents/row.delivered) : null;
+    if (key === 'stay') return row.measured ? row.stay_seconds/row.measured : null;
+    return row[key];
+  }
+
+  function labFormat(value, key) {
+    if (value == null) return '—';
+    if (key === 'value' || key === 'average') return C.money(Math.round(value));
+    if (key === 'stay') return labStay({measured:1,stay_seconds:value});
+    return labCount(value);
+  }
+
+  function labDelta(a, b, key) {
+    if (a == null || b == null) return '—';
+    const delta = a-b;
+    const change = (delta>0 ? '+' : '') + labFormat(delta,key);
+    if (!b) return change;
+    const percent = new Intl.NumberFormat(locale(), {style:'percent',signDisplay:'exceptZero',maximumFractionDigits:1});
+    return change+' · '+percent.format(delta/b);
+  }
+
   function renderLabReport(data, node) {
     const en = isEn(), t = labLabels(), s = data.summary;
-    const metric = (label,value,info) => `<div class="metric panel"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(info)}</small></div>`;
-    const headers = [t.opened,t.delivered,t.value,t.stay].map(k=>`<th scope="col">${k}</th>`).join('');
-    const cells = r => `<td>${labCount(r.opened)}</td><td>${labCount(r.delivered)}</td><td>${C.money(r.value_cents)}</td><td>${labStay(r)}</td>`;
+    const ref = labLevel==='compare' ? data.comparison : null;
+    const keys = ['opened','delivered','value','average'];
+    const metrics = ref ? keys : [...keys,'stay'];
+    const choices = ref ? keys : ['jobs','value','average','stay'];
+    const active = () => ref ? labCompareMetric : labMetric;
+    const fmt = (row,key) => labFormat(labValue(row,key),key);
+    const info = {
+      opened:en?'New and reopened jobs':'Nuove schede e riaperture dallo storico',
+      delivered:en?'By delivery date':'Per data di consegna',
+      value:en?'Final amounts, deposits included':'Importi finali, acconti inclusi',
+      average:en?'Per delivered job':'Per intervento consegnato',
+      stay:(en?'Valid intervals · ':'Tempi misurabili · ')+labCount(s.measured)+' / '+labCount(s.delivered)
+    };
+    const metric = key => {
+      const current = fmt(s,key);
+      const note = ref ? `<small>${ref.period} · ${fmt(ref.summary,key)}</small>
+        <b class="lab-delta">${labDelta(labValue(s,key),labValue(ref.summary,key),key)}</b>` :
+        `<small>${info[key]}</small>`;
+      return `<div class="metric panel" data-lab-total="${key}"><span>${t[key]}</span><strong>${current}</strong>${note}</div>`;
+    };
+    const headers = metrics.map(k=>`<th scope="col">${t[k]}</th>`).join('');
+    const cells = r => metrics.map(k=>`<td>${fmt(r,k)}</td>`).join('');
     const categories = Object.entries(data.by_category || {}).sort(([,a],[,b])=>b.opened-a.opened || b.delivered-a.delivered);
     const maxCount = Math.max(1,...categories.map(([,r])=>r.opened+r.delivered));
-    const label = i => labLevel === 'year' ? new Intl.DateTimeFormat(locale(), {month:'short',timeZone:'UTC'}).format(new Date(Date.UTC(2020,i,1))) :
-      labLevel === 'month' ? labPad(i+1) : labPad(i)+':00';
+    const label = i => labLevel === 'day' ? labPad(i)+':00' : labLevel === 'month' ? labPad(i+1) :
+      new Intl.DateTimeFormat(locale(), {month:'short',timeZone:'UTC'}).format(new Date(Date.UTC(2020,i,1)));
     const fullDate = new Intl.DateTimeFormat(locale(), {timeZone:'UTC',year:'numeric',
-      ...(labLevel!=='year'?{month:'long'}:{}), ...(labLevel==='day'?{day:'numeric'}:{})}).format(new Date(labDate+'T12:00:00Z'));
-    const overview = en ? 'Activity for ' + fullDate : 'Attività · ' + fullDate;
-    const avg = s.delivered ? C.money(Math.round(s.value_cents/s.delivered)) : '—';
-    const note = en ? 'Delivery value uses the total amount on each delivered job, including deposits. Stay is measured from intake to delivery in local time.' :
-      'Il valore somma gli importi finali delle schede consegnate, acconti inclusi. La permanenza va dalla presa in carico alla consegna, in ora locale.';
-    node.innerHTML = `
-      <div class="report-metrics lab-metrics" role="status">
-        ${metric(t.opened, labCount(s.opened), en?'New and reopened jobs':'Nuove schede e riaperture dallo storico')}
-        ${metric(t.delivered, labCount(s.delivered), en?'By delivery date':'Per data di consegna')}
-        ${metric(en?'Delivery value':'Valore consegnato', C.money(s.value_cents), (en?'Average per delivery · ':'Media per consegna · ')+avg)}
-        ${metric(t.stay, labStay(s), (en?'Valid intervals · ':'Tempi misurabili · ')+labCount(s.measured)+' / '+labCount(s.delivered))}
-      </div>
+      ...(labLevel==='day'||labLevel==='month'?{month:'long'}:{}), ...(labLevel==='day'?{day:'numeric'}:{})}).format(new Date(labDate+'T12:00:00Z'));
+    const overview = ref ? (en?'Monthly comparison':'Confronto mensile') : (en?'Activity for ':'Attività · ')+fullDate;
+    const note = en ? 'Value includes deposits. Average value divides total value by all delivered jobs, including free jobs. A dash means no average is available.' :
+      'Il valore comprende gli acconti. La media divide l’importo totale per tutti gli interventi consegnati, anche gratuiti. Il trattino indica una media non calcolabile.';
+    const extra = ref ? (en?'Percentage changes require a non-zero reference value.':'La variazione percentuale richiede un valore di riferimento diverso da zero.') :
+      (en?'Stay is measured from intake to delivery in local time.':'La permanenza va dalla presa in carico alla consegna, in ora locale.');
+    const cutoff = r => new Intl.DateTimeFormat(locale(), {timeZone:'UTC',dateStyle:'medium'}).format(new Date(r.through+'T12:00:00Z'));
+    const partial = ref && !data.through.endsWith('-12-31');
+    const months = ref ? Number(data.through.slice(5,7)) : data.timeline.length;
+    const comparison = ref ? `<div class="lab-comparison">
+      <h2>${data.period} ${en?'vs':'rispetto al'} ${ref.period}</h2>
+      <span>${partial ? (en?'Year to date, through ':'Anno in corso, fino al ')+cutoff(data)+(en?' and ':' e al ')+cutoff(ref)
+        : (en?'Full calendar years':'Anni solari completi')}</span></div>` : '';
+    node.innerHTML = `${comparison}
+      <div class="report-metrics lab-metrics${ref?' lab-pair':''}" role="status">${metrics.map(metric).join('')}</div>
       ${data.excluded_history ? `<p class="lab-history">${en?'Historical jobs excluded':'Schede storiche escluse'} · <strong>${labCount(data.excluded_history)}</strong>. ${en?'An archived job counts again when reopened.':'Una scheda storica torna nel conteggio quando viene riaperta.'}</p>` : ''}
       <section class="panel lab-chart">
         <div class="section-heading"><h2>${esc(overview)}</h2>
-          <div class="lab-toggle" role="group" aria-label="${en?'Chart metric':'Dato nel grafico'}">${['jobs','value','stay'].map(key=>
-            `<button type="button" data-lab-metric="${key}" aria-pressed="${key===labMetric}">${t[key]}</button>`).join('')}</div>
+          <div class="lab-toggle" role="group" aria-label="${en?'Chart metric':'Dato nel grafico'}">${choices.map(key=>
+            `<button type="button" data-lab-metric="${key}" aria-pressed="${key===active()}">${t[key]}</button>`).join('')}</div>
         </div>
         <div id="labPlot"></div>
         <details class="lab-table"><summary>${en?'Data table':'Dati del grafico'}</summary>
-          <div class="table-responsive"><table><thead><tr><th scope="col">${t.scale}</th>${headers}</tr></thead><tbody>
-            ${data.timeline.map((r,i)=>`<tr><th scope="row">${esc(label(i))}</th>${cells(r)}</tr>`).join('')}
-          </tbody></table></div>
+          <div class="table-responsive"><table id="labTable"></table></div>
         </details>
       </section>
-      <section class="panel lab-categories lab-table">
+      ${ref ? '' : `<section class="panel lab-categories lab-table">
         <div class="section-heading"><h2>${en?'By device type':'Per tipo di apparato'}</h2></div>
         ${!categories.length ? `<p>${en?'No devices in this period.':'Nessun apparato nel periodo.'}</p>` :
           `<div class="table-responsive"><table><thead><tr><th scope="col">${en?'Device':'Apparato'}</th>${headers}</tr></thead>
           <tbody>${categories.map(([name,r])=>`<tr><th scope="row">${esc(name || (en?'Unspecified':'Non specificato'))}
           <span class="lab-split" aria-hidden="true"><i style="width:${100*r.opened/maxCount}%"></i><i style="width:${100*r.delivered/maxCount}%"></i></span></th>${cells(r)}</tr>`).join('')}</tbody></table></div>`}
-      </section><p class="lab-footnote">${note}</p>`;
+      </section>`}<p class="lab-footnote">${note} ${extra}</p>`;
     function plot() {
-      const jobs = labMetric==='jobs', cash = labMetric==='value';
-      const buckets = data.timeline.map((r,i) => {
-        const a = jobs ? r.opened : cash ? r.value_cents : r.measured ? r.stay_seconds/r.measured : 0;
-        const b = jobs ? r.delivered : 0;
-        const amount = jobs ? t.opened+' '+labCount(a)+' · '+t.delivered+' '+labCount(b) : cash ? C.money(a) : labStay(r);
+      const key = active(), jobs = key==='jobs', cash = key==='value'||key==='average';
+      const count = jobs || key==='opened' || key==='delivered';
+      const first = jobs ? 'opened' : key;
+      const buckets = data.timeline.slice(0,months).map((r,i) => {
+        const a = labValue(r,first), b = ref ? labValue(ref.timeline[i],key) : jobs ? r.delivered : null;
+        const amount = ref ? `${t[key]} · ${data.period} ${labFormat(a,key)} · ${ref.period} ${labFormat(b,key)}` :
+          jobs ? t.opened+' '+labCount(a)+' · '+t.delivered+' '+labCount(b) : t[key]+' '+labFormat(a,key);
         return { a,b,tag:label(i),description: t.scale+' '+label(i)+' · '+amount };
       });
       const maximum = Math.max(0,...buckets.flatMap(r=>[r.a,r.b]));
-      const peak = jobs ? Math.max(4, Math.ceil(maximum/4)*4) : Math.max(1,maximum);
-      const ticks = maximum ? [4,3,2,1,0].map(n => {
-        const height = peak*n/4;
-        const title = jobs ? labCount(height) : cash ? C.money(Math.round(height)) :
-          labStay({measured:1,stay_seconds:height});
-        return `<span>${esc(title)}</span>`;
-      }).join('') : '';
+      // Round monetary scales up in cents so the axis uses regular, readable
+      // intervals while the tooltip and table keep the precise amount.
+      const step = cash && maximum>0 ? Math.max(1,10**Math.floor(Math.log10(maximum/4))) : 1;
+      const peak = count || cash ? 4*step*Math.max(1,Math.ceil(maximum/(4*step))) : Math.max(1,maximum);
+      const ticks = maximum ? [4,3,2,1,0].map(n => `<span>${esc(labFormat(peak*n/4,first))}</span>`).join('') : '';
       const bar = value => `<i style="height:${value ? Math.max(2,100*value/peak) : 0}%"></i>`;
-      const legend = jobs ? `<span>${t.opened}</span><span>${t.delivered}</span>` : `<span>${cash?t.value:t.stay}</span>`;
-      const hint = labLevel === 'day' ? '' : en?'Select a column for detail.':'Seleziona una colonna per il dettaglio.';
-      const empty = !s.opened && !s.delivered ? (en?'No activity in this period.':'Nessuna attività nel periodo.')
-        : !jobs && !s.delivered ? (en?'No deliveries in this period.':'Nessuna consegna nel periodo.')
-        : cash && !maximum ? (en?'No amounts entered on the delivered jobs.':'Le schede consegnate hanno importo pari a zero.')
-        : !jobs && !cash && !s.measured ? (en?'No measurable stays.':'Nessun tempo di permanenza misurabile.')
-        : !jobs && !cash && !maximum ? (en?'Recorded stays are shorter than a second.':'Le permanenze registrate sono inferiori a un secondo.') : '';
+      const legend = ref ? `<span>${data.period}</span><span>${ref.period}</span>` :
+        jobs ? `<span>${t.opened}</span><span>${t.delivered}</span>` : `<span>${t[key]}</span>`;
+      const hint = ref ? (en?'Select a month to inspect both years.':'Seleziona un mese per leggere entrambi i valori.') :
+        labLevel === 'day' ? '' : en?'Select a column for detail.':'Seleziona una colonna per il dettaglio.';
+      const opened = s.opened || ref?.summary.opened, delivered = s.delivered || ref?.summary.delivered;
+      const empty = !opened && !delivered ? (en?'No activity in this period.':'Nessuna attività nel periodo.')
+        : key==='opened' && !opened ? (en?'No intakes in this period.':'Nessun ingresso nel periodo.')
+        : !jobs && key!=='opened' && !delivered ? (en?'No deliveries in this period.':'Nessuna consegna nel periodo.')
+        : cash && !maximum ? (en?'Delivered jobs have zero value.':'Le schede consegnate hanno importo pari a zero.')
+        : key==='stay' && !s.measured ? (en?'No measurable stays.':'Nessun tempo di permanenza misurabile.')
+        : key==='stay' && !maximum ? (en?'Recorded stays are shorter than a second.':'Le permanenze registrate sono inferiori a un secondo.') : '';
+      const columns = ref ? [data.period,ref.period,en?'Change':'Variazione'].map(v=>`<th scope="col">${v}</th>`).join('') : headers;
+      const monthly = ref || labLevel==='year';
+      byId('labTable').innerHTML = `<thead><tr><th scope="col">${t.scale}${ref?' · '+t[key]:''}</th>${columns}</tr></thead><tbody>
+        ${buckets.map(({tag,a,b},i)=>`<tr><th scope="row">${esc(tag)}</th>${ref ?
+          `<td>${labFormat(a,key)}</td><td>${labFormat(b,key)}</td><td>${labDelta(a,b,key)}</td>` : cells(data.timeline[i])}</tr>`).join('')}
+        </tbody>`;
       byId('labPlot').innerHTML = `<div class="lab-legend">${legend}<output id="labHint">${empty ? '' : hint}</output></div>
         ${empty ? `<p class="lab-empty" role="status">${empty}</p>` : ''}
         <div class="lab-graph"><div class="lab-axis" aria-hidden="true">${ticks}</div>
-        <div class="lab-scroll"><div class="lab-bars" style="min-width:${buckets.length*32}px">${buckets.map((r,i)=>
+        <div class="lab-scroll"><div class="lab-bars${monthly?' lab-months':''}" style="min-width:${buckets.length*(monthly?21:32)}px">${buckets.map((r,i)=>
           `<button type="button" title="${esc(r.description)}" aria-label="${esc(r.description)}" data-lab-slot="${i}" ${labLevel==='day'?'disabled':''}>
-             <span>${bar(r.a)}${jobs?bar(r.b):''}</span><small>${esc(r.tag)}</small></button>`).join('')}</div></div></div>`;
+             <span>${bar(r.a)}${jobs||ref?bar(r.b):''}</span><small>${esc(r.tag)}</small></button>`).join('')}</div></div></div>`;
       byId('labPlot').querySelectorAll('[data-lab-slot]').forEach((btn,idx)=>{
         const hintNode = byId('labHint');
         btn.onmouseenter = btn.onfocus = () => { hintNode.textContent=buckets[idx].description; };
         btn.onmouseleave = btn.onblur = () => { hintNode.textContent=empty?'':hint; };
         btn.onclick = () => {
+          if (ref) { hintNode.textContent=buckets[idx].description; return; }
           if (labLevel==='day') return;
           labDate = labPeriod()+'-'+labPad(idx+1)+(labLevel==='year'?'-01':'');
           labLevel = labLevel==='year'?'month':'day';
@@ -394,7 +545,8 @@ window.BirdeskWorkspace = (function () {
       });
     }
     node.querySelectorAll('[data-lab-metric]').forEach(button => button.onclick = () => {
-      labMetric = button.dataset.labMetric;
+      if (ref) labCompareMetric = button.dataset.labMetric;
+      else labMetric = button.dataset.labMetric;
       node.querySelectorAll('[data-lab-metric]').forEach(el => el.setAttribute('aria-pressed',String(el===button)));
       plot();
     });
@@ -408,7 +560,18 @@ window.BirdeskWorkspace = (function () {
     const customer = reportFilters.customer_id && byId('reportCustomerButton')?.textContent;
     byId('remoteHours').innerHTML = `
       <div class="section-heading"><h2 tabindex="-1" id="hoursHeading">${en ? 'Remote support hours' : 'Ore di teleassistenza'}</h2></div>
-      ${isShop() ? `<p class="field-help local-hours">${en ? 'This workstation displays sessions recorded by the server. Launching Technician locally does not start a timer.' : 'Il report mostra le sessioni registrate dal server. L’apertura di Technician in locale o in LAN non avvia il conteggio automatico.'}</p>` : ''}
+      ${isShop() ? `<div class="local-hours">
+        <div class="panel local-time-panel">
+          ${icon('clock',22)}
+          <div role="status"><strong id="localTimeStatus"></strong><p id="localTimeHelp"></p></div>
+          <button type="button" class="btn btn-secondary btn-sm" id="localTimeRetry" hidden>${en ? 'Retry pairing' : 'Riprova associazione'}</button>
+        </div>
+        <div class="section-heading">
+          <h2>${en ? 'Active connections' : 'Connessioni attive'} <span id="sessionCount" class="muted-count">—</span></h2>
+          <span id="sessionSync" class="field-help" role="status"></span>
+        </div>
+        <div class="session-grid" id="sessionCards"></div>
+      </div>` : ''}
       <section class="panel report-controls"><form id="reportForm"><div class="form-group"><label for="reportFrom">${en ? 'From' : 'Dal'}</label><input type="date" id="reportFrom" required></div><div class="form-group"><label for="reportTo">${en ? 'To' : 'Al'}</label><input type="date" id="reportTo" required></div><div class="form-group report-customer"><label>${en ? 'Customer' : 'Cliente'}</label><button type="button" class="select-like" id="reportCustomerButton" data-action="choose-report-customer">${en ? 'All customers' : 'Tutti i clienti'}</button></div><button class="btn btn-primary" type="submit">${en ? 'Update report' : 'Aggiorna report'}</button><button type="button" class="btn btn-secondary" id="exportReport">${en ? 'Billing CSV' : 'CSV addebiti'}</button><button type="button" class="btn btn-secondary" data-admin-only data-admin-action="danea-export">Danea Easyfatt</button></form><p id="reportScope" class="field-help"></p></section>
       <div id="reportContent">${empty(en ? 'Pick a date range' : 'Scegli il periodo', en ? 'Statistics include only server-verified sessions.' : 'Le statistiche leggono solo sessioni registrate dal server.', 'clock')}</div>`;
     const today = romeToday();
@@ -417,6 +580,10 @@ window.BirdeskWorkspace = (function () {
     if (customer) byId('reportCustomerButton').textContent = customer;
     byId('reportForm').addEventListener('submit', e => { e.preventDefault(); loadReport(); });
     byId('exportReport').addEventListener('click', exportReport);
+    if (isShop()) {
+      byId('localTimeRetry').addEventListener('click', pairLocalTime);
+      showLocalTimeState(localTimeState);
+    }
     if (user) {
       byId('reportScope').textContent = C.isAdmin(user)
         ? (en ? 'Administrator view: all technicians. Charges must be confirmed before export.' : 'Vista amministratore: tutti i tecnici. Gli addebiti devono essere confermati prima di esportarli.')
@@ -458,7 +625,7 @@ window.BirdeskWorkspace = (function () {
     document.addEventListener('click', onAction);
     document.addEventListener('keydown', onKey);
     window.chrome?.webview?.addEventListener?.('message', onLaunchResult);
-    window.addEventListener('focus', () => { if (BirdeskAuth.authenticated && view === 'remote' && !isShop()) refreshRemote(); });
+    window.addEventListener('focus', () => { if (BirdeskAuth.authenticated && view === 'remote') refreshRemote(); });
     window.addEventListener('hashchange', () => {
       const requested = location.hash.slice(1);
       if (BirdeskAuth.authenticated && ['remote', 'repairs', 'customers', 'reports', 'security'].includes(requested)) switchView(requested);
@@ -484,6 +651,7 @@ window.BirdeskWorkspace = (function () {
     else { renderRemoteShell(); renderReportsShell(); renderLabControls(); }
     document.querySelectorAll('[data-view], [data-bind-click="0"]').forEach(button => { button.disabled = enrollmentRequired(); });
     if (!enrollmentRequired()) {
+      pairLocalTime();
       if (!smartAssistInitialized) { await initializeSmartAssist(); smartAssistInitialized = true; }
       else await loadMetadata();
     }
@@ -501,16 +669,20 @@ window.BirdeskWorkspace = (function () {
     switchView(initial);
     if (!isShop() && initial !== 'remote') refreshRemote().catch(() => {});
     clearInterval(poller);
-    if (!isShop()) poller = setInterval(() => { if (!document.hidden && view !== 'security') refreshRemote(); }, 20000);
+    poller = setInterval(() => {
+      if (!document.hidden && (isShop() ? view === 'remote' : view !== 'security')) refreshRemote();
+    }, isShop() ? 5000 : 20000);
   }
 
   function suspend() {
     releaseTechnician();
+    clearTimeout(pairTimeout); localTimeState = 'idle'; reportLoadedAt = 0; loadedQuery = '';
     generation++; reportVersion++; securityVersion++; knownDeviceIds = null; clearInterval(poller); poller = null; user = null;
     recoveryMustAcknowledge = false;
     clearTimeout(customerDebounce); clearTimeout(toastTimer); modalFocus.clear(); refreshing = false;
     BirdeskCustomers?.suspend?.(); BirdeskAdmin?.suspend?.();
     labVersion++; labDate = ''; labLevel = 'month'; labMetric = 'jobs';
+    labCompareYear = ''; labCompareMetric = 'delivered';
     byId('reportsView')?.replaceChildren();
     if (typeof suspendSmartAssist === 'function') suspendSmartAssist();
     sessions = []; devices = []; report = null; selectedBilling = null; selectedCustomer = null;
@@ -574,9 +746,25 @@ window.BirdeskWorkspace = (function () {
   }
 
   async function refreshRemote() {
-    if (isShop() || refreshing || !BirdeskAuth.authenticated || enrollmentRequired()) return;
+    if (refreshing || !BirdeskAuth.authenticated || enrollmentRequired() || recoveryMustAcknowledge) return;
+    if (isShop() && view !== 'remote') return;
     const epoch = generation; refreshing = true;
     try {
+      if (isShop()) {
+        const result = await api('/sessions?state=active');
+        if (epoch !== generation || !BirdeskAuth.authenticated || view !== 'remote') return;
+        const rows = Array.isArray(result) ? result : result.items;
+        if (!Array.isArray(rows)) throw new Error();
+        const active = rows.filter(s => s.state === 'active' && s.verification === 'native' && !s.ended_at);
+        const changed = active.length !== sessions.length || active.some((s, i) =>
+          s.id !== sessions[i].id || s.actual_seconds !== sessions[i].actual_seconds || s.customer_id !== sessions[i].customer_id);
+        sessions = active;
+        renderLocalSessions();
+        // Refresh as the verified time changes, including the final disconnect.
+        // Also pick up short sessions completed between two refreshes.
+        if (changed || Date.now() - reportLoadedAt > 30000) loadReport(true);
+        return;
+      }
       const [deviceRows, sessionRows] = await Promise.all([api('/devices'), api('/sessions')]);
       if (epoch !== generation || !BirdeskAuth.authenticated) return;
       devices = Array.isArray(deviceRows) ? deviceRows : deviceRows.items || [];
@@ -596,11 +784,48 @@ window.BirdeskWorkspace = (function () {
       byId('serverStatus').textContent = (isEn() ? 'Workspace synced · ' : 'Gestionale aggiornato · ') + new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).format(new Date());
       byId('serverStatus').parentElement.classList.remove('offline');
     } catch {
-      if (epoch === generation) {
+      if (epoch === generation && isShop()) {
+        byId('sessionSync').textContent = isEn() ? 'Service unavailable · retrying' : 'Servizio non disponibile · nuovo tentativo in corso';
+        byId('sessionCount').textContent = '—';
+        byId('sessionCards').replaceChildren();
+      } else if (epoch === generation) {
         byId('serverStatus').textContent = isEn() ? 'Sync interrupted · retry' : 'Dati non aggiornati · riprova';
         byId('serverStatus').parentElement.classList.add('offline');
       }
     } finally { if (epoch === generation) refreshing = false; }
+  }
+
+  function renderLocalSessions() {
+    const en = isEn(), list = byId('sessionCards');
+    byId('sessionCount').textContent = sessions.length;
+    byId('sessionSync').textContent = en ? 'Time confirmed by Technician every 10 s' : 'Tempo confermato da Technician ogni 10 s';
+    // Keep each button and its focus while a heartbeat updates the timer.
+    const cards = new Map(Array.from(list.children, node => [node.dataset.session, node]));
+    for (const s of sessions) {
+      let card = cards.get(s.id);
+      if (!card) {
+        card = document.createElement('article');
+        card.dataset.session = s.id;
+        card.className = 'session-card';
+        card.innerHTML = `<div class="session-top">
+            <span class="status-pill online"><i></i>${esc(C.sessionLabel(s))}</span>
+            <span class="mono session-id">${esc(s.device_id)}</span>
+          </div>
+          <h3></h3>
+          <div class="session-time"><strong></strong><span>${en ? 'since' : 'dal'} ${esc(C.dateTime(s.started_at))}</span></div>
+          <div class="session-meta">
+            <span>${esc(s.technician_name || (en ? 'Technician' : 'Tecnico'))}</span>
+            <button type="button" class="text-button" data-action="session-customer" data-id="${esc(s.id)}"></button>
+          </div>`;
+        list.append(card);
+      }
+      cards.delete(s.id);
+      card.querySelector('h3').textContent = s.customer_name || (en ? 'Unassigned' : 'Senza anagrafica');
+      card.querySelector('.session-time strong').textContent = C.duration(C.measuredSeconds(s));
+      card.querySelector('button').textContent = s.customer_id
+        ? (en ? 'Change customer' : 'Cambia cliente') : (en ? 'Assign customer' : 'Associa cliente');
+    }
+    for (const stale of cards.values()) stale.remove();
   }
 
   function renderDevices() {
@@ -635,6 +860,7 @@ window.BirdeskWorkspace = (function () {
     const node = byId('connectionCustomer');
     if (node) node.textContent = customer ? `${customer.name} · ${customer.id}` : (isEn() ? 'Unassigned · ad-hoc intervention' : 'Nessuna anagrafica · intervento occasionale');
     if (byId('clearLaunchCustomer')) byId('clearLaunchCustomer').hidden = !customer;
+    if (byId('localCustomerHint')) byId('localCustomerHint').hidden = !customer;
     BirdeskCustomers.directory(byId('launchDeviceLinks'), customer, {
       input: byId('remoteId'), prefill, refresh: refreshRemote,
       use(deviceId) {
@@ -728,6 +954,13 @@ window.BirdeskWorkspace = (function () {
   }
 
   function onLaunchResult(event) {
+    if (event.data === 'local-time:ok' || event.data === 'local-time:error') {
+      if (canPairLocalTime() && localTimeState === 'waiting') {
+        clearTimeout(pairTimeout);
+        showLocalTimeState(event.data === 'local-time:ok' ? 'ok' : 'error');
+      }
+      return;
+    }
     if (event.data?.type === 'technician-state' && integrated()) {
       technicianState(event.data.state);
       return;
@@ -768,8 +1001,7 @@ window.BirdeskWorkspace = (function () {
     }
     input.value = device_id;
     input.removeAttribute('aria-invalid');
-    // Store has no device enrollment or verified timer. Only its explicit
-    // standalone / network modes can open the desktop client directly.
+    // The local timer starts on a native connection event, never on a launch.
     if (isShop()) {
       openViewer(device_id);
       return;
@@ -862,19 +1094,34 @@ window.BirdeskWorkspace = (function () {
     return C.reportQuery({ ...reportFilters, from, to });
   }
 
-  async function loadReport() {
-    const version = ++reportVersion;
+  async function loadReport(background = false) {
     const node = byId('reportContent');
-    report = null;
+    // Polling must not reset an export selection, an open draft or a filter
+    // which has been edited but not yet submitted.
+    const canRefresh = () => report && view === 'remote' && !document.querySelector('.modal-overlay.active') &&
+      !node.matches(':focus-within') && !node.querySelector('[data-billing-session]:checked') &&
+      loadedQuery === currentReportQuery();
+    if (background) {
+      try { if (node.getAttribute('aria-busy') === 'true' || !canRefresh()) return; }
+      catch { return; }
+    }
+    const version = ++reportVersion;
+    if (!background) {
+      report = null;
+      node.textContent = isEn() ? 'Loading support hours…' : 'Caricamento delle ore di teleassistenza…';
+    }
     node.setAttribute('aria-busy','true');
-    node.textContent = isEn() ? 'Loading support hours…' : 'Caricamento delle ore di teleassistenza…';
     try {
-      const data = await api('/reports?' + currentReportQuery());
+      const query = currentReportQuery();
+      const data = await api('/reports?' + query);
       if (version !== reportVersion || !BirdeskAuth.authenticated) return;
+      if (background && !canRefresh()) return;
+      loadedQuery = query;
+      reportLoadedAt = Date.now();
       report = data;
       renderReport();
     } catch (e) {
-      if (version === reportVersion && BirdeskAuth.authenticated) {
+      if (!background && version === reportVersion && BirdeskAuth.authenticated) {
         node.textContent = isEn() ? 'Hours unavailable. Check the date range and try again.' : 'Ore non disponibili. Verifica il periodo e riprova.';
         notify(e.message, 'error');
       }
@@ -885,10 +1132,39 @@ window.BirdeskWorkspace = (function () {
     if (!report) return;
     const en = isEn();
     const s = report.summary || {}; const rows = report.entries || [];
-    const groupTable = (list, heading, key) => `<section class="panel breakdown"><h2>${heading}</h2><div class="table-responsive"><table><thead><tr><th>${key}</th><th>${en ? 'Sessions' : 'Sessioni'}</th><th>${en ? 'Verified time' : 'Tempo verificato'}</th><th>${en ? 'Billable' : 'Da addebitare'}</th></tr></thead><tbody>${list.length ? list.map(r => `<tr><td><strong>${esc(r.name || (en ? 'Unassigned' : 'Senza anagrafica'))}</strong></td><td>${Number(r.sessions) || 0}</td><td>${C.hours(r.actual_seconds)}</td><td>${C.money(r.billable_amount_cents)}</td></tr>`).join('') : `<tr><td colspan="4">${en ? 'No sessions in range.' : 'Nessuna sessione nel periodo.'}</td></tr>`}</tbody></table></div></section>`;
-    byId('reportContent').innerHTML = `<div class="report-metrics"><div class="metric panel"><span>${en ? 'Verified time' : 'Tempo verificato'}</span><strong>${C.hours(s.actual_seconds)}</strong><small>${Number(s.sessions) || 0} ${en ? 'recorded sessions' : 'sessioni registrate'}</small></div><div class="metric panel"><span>${en ? 'Confirmed time' : 'Tempo confermato'}</span><strong>${C.hours((Number(s.billable_minutes) || 0) * 60)}</strong><small>${en ? 'Approved billable minutes' : 'Minuti approvati per la fatturazione'}</small></div><div class="metric panel"><span>${en ? 'Confirmed billing' : 'Addebiti confermati'}</span><strong>${C.money(s.billable_amount_cents)}</strong><small>${Number(s.confirmed_sessions) || 0} ${en ? 'confirmed items' : 'interventi confermati'}</small></div><div class="metric panel"><span>${en ? 'Unassigned' : 'Senza anagrafica'}</span><strong>${C.hours(s.unassociated_seconds)}</strong><small>${en ? 'Link customer before invoicing' : 'Da associare prima della fatturazione'}</small></div></div>
+    const groupTable = (list, heading, key) => `<section class="panel breakdown"><h2>${heading}</h2><div class="table-responsive"><table><thead><tr><th>${key}</th><th>${en ? 'Sessions' : 'Sessioni'}</th><th>${en ? 'Verified time' : 'Tempo verificato'}</th><th>${en ? 'Billable' : 'Da addebitare'}</th></tr></thead><tbody>${list.length ? list.map(r => `<tr><td><strong>${esc(r.name || (en ? 'Unassigned' : 'Senza anagrafica'))}</strong></td><td>${Number(r.sessions) || 0}</td><td>${C.duration(r.actual_seconds)}</td><td>${C.money(r.billable_amount_cents)}</td></tr>`).join('') : `<tr><td colspan="4">${en ? 'No sessions in range.' : 'Nessuna sessione nel periodo.'}</td></tr>`}</tbody></table></div></section>`;
+    const technicianTime = s.technician_clock_seconds == null
+      ? (en ? 'Unavailable' : 'Non disponibile') : C.duration(s.technician_clock_seconds);
+    const endLabel = session => {
+      if (session.state === 'active') return en ? 'In progress' : 'In corso';
+      const end = C.dateTime(session.ended_at);
+      if (session.close_reason !== 'heartbeat_timeout') return end;
+      return end + (en ? ' · Interrupted, last verified time' : ' · Interrotta, ultima conferma');
+    };
+    byId('reportContent').innerHTML = `<div class="report-metrics">
+      <div class="metric panel">
+        <span>${en ? 'Total session time' : 'Tempo totale sessioni'}</span>
+        <strong data-summary="sessions">${C.duration(s.actual_seconds)}</strong>
+        <small>${Number(s.sessions) || 0} ${en ? 'recorded sessions, including overlaps' : 'sessioni registrate, anche simultanee'}</small>
+      </div>
+      <div class="metric panel">
+        <span>${en ? 'Technician time' : 'Tempo dei tecnici'}</span>
+        <strong data-summary="technicians">${technicianTime}</strong>
+        <small>${en ? 'Overlaps counted once for each technician' : 'Le sovrapposizioni valgono una sola volta per tecnico'}</small>
+      </div>
+      <div class="metric panel">
+        <span>${en ? 'Unassigned' : 'Senza anagrafica'}</span>
+        <strong>${C.duration(s.unassociated_seconds)}</strong>
+        <small>${en ? 'Link a customer before billing' : 'Da associare prima della fatturazione'}</small>
+      </div>
+      <div class="metric panel">
+        <span>${en ? 'Confirmed billing' : 'Addebiti confermati'}</span>
+        <strong>${C.money(s.billable_amount_cents)}</strong>
+        <small>${C.hours((Number(s.billable_minutes) || 0) * 60)} · ${Number(s.confirmed_sessions) || 0} ${en ? 'confirmed items' : 'interventi confermati'}</small>
+      </div>
+    </div>
       <div class="report-breakdowns">${groupTable(report.by_customer || [], en ? 'By Customer' : 'Per cliente', en ? 'Customer' : 'Cliente')}${groupTable(report.by_technician || [], en ? 'By Technician' : 'Per tecnico', en ? 'Technician' : 'Tecnico')}</div>
-      <section class="panel report-detail"><div class="section-heading"><div><h2>${en ? 'Session breakdown' : 'Dettaglio interventi'}</h2><p>${en ? 'Measured durations and billable minutes remain strictly separated.' : 'Il tempo misurato e i minuti fatturabili rimangono distinti.'}</p></div><span class="muted-count">${rows.length}</span></div><p class="report-wall-time">${en ? 'Non-overlapping wall-clock time:' : 'Tempo di calendario senza sovrapposizioni:'} <strong>${s.technician_clock_seconds === undefined ? (en ? 'Unavailable' : 'Non disponibile') : C.hours(s.technician_clock_seconds)}</strong>.</p><div class="table-responsive"><table><thead><tr>${C.isAdmin(user) ? `<th>${en ? 'Export' : 'Esporta'}</th>` : ''}<th>${en ? 'Customer / Device' : 'Cliente / Postazione'}</th><th>${en ? 'Technician' : 'Tecnico'}</th><th>${en ? 'Start / End' : 'Inizio / Fine'}</th><th>${en ? 'Measured' : 'Misurato'}</th><th>${en ? 'Charge' : 'Addebito'}</th><th>${en ? 'Status' : 'Verifica'}</th><th>${esc(tr('th_actions', 'Azioni'))}</th></tr></thead><tbody>${rows.length ? rows.map(r => `<tr>${C.isAdmin(user) ? `<td>${r.billing_status === 'confirmed' && r.customer_id && !r.export_id && r.state === 'closed' ? `<input type="checkbox" data-billing-session="${esc(r.id)}" aria-label="${esc(r.id)}">` : '—'}</td>` : ''}<td><strong>${esc(r.customer_name || (en ? 'Unassigned' : 'Senza anagrafica'))}</strong><span class="subline mono">${esc(r.device_id)}</span><span class="subline report-note">${esc(r.billing_note || r.note || '')}</span></td><td>${esc(r.technician_name || r.technician_id)}</td><td>${esc(C.dateTime(r.started_at))}<span class="subline">${esc(C.dateTime(r.ended_at))}</span></td><td class="mono">${C.duration(C.measuredSeconds(r))}</td><td>${Number(r.billable_minutes) || 0} min<span class="subline">${C.money((Number(r.billable_minutes) || 0) * (Number(r.hourly_rate_cents) || 0) / 60)}</span></td><td><span class="status-pill ${r.billing_status === 'confirmed' ? 'online' : 'pending'}">${esc(C.billingLabel(r.export_id ? 'exported' : r.billing_status))}</span><span class="subline">${esc(C.verificationLabel(r))}</span></td><td><div class="report-row-actions">${reportActions(r)}</div></td></tr>`).join('') : `<tr><td colspan="7">${en ? 'No sessions match current filters.' : 'Nessun intervento per i filtri selezionati.'}</td></tr>`}</tbody></table></div><p class="table-footnote">${en ? 'CSV includes confirmed billing rows. Use Danea Easyfatt export for XML invoicing.' : 'Il CSV contiene gli addebiti confermati. Per Danea Easyfatt seleziona gli interventi confermati e genera l’XML.'}</p></section>`;
+      <section class="panel report-detail"><div class="section-heading"><div><h2>${en ? 'Session breakdown' : 'Dettaglio interventi'}</h2><p>${en ? 'Measured durations and billable minutes remain strictly separated.' : 'Il tempo misurato e i minuti fatturabili rimangono distinti.'}</p></div><span class="muted-count">${rows.length}</span></div><div class="table-responsive"><table><thead><tr>${C.isAdmin(user) ? `<th>${en ? 'Export' : 'Esporta'}</th>` : ''}<th>${en ? 'Customer / Device' : 'Cliente / Postazione'}</th><th>${en ? 'Technician' : 'Tecnico'}</th><th>${en ? 'Start / End' : 'Inizio / Fine'}</th><th>${en ? 'Measured' : 'Misurato'}</th><th>${en ? 'Charge' : 'Addebito'}</th><th>${en ? 'Status' : 'Verifica'}</th><th>${esc(tr('th_actions', 'Azioni'))}</th></tr></thead><tbody>${rows.length ? rows.map(r => `<tr>${C.isAdmin(user) ? `<td>${r.billing_status === 'confirmed' && r.customer_id && !r.export_id && r.state === 'closed' ? `<input type="checkbox" data-billing-session="${esc(r.id)}" aria-label="${esc(r.id)}">` : '—'}</td>` : ''}<td><strong>${esc(r.customer_name || (en ? 'Unassigned' : 'Senza anagrafica'))}</strong><span class="subline mono">${esc(r.device_id)}</span><span class="subline report-note">${esc(r.billing_note || r.note || '')}</span></td><td>${esc(r.technician_name || r.technician_id)}</td><td>${esc(C.dateTime(r.started_at))}<span class="subline">${esc(endLabel(r))}</span></td><td class="mono">${C.duration(C.measuredSeconds(r))}</td><td>${Number(r.billable_minutes) || 0} min<span class="subline">${C.money((Number(r.billable_minutes) || 0) * (Number(r.hourly_rate_cents) || 0) / 60)}</span></td><td><span class="status-pill ${r.billing_status === 'confirmed' ? 'online' : 'pending'}">${esc(C.billingLabel(r.export_id ? 'exported' : r.billing_status))}</span><span class="subline">${esc(C.verificationLabel(r))}</span></td><td><div class="report-row-actions">${reportActions(r)}</div></td></tr>`).join('') : `<tr><td colspan="${C.isAdmin(user) ? 8 : 7}">${en ? 'No sessions match current filters.' : 'Nessun intervento per i filtri selezionati.'}</td></tr>`}</tbody></table></div><p class="table-footnote">${en ? 'CSV includes confirmed billing rows. Use Danea Easyfatt export for XML invoicing.' : 'Il CSV contiene gli addebiti confermati. Per Danea Easyfatt seleziona gli interventi confermati e genera l’XML.'}</p></section>`;
   }
 
   function reportActions(row) {
@@ -1547,5 +1823,5 @@ window.BirdeskWorkspace = (function () {
   }
   function openCustomerReport(customer) { reportFilters.customer_id = customer.id; byId('reportCustomerButton').textContent = customer.name; openHours(); }
   document.addEventListener('DOMContentLoaded', () => BirdeskAuth.boot());
-  return { start, suspend, switchView, openRemote, openHours, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, fromRecord, download };
+  return { start, suspend, clearLocalTime, switchView, openRemote, openHours, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, fromRecord, download };
 })();

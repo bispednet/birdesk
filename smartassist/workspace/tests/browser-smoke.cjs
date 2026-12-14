@@ -109,6 +109,24 @@ const server = http.createServer(async(req,res)=>{
   res.setHeader('Referrer-Policy','no-referrer');
   if(p==='/birdesk/v2/reports/lab'){
    const period=url.searchParams.get('period');
+   const compare=url.searchParams.get('compare');
+   if(compare){
+    const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome'}).format(new Date()).slice(0,4);
+    const partial=period===current||compare===current;
+    const series=year=>{
+     const metrics=(n,cents)=>({opened:n*2,delivered:n,value_cents:cents,average_cents:n?Math.round(cents/n):null,measured:n,stay_seconds:n*5400});
+     const counts=year==='2024'?[9,11,8,12,17,9,7,5,14,18,16,13]:[7,10,9,5,6,8,6,4,11,13,12,9];
+     const euros=year==='2024'?[125,133,98,149,123,136,157,101,169,157,189,159]:[100,112,109,91,97,103,127,83,114,142,134,126];
+     const timeline=Array.from({length:12},(_,i)=>{
+      const n=(partial&&i>5)||year==='2021'?0:counts[i];
+      const amount=year==='2022'?0:euros[i]*100;
+      return metrics(n,n*amount);
+     });
+     const summary=timeline.reduce((a,b)=>metrics(a.delivered+b.delivered,a.value_cents+b.value_cents),metrics(0,0));
+     return {period:year,through:year+(partial?'-06-03':'-12-31'),timeline,summary,by_category:{}};
+    };
+    return json(res,{...series(period),excluded_history:107,comparison:series(compare)});
+   }
    const slots=period.length===4?12:period.length===10?24:new Date(Date.UTC(+period.slice(0,4),+period.slice(5,7),0)).getUTCDate();
    const event=n=>period==='2024-03-02'?{opened:n,delivered:0,value_cents:0,measured:0,stay_seconds:0}:
     {opened:n*2,delivered:n,value_cents:n*12500,measured:n,stay_seconds:n*5400};
@@ -224,7 +242,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
    await page.locator('#repairsTableBody [data-action="open-remote"][data-repair-id="R26"]').click();
    await page.locator('#remoteOriginLabel').waitFor();
    assert.match(await page.locator('#remoteOriginLabel').textContent(),/Fixture customer · #26\/2026/);
-   assert.equal(await page.locator('#sessionCards').count(),0);
+   assert.equal(await page.locator('#sessionCards .session-card').count(),0);
    assert.equal(await page.evaluate(()=>document.activeElement.id),'remoteId');
    await page.locator('#remoteId').evaluate(input=>{
     const clip=new DataTransfer();
@@ -241,7 +259,8 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
    assert.match(await page.locator('#launchStatus').textContent(),/Windows ha ricevuto/);
    assert.ok(!(await page.locator('#remoteView').textContent()).includes('synthetic-ignored'));
    assert.ok(!JSON.stringify(requests.slice(before)).includes('synthetic-ignored'));
-   assert.equal(requests.slice(before).filter(r=>r.path==='/birdesk/v2/sessions'||r.path==='/birdesk/v2/devices').length,0);
+   assert.ok(requests.slice(before).some(r=>r.path==='/birdesk/v2/sessions'&&r.method==='GET'));
+   assert.equal(requests.slice(before).filter(r=>(r.path==='/birdesk/v2/sessions'&&r.method!=='GET')||r.path==='/birdesk/v2/devices'||r.path==='/birdesk/v1/local-time/pair').length,0);
    if(process.env.BIRDESK_REMOTE_PREVIEW)await page.screenshot({path:process.env.BIRDESK_REMOTE_PREVIEW});
    await page.setViewportSize({width:390,height:844});
    assert.ok(await page.locator('#remoteView').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
@@ -287,9 +306,94 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     await lan.locator('#connectSubmit').click();
     assert.match(await lan.locator('#launchStatus').textContent(),/Continue in Technician/);
     assert.deepEqual(await lan.evaluate(()=>window.viewerLinks),['birdesk://connection/new/123456789','birdesk://connection/new/987654321']);
-    assert.ok(!requests.slice(before).some(r=>['/birdesk/v2/sessions','/birdesk/v2/devices'].includes(r.path)));
+    assert.ok(!requests.slice(before).some(r=>(r.path==='/birdesk/v2/sessions'&&r.method!=='GET')||['/birdesk/v2/devices','/birdesk/v1/local-time/pair'].includes(r.path)));
     await lan.evaluate(()=>{BirdeskI18n.set('it',true);BirdeskTheme.set('light');});
    }finally{session=prior;await lan.close();}
+  });
+  await check('local pairing, two verified clocks, interrupted session, logout and no LAN pairing',async()=>{
+   // Intercept the whole desktop origin. Never contact an installed service or open Technician.
+   const desktop=await browser.newPage({locale:'it-IT',serviceWorkers:'block'});
+   desktop.setDefaultTimeout(7500);
+   desktop.on('pageerror',e=>pageErrors.push(e.message));
+   const ui=selector=>desktop.locator(selector);
+   const origin='http://127.0.0.1:8095',target=origin+'/smartassist/#remote';
+   let pairs=0,mode='standalone',closed=false,validCsrf=true;
+   const item=(n,seconds,ended=false)=>({
+    id:'S'+n,device_id:'1234567'+n,customer_id:'C'+n,customer_name:'Customer '+n,
+    technician_id:'T',technician_name:'Demo',verification:'native',actual_seconds:seconds,
+    started_at:'2026-12-10T12:00:00Z',state:ended?'closed':'active',billing_status:'pending',
+    ended_at:ended?'2026-12-10T12:01:00Z':null,close_reason:ended?'heartbeat_timeout':''
+   });
+   try {
+    await desktop.addInitScript(()=>{
+     window.__BIRDESK_DESKTOP_APP__=true;
+     window.chrome.webview=new EventTarget();
+     window.pairCount=0;window.clearCount=0;
+     window.chrome.webview.postMessage=message=>{
+      if(message==='local-time:clear')window.clearCount++;
+      else if(message.startsWith('local-time:')){
+       window.pairCount++;
+       if(message==='local-time:'+'a'.repeat(64)){
+        const data=window.pairCount===1?'local-time:error':'local-time:ok';
+        window.chrome.webview.dispatchEvent(new MessageEvent('message',{data}));
+       }
+      }
+     };
+    });
+    await desktop.route('**/*',async route=>{
+     const req=route.request(),url=new URL(req.url()),p=url.pathname;
+     if(url.origin!==origin)return route.abort();
+     const send=json=>route.fulfill({json});
+     if(p==='/birdesk/v1/auth/me'||p==='/birdesk/v1/auth/login')return send({
+      user:{id:'T',name:'Demo',is_admin:true},csrf_token:'TEST-CSRF-ONLY',
+      capabilities:{vps_auth_required:false,store_mode:mode}
+     });
+     if(p==='/birdesk/v1/auth/logout')return send({});
+     if(p==='/birdesk/v1/local-time/pair'){
+      pairs++;
+      validCsrf=validCsrf&&req.method()==='POST'&&req.headers()['x-csrf-token']==='TEST-CSRF-ONLY';
+      return send({token:pairs===3?'invalid':'a'.repeat(64)});
+     }
+     const entries=closed?[item(1,60,true),item(2,60)]:[item(1,10),item(2,20)];
+     if(p==='/birdesk/v2/sessions')return send({items:entries});
+     if(p==='/birdesk/v2/reports')return send({summary:{
+      sessions:2,actual_seconds:closed?120:30,technician_clock_seconds:closed?60:20
+     },entries});
+     if(p==='/smartassist/api/meta')return send({shop:{name:'Demo'},states:[],suggestions:{}});
+     if(p==='/smartassist/')return route.fulfill({path:path.join(__dirname,'../index.html')});
+     if(/^\/smartassist\/[a-z-]+\.(js|css)$/.test(p))return route.fulfill({path:path.join(__dirname,'..',path.basename(p))});
+     return route.fulfill({status:404});
+    });
+    await desktop.goto(target);
+    await ui('#localTimeStatus[data-state=error]').waitFor();
+    await ui('#localTimeRetry').click();
+    await ui('#localTimeStatus[data-state=ok]').waitFor();
+    assert.equal(pairs,2);assert.ok(validCsrf);
+    const timers=ui('#sessionCards .session-time strong');
+    await timers.nth(1).waitFor();
+    assert.deepEqual(await timers.allTextContents(),['00:00:10','00:00:20']);
+    await ui('[data-summary=sessions]').waitFor();
+    assert.equal(await ui('[data-summary=sessions]').textContent(),'00:00:30');
+    assert.equal(await ui('[data-summary=technicians]').textContent(),'00:00:20');
+    assert.ok(await desktop.evaluate(()=>![document.documentElement.outerHTML,location.href,
+      JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(x=>x.includes('a'.repeat(64)))));
+    closed=true;
+    await desktop.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await desktop.waitForFunction(()=>document.querySelector('[data-summary=sessions]').textContent==='00:02:00');
+    assert.deepEqual(await timers.allTextContents(),['00:01:00']);
+    assert.match(await ui('#reportContent').textContent(),/Interrotta, ultima conferma/);
+    await ui('#logoutButton').click();
+    await ui('#username').waitFor();
+    assert.equal(await desktop.evaluate(()=>window.clearCount),1);
+    await ui('#username').fill('Demo');await ui('#password').fill('Synthetic fixture');
+    await ui('#loginSubmit').click();
+    await ui('#localTimeStatus[data-state=error]').waitFor();
+    assert.equal(pairs,3);assert.equal(await desktop.evaluate(()=>window.pairCount),2);
+    mode='network';
+    await desktop.reload();
+    await ui('#localTimeStatus[data-state=idle]').waitFor();
+    assert.equal(pairs,3);assert.ok(validCsrf);
+   }finally{await desktop.close();}
   });
   await check('managed directory preserves the matching repair and asks before changing customer',async()=>{
    const prior=session;session='managed';
@@ -510,6 +614,11 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     assert.match(await ui('.lab-metrics').textContent(),/1 h 30 min/);
     await ui('[data-lab-metric="value"]').click();
     assert.equal(await ui('#labPlot i').count(),12);
+    await ui('[data-lab-metric="average"]').click();
+    assert.match(await ui('[data-lab-total="average"] strong').textContent(),/125,00/);
+    assert.match(await ui('[data-lab-slot="1"]').getAttribute('title'),/125,00/);
+    assert.match(await ui('[data-lab-slot="0"]').getAttribute('title'),/—/);
+    assert.match(await ui('.lab-categories').textContent(),/Valore medio/);
     await ui('[data-lab-metric="stay"]').click();
     await ui('[data-lab-slot="1"]').click();
     await ui('[data-lab-slot="28"]').waitFor();
@@ -532,6 +641,55 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     await menus.setViewportSize({width:390,height:844});
     assert.ok(await ui('#reportsView').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
     await menus.setViewportSize({width:1440,height:1000});
+   });
+   await check('workshop year comparison, partial periods, counts, amounts, weighted average and zero reference',async()=>{
+    await ui('[data-lab-level="compare"]').click();
+    await ui('.lab-comparison').filter({hasText:'Anno in corso'}).waitFor();
+    assert.equal(await ui('#labPlot button').count(),6);
+    const choose=async(id,value)=>{
+     await ui(id).selectOption(value);
+     await ui('#labPlot').waitFor();
+    };
+    await choose('#labPeriod','2024');
+    await choose('#labCompareYear','2023');
+    assert.deepEqual(query(reportApi+'/lab'),{period:'2024',compare:'2023'});
+    assert.equal(await ui('#labPlot i').count(),24);
+    assert.match(await ui('.lab-comparison').textContent(),/Anni solari completi/);
+    for (const key of ['opened','delivered','value','average']){
+     await ui('[data-lab-metric="'+key+'"]').click();
+     assert.equal(await ui('#labPlot i').count(),24);
+     assert.equal(await ui('#labTable tbody tr').count(),12);
+    }
+    await ui('#labPlot button').first().click();
+    assert.match(await ui('#labHint').textContent(),/2024.*125,00.*2023.*100,00/);
+    assert.match(await ui('#labTable tbody tr').first().textContent(),/[+]25,00.*[+]25%/);
+    assert.match(await ui('[data-lab-total="average"] strong').textContent(),/146,49/);
+    assert.match(await ui('[data-lab-total="average"] .lab-delta').textContent(),/[+]30,51/);
+    assert.match(await ui('[data-lab-total="delivered"] .lab-delta').textContent(),/[+]39.*[+]39%/);
+    assert.match(await ui('.lab-history').textContent(),/107/);
+    await ui('[data-lang-toggle]:visible').first().click();
+    await ui('.lab-chart h2').filter({hasText:'Monthly comparison'}).waitFor();
+    assert.equal(await ui('[data-lab-metric="average"]').getAttribute('aria-pressed'),'true');
+    await ui('[data-lang-toggle]:visible').first().click();
+    await ui('.lab-chart h2').filter({hasText:'Confronto mensile'}).waitFor();
+    if(process.env.BIRDESK_LAB_COMPARISON_PREVIEW)await menus.screenshot({path:process.env.BIRDESK_LAB_COMPARISON_PREVIEW,fullPage:true,animations:'disabled',style:'.toast{display:none}'});
+    await ui('[data-theme-toggle]:visible').first().click();
+    await menus.setViewportSize({width:390,height:844});
+    assert.ok(await ui('#reportsView').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    if(process.env.BIRDESK_LAB_COMPACT_PREVIEW)await menus.screenshot({path:process.env.BIRDESK_LAB_COMPACT_PREVIEW,fullPage:true,animations:'disabled',style:'.toast{display:none}'});
+    await menus.setViewportSize({width:1440,height:1000});
+    await ui('[data-theme-toggle]:visible').first().click();
+    await ui('#labSwap').click();
+    await ui('.lab-comparison h2').filter({hasText:'2023 rispetto al 2024'}).waitFor();
+    assert.match(await ui('[data-lab-total="average"] .lab-delta').textContent(),/-30,51/);
+    await choose('#labCompareYear','2022');
+    assert.doesNotMatch(await ui('[data-lab-total="average"] .lab-delta').textContent(),/%|NaN|Infinity|—/);
+    await choose('#labCompareYear','2021');
+    assert.equal(await ui('[data-lab-total="average"] .lab-delta').textContent(),'—');
+    await ui('#labToday').click();
+    await ui('.lab-comparison').filter({hasText:'Anno in corso'}).waitFor();
+    await ui('[data-lab-level="month"]').click();await ui('#labPlot').waitFor();
+    assert.equal(query(reportApi+'/lab').compare,undefined);
    });
    await check('customer hours, reporting period, picker, empty results and session assignment',async()=>{
     await nav('customers');await ui('[data-customer-report="C1"]').click();

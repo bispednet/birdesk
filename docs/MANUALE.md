@@ -2,7 +2,7 @@
 
 SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle postazioni dei clienti. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
 
-**SmartAssist 2.0.0-rc.12 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.10. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Per questo aggiornamento puoi tenere Technician e Lite alla rc.10.
+**SmartAssist 2.0.0-rc.13 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
 
 | Se devi… | Apri |
 | --- | --- |
@@ -18,9 +18,9 @@ SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle
 
 ### Scegliere la postazione
 
-| Configurazione | Come si lavora | Teleassistenza nella rc.12 |
+| Configurazione | Come si lavora | Teleassistenza nella rc.13 |
 | --- | --- | --- |
-| **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | In **Teleassistenza** scegli **Apri Technician qui** per usare la console all’interno del gestionale. Annota il lavoro nella scheda. |
+| **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | In **Teleassistenza** scegli **Apri Technician qui** per usare la console all’interno del gestionale. Accedi sul PC del tecnico per attivare il conteggio locale. |
 | **SmartAssist in rete LAN** | Un solo PC ospita l’archivio. Sulle altre postazioni configura l’indirizzo del negozio in Technician. | Il PC che ospita SmartAssist Desktop include il client. Le postazioni che usano il browser necessitano di Technician locale. |
 | **Birdesk Server integrato**, chiamato anche monolite | Apri il gestionale del server integrato con l’account assegnato. | Rubrica dei dispositivi registrati, richieste e tempi confermati dagli eventi di connessione. |
 
@@ -113,12 +113,20 @@ Nel campo dell’importo totale inserisci il prezzo **prima** di sottrarre l’a
 2. Se il cliente ha un ID, in **Interventi** o **Clienti** scegli **Teleassistenza** sotto il nome. Altrimenti entra nella scheda cliente. Controlla il cliente e l’eventuale numero scheda. Per una chiamata occasionale usa la sezione **Teleassistenza** o **Alt + R**.
 3. Nel campo **ID Birdesk del PC** inserisci l’ID. In Store sono previste da 6 a 16 cifre. Puoi incollare il messaggio standard copiato da Lite. Il modulo ne trattiene solo l’ID.
 4. Premi **Connetti con ID** oppure scegli **Apri Technician qui** per cercare il dispositivo in rubrica. Nel browser il pulsante rapido è **Apri Technician**. Nel browser conferma, se richiesto, l’apertura dell’applicazione esterna. Completa l’accesso nella finestra di Technician e inserisci lì l’eventuale password. Il messaggio che Windows ha ricevuto la richiesta conferma solo il passaggio a Windows. Verifica in Technician che il desktop remoto sia effettivamente aperto.
-5. Usa **Torna agli interventi** o **Torna ai clienti** per ritrovare la riga di partenza. Se la riga non è più visibile, ritrovala con la ricerca. In Store locale o LAN annota attività e durata nella scheda. **Nuovo collegamento** azzera il modulo e il riferimento alla scheda.
+5. Usa **Torna agli interventi** o **Torna ai clienti** per ritrovare la riga di partenza. Se la riga non è più visibile, ritrovala con la ricerca. In LAN annota attività e durata nella scheda. **Nuovo collegamento** azzera il modulo e il riferimento alla scheda.
 6. Per assistere un altro PC avvia un nuovo collegamento e controlla l’ID nella rispettiva finestra. Per terminare l’assistenza **disconnettiti in Technician**. Tornare all’elenco, azzerare il modulo o chiudere SmartAssist lascia aperti i desktop remoti.
 
 Per la gestione del servizio Birdesk, dell’icona di Windows e delle password fisse consulta la [guida ai client Windows](BIRDESK-WINDOWS.md).
 
-### Quando il server registra le sessioni
+### Registrare le ore su questo PC
+
+1. Apri **SmartAssist Desktop** in modalità Standalone e accedi con il tuo utente. In **Teleassistenza** verifica la dicitura **Technician associato su questo PC**. Per altri turni o account Windows ripeti l’accesso con l’utente corretto.
+2. Puoi usare la console inclusa oppure avviare **Technician rc.13** direttamente con lo stesso profilo Windows. La finestra del gestionale può restare chiusa. Lascia attivo il servizio SmartAssist locale sulla porta standard 8095. L’accesso dura fino a 12 ore, oppure fino a 30 giorni con l’opzione per ricordarlo. **Esci** interrompe l’associazione per i nuovi collegamenti.
+3. Il tempo inizia quando riesce l’accesso al desktop con ID Birdesk numerico. L’attesa, le password rifiutate e i trasferimenti di file aperti da soli sono esclusi. La rubrica assegna il cliente in quel momento. Se manca un collegamento in rubrica, dal report puoi associare la singola sessione anche più tardi.
+4. Ogni sessione aggiorna la propria durata ogni 10 secondi. Alla disconnessione Technician invia la durata finale, in secondi. Una riconnessione apre una nuova riga. Due collegamenti da 20 minuti sovrapposti per 5 valgono 40 minuti sui PC e 35 minuti del tecnico.
+5. Se Technician termina in modo anomalo, dopo circa due minuti di silenzio il servizio chiude la riga all’ultima conferma ricevuta. Verifica le righe interrotte prima di addebitarle. Se il servizio è fermo durante un collegamento la registrazione può mancare o essere incompleta. Il relay non conserva una copia da recuperare.
+
+### Quando il server integrato registra le sessioni
 
 Sul server integrato il dispositivo deve essere già registrato. Nella **Rubrica dispositivi** cerca la postazione e premi **Usa ID** per compilare il modulo. **Attività recente** indica l’ultima presenza rilevata. Il pulsante **⋯** apre nome e note del dispositivo.
 
@@ -131,7 +139,7 @@ Nella rc.10, se stai compilando una richiesta dalla scheda e scegli un dispositi
 
 ### Ore di teleassistenza
 
-In **Teleassistenza**, sotto il modulo con l’ID del PC, **Ore di teleassistenza** mostra le sessioni registrate nel periodo. In Store locale e LAN l’apertura diretta di Technician non alimenta il timer. Sul server integrato il tecnico consulta le proprie attività e l’amministratore può verificare i totali della squadra.
+In **Teleassistenza**, sotto il modulo con l’ID del PC, **Ore di teleassistenza** mostra le sessioni registrate nel periodo. Il conteggio locale richiede l’associazione sul PC del tecnico. La sola modalità LAN non registra i collegamenti diretti. Sul server integrato il tecnico consulta le proprie attività e l’amministratore può verificare i totali della squadra.
 
 1. Imposta **Dal**, **Al** ed eventualmente **Cliente**. Premi **Aggiorna report**. Controlla il riepilogo per cliente e per tecnico.
 2. Distingui il **tempo verificato** dalle connessioni, il **tempo di calendario senza sovrapposizioni** e i **minuti da addebitare**. Due collegamenti simultanei possono dare un totale di sessione superiore al tempo di calendario.
@@ -141,8 +149,11 @@ In **Teleassistenza**, sotto il modulo con l’ID del PC, **Ore di teleassistenz
 
 ## Report laboratorio
 
-Scegli **Anno**, **Mese** o **Giorno**. Le colonne del grafico mostrano rispettivamente i mesi, i giorni o le ore. Le frecce cambiano il periodo. Con **Periodo corrente** torni a oggi. Puoi confrontare il numero di schede, il valore e la permanenza media, aprire **Dati del grafico** per consultare i numeri e scorrere fino al dettaglio per tipo di apparato.
+Scegli **Anno**, **Mese** o **Giorno**. Le colonne del grafico mostrano rispettivamente i mesi, i giorni o le ore. Le frecce cambiano il periodo. Con **Periodo corrente** torni a oggi. Puoi confrontare il numero di schede, il valore, la media per consegna e la permanenza media, aprire **Dati del grafico** per consultare i numeri e scorrere fino al dettaglio per tipo di apparato.
 
+Con **Confronta anni** scegli anno e riferimento. Le due serie mensili usano la stessa scala. I riepiloghi mostrano differenza e variazione percentuale. Se scegli l’anno in corso, entrambe le serie si fermano al giorno corrispondente a oggi. In assenza di una base utile la percentuale non è calcolabile.
+
+- Il **valore medio** divide il valore consegnato per tutte le consegne del periodo, comprese quelle gratuite. Un trattino indica che mancano consegne da cui calcolare la media.
 - Gli **ingressi** seguono la data di presa in carico. Le **consegne** seguono la data di chiusura. Una scheda accettata a gennaio e consegnata a febbraio compare nei rispettivi mesi.
 - Il **valore consegnato** somma gli importi finali delle schede consegnate. Gli acconti fanno già parte del totale. Per l’incasso effettivo consulta la contabilità.
 - La **permanenza media** usa il tempo trascorso fra ingresso e consegna per le schede con entrambe le date attendibili. Comprende le ore di chiusura del negozio.
@@ -215,7 +226,7 @@ Il servizio SmartAssist rende disponibile il gestionale. Fermarlo o riavviarlo i
 | Un collega ha modificato la scheda | Conserva le modifiche della bozza ancora aperta. Riapri la scheda, confronta le versioni e salva solo le variazioni necessarie. |
 | La connessione cade durante un salvataggio | Alla riconnessione verifica se la scheda o la modifica esiste già, prima di reinviare. Se l’uscita non è confermata riprova la disconnessione. |
 | Technician non si apre | Se è aperto Lite o un client precedente, termina le sessioni prima di chiuderlo e riprova. Controlla la versione installata in **Aiuto**. Per la postazione web controlla l’associazione con Technician sul PC del tecnico. |
-| Il desktop è visibile ma il report è vuoto | Controlla modalità del negozio, periodo e account. Store locale e LAN non misurano il tempo di una connessione diretta. |
+| Il desktop è visibile ma il report è vuoto | Controlla modalità del negozio, periodo e account. Su Standalone verifica versione di Technician, servizio attivo e associazione in Teleassistenza prima della connessione. In LAN la registrazione locale non è disponibile. |
 | Il programma propone un aggiornamento | Confronta la versione installata con quella pubblicata. Se usi una build di laboratorio, chiedi al sistemista quale pacchetto adottare prima di sostituirla. |
 
 Per segnalare un problema annota versione, modalità, sezione, ora e messaggio. Ometti dati dei clienti, codici di accesso e immagini di schede o ricevute. Per preparare una postazione nuova consulta [Installazione](INSTALLAZIONE.md).

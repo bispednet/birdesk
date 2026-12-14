@@ -86,6 +86,8 @@ pub struct Remote<T: InvokeUiSession> {
     last_update_jobs_status: (Instant, HashMap<i32, u64>),
     // Set after PeerInfo for this round, not when the transport connects.
     is_connected: bool,
+    #[cfg(all(windows, not(feature = "birdesk-lite")))]
+    local_time: Option<crate::birdesk_local_time::Session>,
     // Whether the scheduled initial snapshot may still be sent.
     // The connection loop clears this when handling its result or a live clipboard update.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -140,6 +142,8 @@ impl<T: InvokeUiSession> Remote<T> {
             timer: crate::rustdesk_interval(time::interval(SEC30)),
             last_update_jobs_status: (Instant::now(), Default::default()),
             is_connected: false,
+            #[cfg(all(windows, not(feature = "birdesk-lite")))]
+            local_time: None,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             initial_clipboard_pending: false,
             first_frame: false,
@@ -425,6 +429,8 @@ impl<T: InvokeUiSession> Remote<T> {
                         }
                     }
                 }
+                #[cfg(all(windows, not(feature = "birdesk-lite")))]
+                drop(self.local_time.take());
                 log::debug!("Exit io_loop of id={}", self.handler.get_id());
                 // Stop client audio server.
                 if let Some(s) = self.stop_voice_call_sender.take() {
@@ -1754,6 +1760,13 @@ impl<T: InvokeUiSession> Remote<T> {
                         }
                     }
                     Some(login_response::Union::PeerInfo(pi)) => {
+                        // Only the first successful desktop login starts the clock.
+                        // Each reconnect gets its own Remote and accounting session.
+                        #[cfg(all(windows, not(feature = "birdesk-lite")))]
+                        if !self.is_connected && self.handler.is_default() {
+                            self.local_time =
+                                crate::birdesk_local_time::Session::start(&self.handler.get_id());
+                        }
                         let peer_version = pi.version.clone();
                         let peer_platform = pi.platform.clone();
                         self.set_peer_info(&pi);

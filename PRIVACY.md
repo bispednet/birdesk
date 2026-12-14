@@ -61,6 +61,8 @@ Pagine ufficiali:
 - Termini d'uso: https://rd.bisped.net/terms.php
 
 ### 2. Telemetria, statistiche e tracciamento
+- **Ore di teleassistenza in locale**. Su Windows Standalone, l’accesso a SmartAssist Desktop associa il profilo Windows all’operatore. Technician comunica al servizio locale l’ID Birdesk del PC assistito, un identificativo casuale del collegamento, inizio e durata. L’archivio del negozio conserva i tempi per operatore e l’eventuale collegamento con il cliente. La registrazione funziona anche con la finestra del gestionale chiusa. Usa Esci al cambio turno. Questa funzione non trasmette le ore al relay e non registra schermate o password.
+
 - **Zero telemetria**: Birdesk Lite, Birdesk Technician e SmartAssist non includono sistemi di analisi, tracciamento comportamentale, beacon pubblicitari o invii automatici nascosti.
 - **Nessun caricamento silenzioso**: il software non legge né invia file personali, credenziali o database senza un'azione esplicita dell'utente.
 

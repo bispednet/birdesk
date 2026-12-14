@@ -125,12 +125,61 @@ async function run() {
           assert.equal(await ui('details.lab-table tbody tr').count(),level==='year'?12:level==='day'?24:new Date(new Date().getFullYear(),new Date().getMonth()+1,0).getDate());
           await ui('[data-lab-metric="stay"]').click();
           await ui('[data-lab-metric="value"]').click();
+          await ui('[data-lab-metric="average"]').click();
+          assert.equal(await ui('[data-lab-total="average"] strong').textContent(),'—');
         }
+        console.log('Year comparison for the same elapsed months, including the open intake');
+        await ui('[data-lab-level="compare"]').click();
+        await ui('.lab-comparison').waitFor();
+        const month=Number(new Intl.DateTimeFormat('it-IT',{month:'numeric',timeZone:'Europe/Rome'}).format(new Date()));
+        await ui('[data-lab-metric="opened"]').click();
+        assert.equal(await ui('#labPlot i').count(),month*2);
+        assert.equal(await ui('[data-lab-total="opened"] strong').textContent(),'1');
+        assert.equal(await ui('[data-lab-total="opened"] .lab-delta').textContent(),'+1');
+        await ui('[data-lab-metric="average"]').click();
+        assert.equal(await ui('[data-lab-total="average"] .lab-delta').textContent(),'—');
       }
       if(name==='remote'){
         await ui('#remoteIdHelp').waitFor();
         await ui('#remoteHours').waitFor();
         assert.ok(await page.evaluate(()=>document.querySelector('#remoteIdHelp').getBoundingClientRect().bottom<=document.querySelector('#remoteHours').getBoundingClientRect().top));
+        console.log('Standalone sessions, simultaneous connections and separate technician time');
+        const api=page.context().request;
+        const auth=await (await api.get(url+'/birdesk/v1/auth/me')).json();
+        const pairing=await api.post(url+'/birdesk/v1/local-time/pair',{
+          headers:{Origin:url,'x-csrf-token':auth.csrf_token},data:{}
+        });
+        assert.equal(pairing.status(),200);
+        const {token}=await pairing.json();
+        const started=Math.floor(Date.now()/1000)-65;
+        const send=async (session_id,device_id,offset,kind,seconds)=>{
+          const response=await fetch(url+'/birdesk/v1/local-time/events',{
+            method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            body:JSON.stringify({session_id,device_id,kind,started_at:started+offset,elapsed_ms:seconds*1000})
+          });
+          assert.equal(response.status,204);
+        };
+        const a=randomUUID(), b=randomUUID();
+        const pc1=(kind,seconds)=>send(a,'012345678',0,kind,seconds);
+        const pc2=(kind,seconds)=>send(b,'987654321',20,kind,seconds);
+        await Promise.all([pc1('start',0),pc2('start',0)]);
+        await Promise.all([pc1('heartbeat',30),pc2('heartbeat',20)]);
+        await page.waitForFunction(()=>document.querySelector('#sessionCount')?.textContent==='2');
+        await page.waitForFunction(()=>[...document.querySelectorAll('#sessionCards .session-time strong')]
+          .map(n=>n.textContent).sort().join(',')==='00:00:20,00:00:30');
+        await pc1('end',40);
+        await page.waitForFunction(()=>document.querySelector('#sessionCount')?.textContent==='1');
+        await pc2('end',40);
+        await page.waitForFunction(()=>document.querySelector('#sessionCount')?.textContent==='0');
+        await ui('#reportForm').evaluate(form=>form.requestSubmit());
+        await page.waitForFunction(()=>document.querySelector('[data-summary=sessions]')?.textContent==='00:01:20'
+          && document.querySelector('[data-summary=technicians]')?.textContent==='00:01:00');
+        const totals=await (await api.get(url+'/birdesk/v2/reports')).json();
+        assert.equal(totals.entries.length,2);
+        assert.ok(totals.entries.every(r=>r.state==='closed' && r.actual_seconds===40));
+        assert.equal(totals.summary.unassociated_seconds,40);
+        assert.equal(totals.summary.billable_minutes,0);
+        assert.ok(totals.entries.find(r=>r.device_id==='012345678').customer_id);
       }
     }
     await ui('#securityButton').click();

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 #[derive(Deserialize)]
 pub(crate) struct LabFilter {
     period: String,
+    compare: Option<String>,
 }
 
 struct Period {
@@ -45,6 +46,29 @@ impl Period {
             slots,
         })
     }
+
+    fn years(a: &str, b: &str, today: NaiveDate) -> Option<(Self, Self)> {
+        if a.len() != 4 || b.len() != 4 || a == b {
+            return None;
+        }
+        let (mut current, mut reference) = (Self::parse(a)?, Self::parse(b)?);
+        let latest = current.from.year().max(reference.from.year());
+        if latest > today.year() {
+            return None;
+        }
+        // Compare both years up to the same calendar day, regardless of which
+        // one the operator has selected first. Clamp Feb 29 in a common year.
+        if latest == today.year() {
+            for p in [&mut current, &mut reference] {
+                let year = p.from.year();
+                let last = today
+                    .with_year(year)
+                    .or_else(|| NaiveDate::from_ymd_opt(year, 2, 28))?;
+                p.until = last.succ_opt()?;
+            }
+        }
+        Some((current, reference))
+    }
 }
 
 #[derive(Default, Serialize)]
@@ -52,6 +76,7 @@ struct Metrics {
     opened: i64,
     delivered: i64,
     value_cents: i64,
+    average_cents: Option<i64>,
     stay_seconds: i64,
     measured: i64,
 }
@@ -61,6 +86,13 @@ impl Metrics {
         self.opened += row.opened;
         self.delivered += row.delivered;
         self.value_cents += row.value_cents;
+        // Divide the aggregate once, including zero-value deliveries. Missing
+        // deliveries have no average. Avoid a mean of rounded category means.
+        self.average_cents = (self.delivered > 0).then(|| {
+            let count = i128::from(self.delivered);
+            let cents = i128::from(self.value_cents);
+            ((cents + cents.signum() * (count / 2)) / count) as i64
+        });
         self.stay_seconds += row.stay_seconds;
         self.measured += row.measured;
     }
@@ -68,8 +100,17 @@ impl Metrics {
 
 #[derive(Serialize)]
 pub(crate) struct LabReport {
-    period: String,
     excluded_history: i64,
+    #[serde(flatten)]
+    series: Series,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comparison: Option<Series>,
+}
+
+#[derive(Serialize)]
+struct Series {
+    period: String,
+    through: NaiveDate,
     summary: Metrics,
     timeline: Vec<Metrics>,
     by_category: BTreeMap<String, Metrics>,
@@ -82,13 +123,43 @@ impl SmartAssist {
         if user.id.trim().is_empty() {
             return Err(Error::Forbidden);
         }
-        let p = Period::parse(&q.period)
-            .ok_or_else(|| Error::Validation("Periodo di laboratorio non valido".into()))?;
+        let (period, reference) = if let Some(year) = q.compare {
+            let today = chrono::Utc::now()
+                .with_timezone(&chrono_tz::Europe::Rome)
+                .date_naive();
+            let (a, b) = Period::years(&q.period, &year, today).ok_or_else(|| {
+                Error::Validation("Scegli due anni distinti, fino all’anno corrente".into())
+            })?;
+            (a, Some((year, b)))
+        } else {
+            (
+                Period::parse(&q.period)
+                    .ok_or_else(|| Error::Validation("Periodo di laboratorio non valido".into()))?,
+                None,
+            )
+        };
+        // Both series and the archive count share the same read snapshot.
         let mut tx = self.pool.begin().await?;
         let excluded_history = sqlx::query_scalar(
             "SELECT count(*) FROM repair_history_baseline b
              WHERE NOT EXISTS (SELECT 1 FROM repair_history_reopens h WHERE h.repair_id=b.repair_id)"
         ).fetch_one(&mut *tx).await?;
+        let series = Series::read(&mut tx, q.period, period).await?;
+        let comparison = match reference {
+            Some((year, p)) => Some(Series::read(&mut tx, year, p).await?),
+            None => None,
+        };
+        tx.commit().await?;
+        Ok(LabReport {
+            excluded_history,
+            series,
+            comparison,
+        })
+    }
+}
+
+impl Series {
+    async fn read(tx: &mut sqlx::SqliteConnection, period: String, p: Period) -> Result<Self> {
         // Never use the archive conversion date for delivery or stay time.
         // Count only completed jobs towards value. The final amount already
         // includes any deposit, so do not sum advances or quotes again.
@@ -117,10 +188,9 @@ impl SmartAssist {
             FROM events GROUP BY category,slot"
         ).bind(p.from.to_string()).bind(p.until.to_string()).bind(p.format)
          .fetch_all(&mut *tx).await?;
-        tx.commit().await?;
-        let mut report = LabReport {
-            period: q.period,
-            excluded_history,
+        let mut report = Series {
+            period,
+            through: p.until - chrono::Days::new(1),
             summary: Metrics::default(),
             timeline: (0..p.slots).map(|_| Metrics::default()).collect(),
             by_category: BTreeMap::new(),
@@ -134,6 +204,7 @@ impl SmartAssist {
                 value_cents: row.try_get("cents")?,
                 stay_seconds: row.try_get("seconds")?,
                 measured: row.try_get("measured")?,
+                ..Metrics::default()
             };
             let entry = report
                 .timeline
@@ -148,5 +219,22 @@ impl SmartAssist {
                 .add(&stats);
         }
         Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comparison_cuts_both_years_at_today_including_leap_day() {
+        let today = NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
+        let (a, b) = Period::years("2023", "2024", today).unwrap();
+        assert_eq!(a.until.to_string(), "2023-03-01");
+        assert_eq!(b.until.to_string(), "2024-03-01");
+        let (a, b) = Period::years("2024", "2021", today.with_day(12).unwrap()).unwrap();
+        assert_eq!(a.until.to_string(), "2024-02-13");
+        assert_eq!(b.until.to_string(), "2021-02-13");
+        assert!(Period::years("2025", "2023", today).is_none());
     }
 }

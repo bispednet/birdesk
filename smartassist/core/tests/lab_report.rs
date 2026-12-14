@@ -69,6 +69,11 @@ async fn separate_periods_categories_durations_and_permissions() {
         "2024-2",
         "2024-01-01T10",
         "0000",
+        "2024&compare=2024",
+        "2024&compare=2023-02",
+        "2024-01&compare=2023",
+        "2024&compare=9998",
+        "2024&compare=abc",
     ] {
         assert_eq!(get(&app, p).await.0, StatusCode::BAD_REQUEST);
     }
@@ -81,6 +86,10 @@ async fn separate_periods_categories_durations_and_permissions() {
     assert_eq!(r["summary"]["opened"], 2);
     assert_eq!(r["summary"]["delivered"], 2);
     assert_eq!(r["summary"]["value_cents"], 4829);
+    assert_eq!(r["summary"]["average_cents"], 2415);
+    assert_eq!(r["timeline"][0]["average_cents"], 3429);
+    assert_eq!(r["by_category"]["Tablet"]["average_cents"], 1400);
+    assert!(r.get("comparison").is_none());
     assert_eq!(r["summary"]["stay_seconds"], 13800);
     assert_eq!(r["summary"]["measured"], 2);
     assert_eq!(r["by_category"]["Tablet"]["opened"], 2);
@@ -92,7 +101,33 @@ async fn separate_periods_categories_durations_and_permissions() {
     assert_eq!(r["timeline"].as_array().unwrap().len(), 24);
     assert_eq!(r["timeline"][17]["opened"], 2);
     assert_eq!(r["timeline"][18]["delivered"], 1);
+    assert_eq!(r["timeline"][18]["average_cents"], 1400);
     assert_eq!(get(&app, "2026").await.1["summary"]["value_cents"], 0);
+
+    // A free repair is still a delivery. The annual average must be weighted
+    // across different months and device categories, with one final rounding.
+    sqlx::raw_sql(
+        "UPDATE repairs SET state_id=700,total_amount=0 WHERE id='c';
+         INSERT INTO repair_lifecycle VALUES ('c','2024-02-29 19:45:00');",
+    )
+    .execute(app.pool())
+    .await
+    .unwrap();
+    let (status, r) = get(&app, "2024&compare=2023").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!r.to_string().contains("PrivateExample"));
+    assert_eq!(r["through"], "2024-12-31");
+    assert_eq!(r["summary"]["average_cents"], 1610);
+    assert_eq!(r["timeline"][1]["average_cents"], 700);
+    assert_eq!(r["comparison"]["period"], "2023");
+    assert_eq!(r["comparison"]["through"], "2023-12-31");
+    assert_eq!(r["comparison"]["timeline"][11]["opened"], 1);
+    assert_eq!(r["comparison"]["summary"]["delivered"], 0);
+    assert_eq!(r["comparison"]["summary"]["average_cents"], Value::Null);
+    assert_eq!(
+        get(&app, "2024-02-29").await.1["timeline"][19]["average_cents"],
+        0
+    );
 }
 
 #[tokio::test]
@@ -116,6 +151,11 @@ async fn administrative_closure_never_counts_and_reopen_starts_new_stay() {
     assert_eq!(r["summary"]["opened"], 0);
     assert_eq!(r["summary"]["delivered"], 0);
     assert_eq!(r["excluded_history"], 1);
+    let comparison = get(&app, &format!("{year}&compare=2019")).await.1;
+    assert_eq!(comparison["excluded_history"], 1);
+    assert_eq!(comparison["through"], now.date_naive().to_string());
+    assert_eq!(comparison["comparison"]["summary"]["delivered"], 0);
+    assert_eq!(comparison["comparison"]["summary"]["value_cents"], 0);
     app.set_repair_status(&tech(), "a", 100).await.unwrap();
     app.set_repair_status(&tech(), "a", 700).await.unwrap();
     let r = get(&app, &year).await.1;

@@ -36,7 +36,7 @@
 #include "release_version.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.12"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.13"
 #endif
 
 namespace {
@@ -401,6 +401,31 @@ std::wstring GetLocalAppDataDir() {
         return sa;
     }
     return g_cfg.appDir;
+}
+
+// A per-Windows-user event capability. It cannot open SmartAssist or read any
+// records. Replace atomically so concurrent Technician launches see a complete key.
+bool WriteLocalTimeKey(const std::wstring& value) {
+    const auto dir = GetLocalAppDataDir();
+    if (dir.empty() || dir == g_cfg.appDir) return false;
+    const auto file = dir + L"\\local-time.key";
+    if (value == L"clear") {
+        return DeleteFileW(file.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
+    }
+    if (value.size() != 64 || value.find_first_not_of(L"0123456789abcdef") != std::wstring::npos)
+        return false;
+    const auto temp = file + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64());
+    HANDLE out = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE) return false;
+    std::string bytes(value.begin(), value.end());
+    DWORD written = 0;
+    bool ok = WriteFile(out, bytes.data(), 64, &written, nullptr) && written == 64;
+    SecureZeroMemory(&bytes[0], bytes.size());
+    CloseHandle(out);
+    if (ok && MoveFileExW(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        return true;
+    DeleteFileW(temp.c_str());
+    return false;
 }
 
 void LoadConfig() {
@@ -1056,6 +1081,18 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
             [onRecovery](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR raw = nullptr;
                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                    if (wcsncmp(raw, L"local-time:", 11) == 0) {
+                        LPWSTR source = nullptr;
+                        const bool local = SUCCEEDED(args->get_Source(&source)) && source &&
+                            std::wstring(source).find(L"http://127.0.0.1:8095/smartassist/") == 0 &&
+                            IsTrustedSmartAssistOrigin(sender);
+                        CoTaskMemFree(source);
+                        const bool ok = local && WriteLocalTimeKey(raw + 11);
+                        SecureZeroMemory(raw, wcslen(raw) * sizeof(wchar_t));
+                        CoTaskMemFree(raw);
+                        sender->PostWebMessageAsString(ok ? L"local-time:ok" : L"local-time:error");
+                        return S_OK;
+                    }
                     if (wcsncmp(raw, L"recovery:", 9) == 0) {
                         const std::wstring request(raw);
                         CoTaskMemFree(raw);

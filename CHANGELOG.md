@@ -1,5 +1,12 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist e Birdesk Technician 2.0.0-rc.13 — 2026-12-14
+
+- Su Windows Standalone, dopo l’accesso a SmartAssist Desktop, Technician integrato e autonomo registrano ogni accesso desktop riuscito. Il report distingue il totale delle connessioni dal tempo senza sovrapposizioni per tecnico.
+- La rubrica attribuisce il cliente all’inizio della sessione. Le connessioni senza un abbinamento si possono associare successivamente. L’addebito richiede ancora verifica e conferma.
+- Report laboratorio mostra il valore medio per consegna e confronta due anni per mese con grafici, importi e differenze percentuali. Lo storico importato resta separato.
+- Aggiorna anche la copia autonoma di Technician. Lite rimane alla rc.10. La modalità LAN non abilita la registrazione locale.
+
 ## SmartAssist 2.0.0-rc.12 — 2026-12-14
 
 - Clienti mostra il totale dei risultati, la pagina corrente, la ricerca e i filtri combinabili. I gruppi segnalati in una revisione si possono consultare per codice.

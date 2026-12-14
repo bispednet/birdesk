@@ -144,6 +144,12 @@ const AUTH_SCHEMA_SQL: &[&str] = &[
         created INTEGER NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)",
+    "CREATE TABLE IF NOT EXISTS local_time_keys (
+        digest TEXT PRIMARY KEY,
+        session_id TEXT UNIQUE REFERENCES sessions(id) ON DELETE SET NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires INTEGER NOT NULL
+    )",
     "CREATE TABLE IF NOT EXISTS challenges (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -352,6 +352,29 @@ html[data-theme="dark"] #customerDeviceLinks [data-unlink-device]{color:#ff858a}
 #remoteHours{scroll-margin-top:100px;min-width:0}
 #remoteHours .section-heading{margin-bottom:13px}
 #remoteHours .local-hours{margin-block:0 16px}
+.local-time-panel{display:flex;align-items:center;gap:14px;padding:16px 20px;margin-bottom:20px}
+.local-time-panel svg{flex:none;color:var(--text-secondary)}
+.local-time-panel [role="status"]{flex:1}
+.local-time-panel p,#localCustomerHint{font-size:13px;line-height:1.55;color:var(--text-secondary);margin-top:5px}
+#localTimeStatus::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--text-secondary);margin-right:8px}
+#localTimeStatus[data-state="ok"]::before{background:var(--success)}
+#localTimeStatus[data-state="error"]::before{background:var(--warning)}
+#remoteHours .session-card{min-width:0;overflow-wrap:anywhere}
+#remoteHours .session-top,#remoteHours .session-meta,#remoteHours .session-time{flex-wrap:wrap}
+#remoteHours .session-time{margin:12px 0}
+#remoteHours .session-meta{margin:0}
+#remoteHours .session-meta .text-button{font-size:13px;color:var(--text-primary);text-decoration:underline}
+#remoteHours .session-id,#remoteHours .session-time span,#remoteHours .session-meta,#sessionSync{font-size:12px;color:var(--text-secondary)}
+#remoteHours .metric small{font-size:12px;line-height:1.45}
+#remoteHours .metric strong{font-variant-numeric:tabular-nums}
+@media(max-width:600px){
+  .local-time-panel{align-items:flex-start;flex-wrap:wrap}
+  .local-time-panel [role="status"]{flex-basis:70%}
+  .local-time-panel button{width:100%}
+  #remoteHours .local-hours .section-heading{align-items:start;flex-direction:column;gap:5px}
+  #sessionSync{max-width:none;text-align:left}
+  #remoteHours .metric strong{font-size:clamp(17px,5vw,23px)}
+}
 #remoteHours .report-controls form{flex-wrap:wrap}
 #remoteHours .report-breakdowns>.breakdown{min-width:0;max-width:100%}
 #remoteHours .report-controls .form-group{min-width:0}
@@ -364,14 +387,25 @@ html[data-theme="light"] #reportsView{--lab-a:#2559b6;--lab-b:#04795f}
 .lab-controls,.lab-toggle,.lab-stepper,.lab-legend,.lab-legend span{display:flex;align-items:center}
 .lab-controls{justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:20px}
 .lab-toggle,.lab-stepper{gap:4px;max-width:100%}
-.lab-toggle{background:var(--bg-secondary);padding:4px;border:1px solid var(--border);border-radius:11px}
+.lab-toggle{background:var(--bg-secondary);padding:4px;border:1px solid var(--border);border-radius:11px;flex-wrap:wrap}
 .lab-toggle button{background:transparent;color:var(--text-secondary);border:0;font:inherit;font-weight:600;font-size:13px;border-radius:7px;padding:8px 15px;cursor:pointer}
 .lab-toggle button:hover{color:var(--text-primary)}
 .lab-toggle button[aria-pressed=true]{background:var(--primary);color:#fff}
 .lab-stepper input{width:205px;text-align:center;padding:7px 10px;max-width:100%;border-radius:8px;min-width:0}
 .lab-stepper input,.lab-stepper .btn{min-height:42px}
 .lab-stepper .btn{padding:9px 14px}
-.lab-metrics{margin:0 0 16px}
+.lab-years,.lab-years label,.lab-comparison{display:flex;align-items:center;gap:10px;color:var(--text-secondary)}
+.lab-years label{font-size:13px}
+.lab-years select{width:auto;min-width:94px;font-variant-numeric:tabular-nums}
+.lab-years .btn{font-size:18px;padding:4px 11px}
+.lab-comparison{gap:6px 16px;flex-wrap:wrap;font-size:13px;margin:6px 0 16px}
+.lab-comparison h2{color:var(--text-primary);font-size:18px}
+.lab-metrics{margin:0 0 16px;grid-template-columns:repeat(5,minmax(0,1fr))}
+.lab-metrics.lab-pair{grid-template-columns:repeat(4,minmax(0,1fr))}
+.lab-metrics .metric{padding:18px;gap:8px;font-variant-numeric:tabular-nums}
+#reportsView .lab-pair .metric strong{color:var(--lab-a)}
+#reportsView .lab-pair .metric small{color:var(--lab-b);font-size:14px}
+.lab-delta{font-weight:600;color:var(--text-primary);font-size:14px;border-top:1px solid var(--border);padding-top:10px;margin-top:auto}
 .lab-metrics .metric span{font-size:13px;font-weight:600}
 .lab-metrics .metric small{font-size:12px;line-height:1.55}
 .lab-table tbody td,.lab-table tbody th{font-size:13px}
@@ -407,12 +441,19 @@ html[data-theme="light"] #reportsView{--lab-a:#2559b6;--lab-b:#04795f}
 .lab-table tbody th{color:var(--text-primary);font-weight:600;text-transform:none;letter-spacing:normal;overflow-wrap:anywhere;white-space:normal;max-width:300px}
 .lab-split{display:flex;overflow:hidden;margin-top:8px;height:5px;border-radius:4px;background:var(--border);min-width:75px}
 .lab-split i{display:block;background:var(--lab-a)}
+@media(max-width:1050px){
+ .lab-metrics{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .lab-metrics:not(.lab-pair) .metric{grid-column:span 2}
+ .lab-metrics:not(.lab-pair) .metric:nth-last-child(-n+2){grid-column:span 3}
+}
 @media(max-width:850px){
  .lab-chart>.section-heading,.lab-categories>.section-heading{padding:16px}
  #labPlot{margin:4px 16px}
  .lab-toggle button{padding:8px 11px;font-size:12px}
  .lab-legend output{width:100%;min-height:20px}
- .lab-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .lab-metrics.lab-pair,.lab-metrics:not(.lab-pair){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .lab-metrics:not(.lab-pair) .metric,.lab-metrics:not(.lab-pair) .metric:nth-last-child(-n+2){grid-column:auto}
+ .lab-metrics:not(.lab-pair) .metric:last-child{grid-column:1/-1}
  #remoteHours .report-controls form{grid-template-columns:1fr 1fr}
  #remoteHours .report-breakdowns{grid-template-columns:minmax(0,1fr)}
  #remoteHours .report-controls .report-customer{grid-column:1/-1}
@@ -420,7 +461,15 @@ html[data-theme="light"] #reportsView{--lab-a:#2559b6;--lab-b:#04795f}
 @media(max-width:570px){
  .lab-stepper,.lab-toggle{width:100%}
  .lab-stepper input,.lab-toggle button{flex:1}
- .lab-toggle button{padding:8px 6px}
+ .lab-toggle button{padding:8px 6px;min-height:38px}
+ .lab-controls .lab-toggle button:last-child{flex-grow:1.75}
+ .lab-chart .lab-toggle button{flex:1 1 43%}
+ .lab-bars.lab-months{gap:0}
+ .lab-months button small{font-size:10px}
+ .lab-months button i{width:34%}
+ .lab-years{align-items:flex-end;width:100%}
+ .lab-years label{flex:1;align-items:stretch;flex-direction:column;gap:5px}
+ .lab-years select{min-width:0;width:100%;padding-inline:7px}
  .lab-metrics .metric{padding:14px 12px}
  #remoteHours .report-controls form{display:flex;align-items:stretch;flex-direction:column}
  #remoteHours .report-controls .form-group{width:100%}

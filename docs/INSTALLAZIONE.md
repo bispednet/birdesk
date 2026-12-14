@@ -9,15 +9,17 @@ gestiti separatamente tramite archivi di importazione dedicati.
 
 | Esigenza | Installazione |
 |---|---|
-| Banco del negozio su un PC | SmartAssist Standalone. Il setup Windows rc.12 include Technician rc.10 e verifica l'avvio del servizio al termine della configurazione interattiva. |
+| Banco del negozio su un PC | SmartAssist Standalone. Il setup Windows rc.13 include Technician rc.13 e verifica l'avvio del servizio al termine della configurazione interattiva. |
 | Negozio con più postazioni | SmartAssist in modalità LAN sul server. Sulle altre postazioni scegli Configura LAN in Technician oppure apri l’indirizzo del server nel browser. |
 | Gestionale, rubrica remota e conteggio assistenze integrati | Birdesk Server, profilo `monolith` |
 | Solo infrastruttura di connessione remota | Birdesk Server, profilo `relay` |
 
 Ogni punto vendita può avere una propria installazione e un proprio database.
 Installare Store e un relay separato non crea automaticamente una sincronizzazione
-fra negozi o l'integrazione delle sessioni remote nel gestionale: per quest'ultima
-usare il monolite. Non mettere il file SQLite su una condivisione SMB/NAS per
+fra negozi. Su Windows Standalone il servizio locale riceve le durate da
+Technician rc.13 dopo l’accesso a SmartAssist Desktop sullo stesso PC.
+Aggiorna anche Technician autonomo se lo usi. In LAN il conteggio centralizzato
+richiede il server integrato. Non mettere il file SQLite su una condivisione SMB/NAS per
 aprirlo contemporaneamente da più PC: le postazioni usano il servizio HTTP.
 
 ## 2. SmartAssist su Windows

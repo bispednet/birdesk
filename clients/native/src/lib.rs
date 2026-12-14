@@ -24,6 +24,8 @@ pub mod common;
 pub mod birdesk_config;
 pub mod birdesk_policy;
 pub mod birdesk_events;
+#[cfg(all(windows, not(feature = "birdesk-lite")))]
+mod birdesk_local_time;
 #[cfg(not(any(target_os = "ios")))]
 pub mod ipc;
 #[cfg(not(any(
