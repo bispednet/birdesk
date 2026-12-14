@@ -924,6 +924,12 @@ pub async fn sync_jsonl(
     for r in &repairs {
         sqlx::query("INSERT INTO repairs(id,year,number,created_at,updated_at,state_id,customer_id,customer_name,customer_type,mobile,phone,email,device_category,brand,model,serial,accessories,pin,defect,backup_data,resolution,return_notes,quote_amount,advance_amount,total_amount,tracking_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(&r.id).bind(r.year).bind(r.number).bind(&r.created_at).bind(&r.updated_at).bind(r.state_id).bind(&r.customer_id).bind(&r.customer_name).bind(&r.customer_type).bind(&r.mobile).bind(&r.phone).bind(&r.email).bind(&r.device_category).bind(&r.brand).bind(&r.model).bind(&r.serial).bind(&r.accessories).bind(app.secrets.seal(&r.id,&r.pin)?).bind(&r.defect).bind(&r.backup_data).bind(&r.resolution).bind(&r.return_notes).bind(r.quote_amount).bind(r.advance_amount).bind(r.total_amount).bind(&r.tracking_code).execute(&mut *tx).await?;
     }
+    // This fresh staging archive has only legacy tickets. Their updated_at
+    // was synthesized from created_at, not a confirmed status change.
+    sqlx::query("UPDATE repair_state_clock SET entered_at=?,estimated=1")
+        .bind(local_now())
+        .execute(&mut *tx)
+        .await?;
     let metadata = directory.join("initial_data.json");
     if metadata.exists() {
         let value: Value = serde_json::from_slice(&tokio::fs::read(metadata).await?)?;

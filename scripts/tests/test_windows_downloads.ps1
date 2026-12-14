@@ -14,7 +14,7 @@ foreach ($Name in @('Get-Digest','Assert-WindowsPe','Assert-CleanStore')) {
 $ServerPath = Join-Path $PSScriptRoot '../build-server.ps1'
 $Ast = [System.Management.Automation.Language.Parser]::ParseFile($ServerPath,[ref]$Tokens,[ref]$Errors)
 if ($Errors.Count) { throw ($Errors.Message -join "`n") }
-foreach ($Name in @('Get-Hash','Assert-NativePe64','Get-IntegratedTechnician')) {
+foreach ($Name in @('Get-Hash','Assert-NativePe64','Get-IntegratedTechnician','Set-PackagedServiceHash')) {
     $Function = $Ast.Find({param($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq $Name},$true)
     Invoke-Expression $Function.Extent.Text
 }
@@ -42,6 +42,18 @@ function FakePe([string]$Path,[bool]$X64) {
 $Temp = Join-Path ([IO.Path]::GetTempPath()) ('birdesk-package-test-' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory $Temp
 try {
+    $InstallScript = Join-Path $Temp 'manage-native.ps1'
+    $Upstream = (Get-Content (Join-Path $PSScriptRoot '../dependencies/winsw.json') -Raw | ConvertFrom-Json).sha256
+    $Packaged = 'b' * 64
+    $Template = Join-Path $PSScriptRoot '../../infra/deploy/windows/manage-native.ps1'
+    Copy-Item -LiteralPath $Template -Destination $InstallScript
+    Rejects { Set-PackagedServiceHash $InstallScript $Upstream $Upstream }
+    Rejects { Set-PackagedServiceHash $InstallScript ('a' * 64) $Packaged }
+    Set-PackagedServiceHash $InstallScript $Upstream $Packaged
+    if ([IO.File]::ReadAllText($InstallScript) -cne [IO.File]::ReadAllText((Resolve-Path $Template).Path).Replace($Upstream,$Packaged)) {
+        throw 'Service verification must pin the final signed wrapper without changing any other checks.'
+    }
+    Rejects { Set-PackagedServiceHash $InstallScript $Upstream $Packaged }
     $Pe = Join-Path $Temp 'synthetic.exe'
     FakePe $Pe $true
     Assert-WindowsPe $Pe $true
@@ -94,6 +106,26 @@ try {
     FakePe $Portable $true
     Rejects { Get-IntegratedTechnician $Portable $Record.sha256 $Version 'Development' }
     $Record.sha256=$Digest
+    [IO.File]::WriteAllText($RecordPath,($Record | ConvertTo-Json))
+    # A Valid status alone cannot admit a portable signed by a different publisher.
+    $UnsignedPortable = $Portable
+    $Portable = Join-Path $Temp "birdesk-technician-$Version-windows-x64-release-candidate.exe"
+    FakePe $Portable $true
+    $SignedRecord = $Record.Clone()
+    $SignedRecord.file = Split-Path -Leaf $Portable
+    $SignedRecord.signed = $true
+    $SignatureStatus = 'Valid'
+    [IO.File]::WriteAllText($RecordPath,($SignedRecord | ConvertTo-Json))
+    $script:VerifiedPortable = $false
+    function Assert-BirdeskAzureSignature([string]$Path, [string]$SignTool) {
+        if ($Path -cne $Portable -or $SignTool -cne 'expected') { throw 'Mismatched publisher verification.' }
+        $script:VerifiedPortable = $true
+    }
+    Rejects { Get-IntegratedTechnician $Portable $Digest $Version 'Production' '' 'unexpected' }
+    $null = Get-IntegratedTechnician $Portable $Digest $Version 'Production' '' 'expected'
+    if (-not $script:VerifiedPortable) { throw 'Publisher verification skipped.' }
+    $Portable = $UnsignedPortable
+    $SignatureStatus = 'NotSigned'
     [IO.File]::WriteAllText($RecordPath,($Record | ConvertTo-Json))
     $Files = @{}
     foreach ($Name in @('SmartAssist.exe','smartassist-store.exe','smartassist-tool.exe','BirdeskService.exe','WinSW.LICENSE.txt','WebView2.LICENSE.txt','libsodium.LICENSE','LICENSE','NOTICE','MIT.txt','native-common.ps1','manage-native.ps1','README.md','smartassist.ico')) {

@@ -1,5 +1,6 @@
 //! SmartAssist domain for the birdesk monolith. This crate never trusts identity headers.
 //! Every private handler requires a `Principal` extension installed by the host's session middleware.
+mod alerts;
 mod api;
 mod billing;
 mod crypto;

@@ -47,7 +47,10 @@ module.exports = async function pickupBrowser({context, base, check}) {
       shop,
       states:[{id:100,name:'Aperta'},{id:600,name:'Pronta per ritiro'}],suggestions:{}
     });
-    if(path==='/smartassist/api/stats')return reply({});
+    if(path==='/smartassist/api/stats')return reply({alerts:{
+      pending:rows.filter(r=>r.state_id===600 && !r.pickup_notified_at).length,
+      reminder:rows.filter(r=>r.pickup_overdue && r.pickup_notified_at===r.pickup_last_notified_at).length
+    }});
     if(path===api && req.method()==='GET'){
       const q = Object.fromEntries(url.searchParams);
       queries.push(q);
@@ -83,6 +86,7 @@ module.exports = async function pickupBrowser({context, base, check}) {
       await click('#pickupPrompt #pickupNow');
       await el('#waModal.active').waitFor();
       assert.equal(rows[0].state_id,600);
+      await el('[data-repair-alert="pending"] b:text-is("2")').waitFor();
       assert.equal(await el('#waMsg').inputValue(),'Prova 1 · #1/2026 · PC 1 · Demo');
       assert.equal(await el('#waConfirm').isVisible(),false);
       assert.equal(await page.evaluate(()=>window.drafts.length),0);
@@ -117,6 +121,7 @@ module.exports = async function pickupBrowser({context, base, check}) {
       await click('#waConfirm');
       await el('#waModal').waitFor({state:'hidden'});
       await el('#repairsTableBody .pickup-first[datetime="'+now+'"]').waitFor();
+      await el('[data-repair-alert="pending"] b:text-is("1")').waitFor();
       assert.deepEqual(notices,[{id:'R1',data:{pickup_token:'cycle-1'}}]);
       await edit('R1');
       await el('#edPickupInfo .pickup-first[datetime="'+now+'"]').waitFor();
@@ -127,6 +132,7 @@ module.exports = async function pickupBrowser({context, base, check}) {
       await el(wa('R1')).waitFor({state:'detached'});
       assert.deepEqual(queries.at(-1),{pickup:'overdue',limit:'25',offset:'0'});
       assert.equal(await el('#repairsTableBody tr').count(),1);
+      await el('[data-repair-alert="reminder"]').waitFor();
       assert.match(await el(wa('R3')).textContent(),/sollecito/i);
       await click(wa('R3'));
       await el('#waModal.active').waitFor();
@@ -134,6 +140,7 @@ module.exports = async function pickupBrowser({context, base, check}) {
       await openDraft();
       await click('#waConfirm');
       await el('#repairsTableBody .pickup-last[datetime="'+now+'"]').waitFor();
+      await el('[data-repair-alert="reminder"]').waitFor({state:'hidden'});
       assert.equal(await el('#repairsTableBody .pickup-first').getAttribute('datetime'),old);
       assert.equal(queries.at(-1).pickup,'overdue');
       assert.deepEqual(notices[1],{id:'R3',data:{pickup_token:'cycle-3'}});

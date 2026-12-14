@@ -11,6 +11,7 @@ window.BirdeskWorkspace = (function () {
   const locale = () => (isEn() ? 'en-GB' : 'it-IT');
 
   let view = 'repairs', securityTab = 'general', initialized = false, poller = null, user = null;
+  let repairsDate = '', resumeTimer = null;
   let devices = [], sessions = [], selectedCustomer = null, customerTarget = null, report = null;
   let selectedBilling = null, refreshing = false, reportFilters = {};
   let handover = null;
@@ -757,7 +758,11 @@ window.BirdeskWorkspace = (function () {
     document.addEventListener('keydown', onKey);
     document.addEventListener('fullscreenchange', syncFullscreen);
     window.chrome?.webview?.addEventListener?.('message', onLaunchResult);
-    window.addEventListener('focus', () => { if (BirdeskAuth.authenticated && view === 'remote') refreshRemote(); });
+    window.addEventListener('focus', () => {
+      if (BirdeskAuth.authenticated && view === 'remote') refreshRemote();
+      else resumeRepairs();
+    });
+    document.addEventListener('visibilitychange', resumeRepairs);
     window.addEventListener('hashchange', () => {
       const requested = location.hash.slice(1);
       if (BirdeskAuth.authenticated && ['remote', 'repairs', 'customers', 'reports', 'security'].includes(requested)) switchView(requested);
@@ -805,11 +810,13 @@ window.BirdeskWorkspace = (function () {
     clearInterval(poller);
     poller = setInterval(() => {
       if (!document.hidden && (isShop() ? view === 'remote' : view !== 'security')) refreshRemote();
+      if (!document.hidden && view === 'repairs' && repairsDate !== romeToday()) resumeRepairs();
     }, isShop() ? 5000 : 20000);
   }
 
   function suspend() {
     closeAccountMenu();
+    clearTimeout(resumeTimer); repairsDate = '';
     securityTab = 'general';
     resetHandover();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -875,10 +882,25 @@ window.BirdeskWorkspace = (function () {
     return refreshCurrent();
   }
 
+  // Focus and visibility events often arrive together. Do not interrupt a
+  // draft or dismiss the inline pickup prompt when returning from another app.
+  function resumeRepairs() {
+    clearTimeout(resumeTimer);
+    if (document.hidden || view !== 'repairs' || !poller) return;
+    resumeTimer = setTimeout(() => {
+      if (document.hidden || view !== 'repairs' || !poller || !byId('pickupPrompt').hidden ||
+          document.querySelector('.modal-overlay.active')) return;
+      refreshCurrent();
+    }, 100);
+  }
+
   async function refreshCurrent() {
     if (!BirdeskAuth.authenticated || recoveryMustAcknowledge) return;
     if (view === 'remote') await Promise.all([refreshRemote(), loadReport()]);
-    else if (view === 'repairs') await Promise.all([loadRepairs(), loadStats()]);
+    else if (view === 'repairs') {
+      repairsDate = romeToday();
+      await Promise.all([loadRepairs(), loadStats()]);
+    }
     else if (view === 'customers') await loadCustomers();
     else if (view === 'reports') await loadLabReport();
     else if (view === 'security') await loadSecurity();
@@ -2126,7 +2148,7 @@ window.BirdeskWorkspace = (function () {
         case 'history': openCustomerHistoryModal(d.customerId, d.name); break;
         case 'receipt': openDoubleReceipt(d.id); break;
         case 'history-receipt': closeModal('custHistoryModal'); openDoubleReceipt(d.id); break;
-        case 'edit': openEditModal(d.id); break;
+        case 'edit': openEditModal(d.id, d.focusState === 'true'); break;
         case 'handover': await openHandover(d.id, button); break;
         case 'handover-download': await recoverHandover(d.id, button); break;
         case 'pickup-prompt':
@@ -2188,11 +2210,13 @@ window.BirdeskWorkspace = (function () {
     } catch (error) { notify(error.message, 'error'); }
   }
 
-  function openModal(id) {
+  function openModal(id, focusTarget) {
     const modal = byId(id); if (!modal) return;
     modalFocus.set(id, document.activeElement); modal.classList.add('active');
     const heading = modal.querySelector('h3'); if (heading && !heading.id) { heading.id = id + 'Title'; modal.setAttribute('aria-labelledby', heading.id); }
-    setTimeout(() => modal.querySelector('input:not([type="hidden"]),textarea,select,button')?.focus(), 20);
+    setTimeout(() => {
+      if (modal.classList.contains('active')) (focusTarget || modal.querySelector('input:not([type="hidden"]),textarea,select,button'))?.focus();
+    }, 20);
   }
 
   function closeModal(id) {

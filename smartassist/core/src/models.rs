@@ -52,6 +52,16 @@ pub struct Repair {
     pub state_name: String,
     pub state_color: String,
     #[serde(skip_deserializing)]
+    pub state_since: String,
+    #[serde(skip_deserializing)]
+    pub state_since_approximate: bool,
+    #[serde(skip_deserializing)]
+    pub state_days: i64,
+    #[serde(skip_deserializing)]
+    pub alert: String,
+    #[serde(skip_deserializing)]
+    pub pickup_days: i64,
+    #[serde(skip_deserializing)]
     pub pickup_notified_at: String,
     #[serde(skip_deserializing)]
     pub pickup_last_notified_at: String,
@@ -121,6 +131,7 @@ pub struct RepairFilter {
     pub to: String,
     pub state: Option<String>,
     pub pickup: String,
+    pub alert: String,
     pub limit: Option<i64>,
     pub offset: i64,
 }
@@ -133,6 +144,8 @@ pub struct Stats {
     pub closed_month: i64,
     pub month_revenue: f64,
     pub total_custs: i64,
+    #[serde(default)]
+    pub alerts: std::collections::BTreeMap<String, i64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RepairState {

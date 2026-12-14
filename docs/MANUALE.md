@@ -81,10 +81,26 @@ La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazion
 
 **Stampa PIN e password del dispositivo** è attiva per impostazione predefinita in **Opzioni → Generale e Laboratorio**. Il campo dedicato compare sulla scheda del laboratorio. Il difetto compare anche sulla copia cliente, comprese eventuali credenziali scritte nella descrizione. Disattiva la casella per nascondere il campo e oscurare le credenziali riconoscibili nei testi. Zoom e preferenza di stampa sono salvati per profilo su questa postazione. Controlla l’anteprima di entrambe le copie, perché importi e credenziali nel testo libero possono sfuggire ai filtri. Custodisci la scheda tecnica con l’apparato.
 
+### Avvisi del banco
+
+Apri **Interventi**. La fascia **Avvisi** indica le attività che richiedono attenzione in tutto l’archivio. Premi un contatore per vedere le schede corrispondenti e i recapiti. Puoi cercare un cliente nell’elenco e scorrere tutte le pagine. **Annulla filtro** riporta alla vista normale.
+
+| Avviso | Quando compare | Cosa fare |
+| --- | --- | --- |
+| Da avvisare | Appena pronto, senza avviso registrato | Controlla l’esito, avvisa il cliente e conferma l’invio. |
+| Da sollecitare | Dal giorno 90 senza sollecito valido | Invia il sollecito e conferma solo dopo l’invio. |
+| Da verificare | Dal giorno 120 con sollecito registrato dal giorno 90 | Controlla esito, accordi e comunicazioni con il responsabile. |
+| Da avviare | Dal terzo giorno in carico | Avvia la diagnosi e aggiorna lo stato. |
+| In lavorazione | Dal terzo giorno in laboratorio o dal rientro | Controlla il lavoro e il prossimo passaggio. |
+| Preventivi | Dal settimo giorno in attesa | Verifica se il cliente ha risposto. |
+| Ricambi | Dal quindicesimo giorno di attesa | Controlla la fornitura. Riprendi la lavorazione oppure registra l’esito e prepara la restituzione. Se il pezzo non è arrivato, ricontatta il fornitore e aggiorna il cliente. |
+
+Si contano i giorni di calendario in Italia. Il giorno d’ingresso nello stato vale zero. Correggere una nota, un recapito o un importo non fa ripartire il conteggio. Le schede in attesa ricambi non generano anche l’avviso di lavorazione. Per le vecchie schede senza data esatta il tempo indicato è una stima prudenziale dall’ultima modifica attendibile o dall’aggiornamento. Le scadenze non cambiano lo stato e non inviano messaggi.
+
 **Mancato ritiro.** Quando l’apparato è disponibile, avvisa il cliente e registra l’invio. Conserva riscontro della comunicazione. SmartAssist conosce la data che hai confermato e non verifica la ricezione del messaggio.
 
 1. Al 90° giorno controlla le schede pronte con **Ultimo sollecito da inviare**. Scegli **Invia sollecito**, verifica la bozza, inviala e conferma l’invio. Un sollecito precedente al giorno 90 non sostituisce quello finale.
-2. Dal giorno 120, se risulta un sollecito registrato a partire dal giorno 90, trovi **Verifica pratica**. Se manca, resta l’invito al sollecito. Entrambe le soglie usano il calendario italiano dal primo avviso. Il filtro **Non ritirati da oltre 90 giorni** usa invece il tempo trascorso e può escludere parte della giornata del sollecito.
+2. Dal giorno 120, se risulta un sollecito registrato a partire dal giorno 90, trovi **Verifica pratica**. Se manca, resta l’invito al sollecito. Entrambe le soglie decorrono dal primo avviso. Il filtro **Non ritirati dal 90° giorno** mostra anche chi ha già ricevuto il sollecito.
 3. Controlla le comunicazioni, gli accordi e l’esito effettivo della riparazione. Per i soli beni non riparati e non ritirati, verifica con il responsabile l’autorizzazione specifica del proprietario o altro titolo di legge e le modalità di gestione dei dati e dei RAEE. La scadenza e la firma di accettazione non autorizzano da sole lo smaltimento. Seleziona **Riconsegna** solo alla restituzione al cliente.
 
 ### Lavorazione e riconsegna
@@ -95,7 +111,7 @@ Apri **Modifica** sulla scheda e aggiorna **Stato avanzamento** in base a ciò c
 | --- | --- |
 | Aperta / In carico | Verifica apparato, difetto e richiesta di salvataggio dati. |
 | Attesa preventivo | Registra importo e accordi presi con il cliente. |
-| Inviata a lab, Attesa ricambi, Rientrata da lab | Annota materiale, lavorazioni e verifiche ancora da fare. |
+| In lavorazione in laboratorio, Attesa ricambi, Rientrata da lab | Annota materiale, lavorazioni e verifiche ancora da fare. |
 | Pronta per ritiro | Controlla esito, importo totale, acconto e saldo prima di avvisare il cliente. |
 | Chiusa / Riconsegnata | Registra l’intervento eseguito e le note di riconsegna. Verifica la restituzione degli accessori. |
 | Annullata | Conserva la scheda dell’intervento annullato. **Elimina** richiede conferma e rimuove la scheda. |
@@ -114,7 +130,7 @@ In **Interventi → Stato** puoi scegliere due filtri.
 | Filtro | Risultato |
 | --- | --- |
 | **Pronti da avvisare** | Apparati pronti senza una conferma registrata. Comprende quelli già pronti prima dell’aggiornamento. Verifica eventuali contatti precedenti prima di scrivere al cliente. |
-| **Non ritirati da oltre 90 giorni** | Apparati ancora pronti per cui sono trascorsi più di 90 giorni dal primo avviso confermato. I più vecchi compaiono per primi. |
+| **Non ritirati dal 90° giorno** | Apparati ancora pronti dal giorno 90 incluso, ordinati dal primo avviso più vecchio. |
 
 Per un secondo contatto scegli **Invia sollecito** e conferma dopo l’invio. Compare la data dell’ultimo sollecito. I 90 giorni continuano a decorrere dal primo avviso. Passando a **Chiusa / Riconsegnata** o a un altro stato la scheda esce dai filtri. Se torna pronta si apre un nuovo ciclo di avvisi. Gli avvisi precedenti restano nel registro delle operazioni. Il filtro agevola il controllo dei ritiri e non avvia alcuna procedura automatica.
 

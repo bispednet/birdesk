@@ -87,8 +87,8 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 
 | Metodo | Percorso | Input / risultato |
 |---|---|---|
-| GET | `/stats` | KPI laboratorio, chiusure/ricavi per mese di chiusura e numero clienti |
-| GET | `/repairs` | Query `q`, `name`, `phone`, `category`, `state`, `pickup`, `from`, `to`, `limit` (default 25, max 500), `offset`. Array schede e header `X-Total-Count` |
+| GET | `/stats` | KPI laboratorio, chiusure/ricavi per mese di chiusura, numero clienti e conteggi globali `alerts` |
+| GET | `/repairs` | Query `q`, `name`, `phone`, `category`, `state`, `pickup`, `alert`, `from`, `to`, `limit` (default 25, max 500), `offset`. Array schede e header `X-Total-Count` |
 | POST | `/repairs` | Scheda; risposta 201 con ID/numero/tracking assegnati dal server |
 | GET | `/repairs/{id}` | Scheda completa, PIN decifrato per uso autorizzato |
 | PUT | `/repairs/{id}` | Modifica parziale dei campi ammessi; quelli omessi restano intatti |
@@ -112,9 +112,19 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 
 Il tecnico invia `updated_at` della riga e `document_type` selezionato. Il servizio applica la transizione 600 → 700 e l’eventuale preparazione XML nella stessa transazione. Una versione superata, un intervento già chiuso o un secondo tentativo di generare un documento restituiscono 409. Per un importo nullo o un acconto usa `none`. In risposta, `document_type` è accompagnato da `filename` e `xml` se è stato preparato un file. La scheda autenticata espone `handover_document` per offrire il recupero del file originale. Il servizio non esegue stampe, pagamenti, importazioni o invii fiscali. Il formato segue il [tracciato Easyfatt-Xml](https://www.danea.it/software/easyfatt/xml/documenti/).
 
-**Avviso WhatsApp di ritiro.** Nell’elenco e nel dettaglio autenticato, `pickup_notified_at` e `pickup_last_notified_at` contengono data e ora UTC in formato RFC 3339 con millisecondi, oppure una stringa vuota. `pickup_overdue` è vero solo per stato 600 e più di 90 giorni trascorsi dal primo avviso. `pickup_token` è disponibile in stato 600. Il client lo legge dal dettaglio corrente e lo invia solo quando il tecnico conferma l’invio. Il servizio non apre chat e non riceve il testo o il recapito nella conferma. La risposta restituisce i quattro campi aggiornati. Il token cambia a ogni conferma e a ogni nuovo ingresso nello stato 600. Un token già usato o riferito a uno stato superato restituisce 409. Aggiornare la scheda prima di riprovare.
+**Avvisi.** Le chiavi di `stats.alerts` corrispondono ai valori del filtro `alert`. Il servizio filtra prima della paginazione. Ogni scheda espone `alert` (gruppo oppure stringa vuota), `state_since` (data locale YYYY-MM-DD se nota), `state_since_approximate`, `state_days` e `pickup_days`. Il calcolo usa le date di calendario di Europe/Rome. Un normale salvataggio senza cambio di stato conserva la data d’ingresso.
 
-`pickup=pending` seleziona le schede pronte senza avviso. `pickup=overdue` seleziona le schede pronte oltre il termine dal primo avviso e le ordina a partire dall’avviso più vecchio. Entrambi i filtri si applicano prima del conteggio e della paginazione. La conferma di un sollecito conserva il primo avviso e aggiorna l’ultimo. L’uscita dallo stato 600 chiude il ciclo. Il registro conserva l’azione `pickup_whatsapp`, l’operatore, l’ora e la scheda.
+| Gruppo | Criterio incluso dal giorno indicato |
+| --- | --- |
+| `start`, `work` | Stato 100 da 3 giorni, rispettivamente stato 300 o 500 da 3 giorni |
+| `quote`, `parts` | Stato 200 da 7 giorni, rispettivamente stato 400 da 15 giorni |
+| `pending` | Stato 600 senza prima conferma |
+| `reminder` | Stato 600 dal giorno 90 senza conferma di un sollecito dal giorno 90 |
+| `review` | Stato 600 dal giorno 120 con sollecito confermato dal giorno 90 |
+
+**Avviso WhatsApp di ritiro.** Nell’elenco e nel dettaglio autenticato, `pickup_notified_at` e `pickup_last_notified_at` contengono data e ora UTC in formato RFC 3339 con millisecondi, oppure una stringa vuota. `pickup_overdue` è vero solo per stato 600 dal 90° giorno incluso rispetto al primo avviso. `pickup_token` è disponibile in stato 600. Il client lo legge dal dettaglio corrente e lo invia solo quando il tecnico conferma l’invio. Il servizio non apre chat e non riceve il testo o il recapito nella conferma. La risposta include anche `pickup_days` e `alert` aggiornati. Il token cambia a ogni conferma e a ogni nuovo ingresso nello stato 600. Un token già usato o riferito a uno stato superato restituisce 409. Aggiornare la scheda prima di riprovare.
+
+`pickup=pending` seleziona le schede pronte senza avviso. `pickup=overdue` seleziona tutte le schede pronte dal giorno 90 incluso, ordinate per primo avviso crescente. Entrambi i filtri si applicano prima del conteggio e della paginazione. La conferma di un sollecito conserva il primo avviso e aggiorna l’ultimo. L’uscita dallo stato 600 chiude il ciclo. Il registro conserva l’azione `pickup_whatsapp`, l’operatore, l’ora e la scheda.
 
 Campi cliente: `id,name,customer_type,mobile,phone,email,city,address,fiscal_code,vat_no,notes,merged_ids,created_at,total_repairs`. Creazione e modifica espongono i dati anagrafici; ID, ID fusi, data creazione e conteggi sono gestiti/preservati dal server. Tipologie: `Privato`, `Azienda`.
 

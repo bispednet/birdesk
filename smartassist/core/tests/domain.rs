@@ -692,6 +692,8 @@ async fn semantic_sync_is_additive_deterministic_and_atomic() {
     let app = SmartAssist::open(&dest, [19; 32]).await.unwrap();
     let repair = app.get_repair("2020-00001").await.unwrap();
     assert_eq!(repair.customer_id, "SA001");
+    assert!(repair.state_since_approximate);
+    assert!(repair.alert.is_empty());
     assert_eq!(repair.pin, "XX-TEST");
     assert_eq!(repair.backup_data, "salva foto");
     assert_eq!(repair.tracking_code, "legacy-code");
@@ -706,6 +708,17 @@ async fn semantic_sync_is_additive_deterministic_and_atomic() {
         .await
         .unwrap();
     assert_eq!(raw_records, 3);
+    // Older importers duplicated the historical creation date as updated_at.
+    // The upgrade must not infer years in this state from that placeholder.
+    sqlx::query("DELETE FROM repair_state_clock")
+        .execute(app.pool())
+        .await
+        .unwrap();
+    app.close().await;
+    let upgraded = SmartAssist::open(&dest, [19; 32]).await.unwrap();
+    let restored = upgraded.get_repair("2020-00001").await.unwrap();
+    assert_eq!(restored.updated_at, repair.updated_at);
+    assert!(restored.state_since_approximate && restored.alert.is_empty());
     assert!(sync_jsonl(&source, &dest, [19; 32]).await.is_err());
     std::fs::write(source.join("raw_repairs.jsonl"), "{invalid").unwrap();
     let rejected = dir.path().join("rejected.db");
@@ -977,6 +990,166 @@ async fn replayed_event_id_does_not_disclose_a_different_devices_session() {
 }
 
 #[tokio::test]
+async fn workshop_alerts_survive_upgrades_and_edits_until_an_actual_state_change() {
+    let (dir, a) = app().await;
+    let op = tech("lab");
+    let id = a.create_repair(&op, repair()).await.unwrap().id;
+    let invalid = a.create_repair(&op, repair()).await.unwrap().id;
+    sqlx::raw_sql(
+        "DROP TRIGGER repair_state_insert; DROP TRIGGER repair_state_change;
+         DROP TABLE repair_state_clock;
+         UPDATE repairs SET created_at='2018-01-01', updated_at='2023-02-02 12:00:00';",
+    )
+    .execute(a.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE repairs SET updated_at='unknown' WHERE id=?")
+        .bind(&invalid)
+        .execute(a.pool())
+        .await
+        .unwrap();
+    a.close().await;
+    let path = dir.path().join("test.db");
+    let migrated = SmartAssist::open(&path, [19; 32]).await.unwrap();
+    let r = migrated.get_repair(&id).await.unwrap();
+    assert_eq!(r.updated_at, "2023-02-02 12:00:00");
+    assert!(r.state_since_approximate);
+    assert_eq!(r.state_since, "2023-02-02");
+    assert!(r.state_days >= 3);
+    assert_eq!(r.alert, "start");
+    let unknown = migrated.get_repair(&invalid).await.unwrap();
+    assert_eq!(unknown.updated_at, "unknown");
+    assert!(unknown.state_since_approximate);
+    assert!(!unknown.state_since.is_empty() && unknown.alert.is_empty());
+    migrated
+        .update_repair(
+            &op,
+            &id,
+            json!({
+                "state_id":100, "resolution":"notes", "quote_amount":150,
+                "state_since":"2050-01-01", "state_since_approximate":false, "alert":"review"
+            }),
+        )
+        .await
+        .unwrap();
+    migrated.set_repair_status(&op, &id, 100).await.unwrap();
+    migrated.close().await;
+    let a = SmartAssist::open(&path, [19; 32]).await.unwrap();
+    let edited = a.get_repair(&id).await.unwrap();
+    assert_ne!(edited.updated_at, r.updated_at);
+    assert!(edited.state_since_approximate);
+    assert_eq!(edited.state_since, r.state_since);
+    assert_eq!(edited.alert, "start");
+    a.set_repair_status(&op, &id, 300).await.unwrap();
+    let changed = a.get_repair(&id).await.unwrap();
+    assert!(!changed.state_since_approximate);
+    assert_eq!(changed.state_since, &changed.updated_at[..10]);
+    assert!(changed.alert.is_empty());
+    sqlx::query("UPDATE repair_state_clock SET entered_at='2020-01-01' WHERE repair_id=?")
+        .bind(&id)
+        .execute(a.pool())
+        .await
+        .unwrap();
+    let parts = a
+        .update_repair(&op, &id, json!({"state_id":400}))
+        .await
+        .unwrap();
+    assert_eq!(parts.state_since, &parts.updated_at[..10]);
+    assert!(parts.alert.is_empty());
+}
+
+#[tokio::test]
+async fn only_state_changes_move_the_clock_even_within_one_second() {
+    let (dir, a) = app().await;
+    let id = a.create_repair(&tech("lab"), repair()).await.unwrap().id;
+    let first = "2026-03-29 01:59:59.000000100";
+    let next = "2026-03-29 01:59:59.000000200";
+    let later = "2026-03-29 01:59:59.000000300";
+    // Simulate two saves in one tick, then a state change at the very
+    // same timestamp. Only the state comparison can distinguish these.
+    for (state, updated, expected) in [
+        (200, first, first),
+        (200, next, first),
+        (300, next, next),
+        (300, later, next),
+    ] {
+        sqlx::query(
+            "UPDATE repairs SET state_id=?,quote_amount=quote_amount+1,updated_at=? WHERE id=?",
+        )
+        .bind(state)
+        .bind(updated)
+        .bind(&id)
+        .execute(a.pool())
+        .await
+        .unwrap();
+        let value: String =
+            sqlx::query_scalar("SELECT entered_at FROM repair_state_clock WHERE repair_id=?")
+                .bind(&id)
+                .fetch_one(a.pool())
+                .await
+                .unwrap();
+        assert_eq!(value, expected);
+    }
+    a.close().await;
+    for _ in 0..2 {
+        let reopened = SmartAssist::open(dir.path().join("test.db"), [19; 32])
+            .await
+            .unwrap();
+        let clocks: Vec<(String, i64)> =
+            sqlx::query_as("SELECT entered_at,estimated FROM repair_state_clock WHERE repair_id=?")
+                .bind(&id)
+                .fetch_all(reopened.pool())
+                .await
+                .unwrap();
+        assert_eq!(clocks, [(next.to_owned(), 0)]);
+        reopened.close().await;
+    }
+}
+
+#[tokio::test]
+async fn workshop_alerts_api_returns_global_counts_and_filtered_pages() {
+    let (_dir, a) = app().await;
+    let op = tech("lab");
+    for state_id in [600, 700, 600, 900] {
+        a.create_repair(
+            &op,
+            Repair {
+                state_id,
+                ..repair()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let router = private_router(a).layer(Extension(op));
+    for url in ["/stats", "/repairs?alert=pending&limit=1&offset=1"] {
+        let response = router
+            .clone()
+            .oneshot(Request::builder().uri(url).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        if url != "/stats" {
+            assert_eq!(response.headers().get("x-total-count").unwrap(), "2");
+        }
+        let body = axum::body::to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        if url == "/stats" {
+            assert_eq!(body["alerts"]["pending"], 2);
+            assert_eq!(body["alerts"].as_object().unwrap().len(), 7);
+        } else {
+            assert_eq!(body.as_array().unwrap().len(), 1);
+            assert_eq!(body[0]["alert"], "pending");
+            assert_eq!(body[0]["state_since_approximate"], false);
+            assert_eq!(body[0]["pickup_days"], 0);
+            assert_eq!(body[0]["pin"], "");
+        }
+    }
+}
+
+#[tokio::test]
 async fn pickup_confirmation_is_single_use_and_specific_to_one_ready_cycle() {
     let (_dir, a) = app().await;
     let op = tech("lab");
@@ -998,6 +1171,7 @@ async fn pickup_confirmation_is_single_use_and_specific_to_one_ready_cycle() {
         .await
         .unwrap();
     assert!(ready.pickup_notified_at.is_empty());
+    assert_eq!(ready.alert, "pending");
     assert_eq!(ready.pickup_token.len(), 32);
     let (page, count) = a.list_repairs_page(&pending).await.unwrap();
     assert_eq!(count, 1);
@@ -1018,6 +1192,7 @@ async fn pickup_confirmation_is_single_use_and_specific_to_one_ready_cycle() {
     );
     assert!(recorded.pickup_notified_at.ends_with('Z'));
     assert!(!recorded.pickup_overdue);
+    assert!(recorded.alert.is_empty());
     assert_ne!(recorded.pickup_token, ready.pickup_token);
     let public = a
         .public_tracking(&recorded.tracking_code, None)
@@ -1027,7 +1202,11 @@ async fn pickup_confirmation_is_single_use_and_specific_to_one_ready_cycle() {
         .as_object()
         .unwrap()
         .keys()
-        .any(|key| key.starts_with("pickup_")));
+        .any(|key| key.starts_with("pickup_")
+            || matches!(
+                key.as_str(),
+                "alert" | "state_since" | "state_days" | "state_since_approximate"
+            )));
 
     // A normal edit or repeated status save must not restart the clock.
     let past = "2018-11-01T00:00:00.000Z";
@@ -1039,6 +1218,7 @@ async fn pickup_confirmation_is_single_use_and_specific_to_one_ready_cycle() {
         .await
         .unwrap();
     assert!(edited.pickup_overdue);
+    assert_eq!(edited.alert, "reminder");
     let reminder = a
         .confirm_pickup_notice(&op, &id, &edited.pickup_token)
         .await
@@ -1046,12 +1226,15 @@ async fn pickup_confirmation_is_single_use_and_specific_to_one_ready_cycle() {
     assert_eq!(reminder["pickup_notified_at"], past);
     assert_ne!(reminder["pickup_last_notified_at"], past);
     assert_eq!(reminder["pickup_overdue"], true);
+    assert_eq!(reminder["alert"], "review");
+    assert!(reminder["pickup_days"].as_i64().unwrap() >= 120);
     let stale = reminder["pickup_token"].as_str().unwrap();
     let delivered = a
         .update_repair(&op, &id, json!({"state_id":700}))
         .await
         .unwrap();
     assert!(!delivered.pickup_overdue);
+    assert!(delivered.alert.is_empty());
     assert!(delivered.pickup_token.is_empty());
     assert!(matches!(
         a.confirm_pickup_notice(&op, &id, stale).await,
@@ -1064,6 +1247,7 @@ async fn pickup_confirmation_is_single_use_and_specific_to_one_ready_cycle() {
     ));
     assert_eq!(a.list_repairs_page(&pending).await.unwrap().1, 1);
     let reopened = a.get_repair(&id).await.unwrap();
+    assert_eq!(reopened.alert, "pending");
     assert!(reopened.pickup_notified_at.is_empty() && reopened.pickup_last_notified_at.is_empty());
     let history: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM birdesk_audit WHERE action='pickup_whatsapp' AND actor_id=? AND entity_id=? AND details='{}'",

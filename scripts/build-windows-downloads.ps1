@@ -88,6 +88,14 @@ try {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or -not [Environment]::Is64BitProcess) {
         throw 'Run this script on Windows x64, as a standard user, in a Visual Studio 2022 x64 Developer PowerShell.'
     }
+    # Keep signing inputs out of the tools used even for prerequisite checks.
+    $SigningCheck = Get-BirdeskSigningConfig $Mode
+    foreach ($Err in $SigningCheck.Errors) { $Problems.Add($Err) }
+    $SigningValues = @{}
+    foreach ($Name in (Get-BirdeskSigningEnvNames)) {
+        if ($Mode -eq 'Production') { $SigningValues[$Name] = [Environment]::GetEnvironmentVariable($Name) }
+        Set-BuildValue $Name $null
+    }
     $Principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if ($Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         $Problems.Add('Compile as a standard user. Elevation is needed only for installing prerequisite system tools.')
@@ -135,10 +143,6 @@ try {
         $Flutter = ((& flutter --version --machine) -join "`n") | ConvertFrom-Json
         if ($Flutter.frameworkVersion -ne '3.24.5') { $Problems.Add('Flutter must be exactly 3.24.5.') }
     }
-    $SigningCheck = Get-BirdeskSigningConfig $Mode
-    foreach ($Err in $SigningCheck.Errors) {
-        $Problems.Add($Err)
-    }
     if ($Check) {
         @{ok = ($Problems.Count -eq 0); products = @('Lite','Technician','SmartAssist'); mode = $Mode; errors = @($Problems)} | ConvertTo-Json
         if ($Problems.Count) { exit 1 }
@@ -161,11 +165,6 @@ try {
     Set-BuildValue 'CARGO_BUILD_JOBS' "$Jobs"
     Set-BuildValue 'FLUTTER_SUPPRESS_ANALYTICS' 'true'
     Set-BuildValue 'DART_SUPPRESS_ANALYTICS' 'true'
-    $SigningValues = @{}
-    foreach ($Name in (Get-BirdeskSigningEnvNames)) {
-        $SigningValues[$Name] = [Environment]::GetEnvironmentVariable($Name)
-        Set-BuildValue $Name $null
-    }
     if (-not $env:LIBCLANG_PATH) { Set-BuildValue 'LIBCLANG_PATH' (Split-Path (Get-Command clang.exe).Source) }
     $PythonEnv = Join-Path $Runtime 'toolchains/python-build'
     if (-not (Test-Path -LiteralPath (Join-Path $PythonEnv 'Scripts/python.exe'))) {
@@ -212,6 +211,7 @@ try {
     # Each builder gets its own process so compiler overrides cannot leak into the next product.
     foreach ($Name in @('SODIUM_LIB_DIR','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) { Set-BuildValue $Name $null }
     Invoke-Checked $HostShell @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Repo 'scripts/tests/test_windows_installer.ps1'))
+    Invoke-Checked $HostShell @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Repo 'scripts/tests/test_signing_common.ps1'))
     $Artifacts = @()
     $ClientSuffix = if ($Mode -eq 'Production') { 'release-candidate' } else { 'UNSIGNED-DEVELOPMENT' }
     foreach ($Edition in @('Lite','Technician')) {
@@ -253,6 +253,9 @@ try {
         if ($Artifact.signed -ne ($Mode -eq 'Production')) { throw 'Unexpected signing attestation.' }
         $Signature = Get-AuthenticodeSignature -FilePath $Path
         if ($Artifact.signed -and $Signature.Status -ne 'Valid') { throw 'Invalid Authenticode signature.' }
+        if ($SigningCheck.Method -eq 'AzureArtifactSigning') {
+            Assert-BirdeskAzureSignature -Path $Path -SignTool $SigningCheck.SignTool
+        }
         if (-not $Artifact.signed -and $Signature.Status -ne 'NotSigned') { throw 'Unexpected signature on a development artifact.' }
         $Artifact.size_bytes = (Get-Item -LiteralPath $Path).Length
         $Artifact.platform = 'windows'

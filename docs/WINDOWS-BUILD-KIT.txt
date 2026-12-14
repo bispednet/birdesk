@@ -27,7 +27,8 @@ I prerequisiti completi (Rust 1.100.1, Flutter 3.24.5, Node 24, Python 3.11+, LL
 CMake, vcpkg e Inno Setup 6.3+) sono elencati in docs/BUILD.md.
 
 - `-Mode Development` genera anteprime marcate UNSIGNED-DEVELOPMENT.
-- `-Mode Production` firma gli eseguibili tramite BIRDESK_SIGNING_THUMBPRINT
-  (archivio certificati di Windows) oppure BIRDESK_SIGNING_PFX_BASE64 +
-  BIRDESK_SIGNING_PFX_PASSWORD nel processo di build.
-  Per lo stato di Microsoft Artifact Signing vedere CODE_SIGNING_POLICY.md.
+- `-Mode Production` accetta Microsoft Artifact Signing, un certificato
+  nell’archivio Windows o un PFX fornito al processo. Configura un solo metodo.
+  Vedi docs/BUILD.md e CODE_SIGNING_POLICY.md. Verifica prima la configurazione
+  Azure con scripts/test-azure-signing.ps1 senza parametri. La prova reale
+  richiede -Sign e l’autorizzazione del responsabile.

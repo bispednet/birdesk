@@ -43,15 +43,51 @@ powershell -NoProfile -File scripts/build-server.ps1 -Mode Production -Product A
 server remoto. Gli output sono i setup `SmartAssist-Setup-<version>-windows-x64.exe`
 e `BirdeskServer-Setup-<version>-windows-x64.exe`.
 
-In modalità `Production` la firma Authenticode richiede un certificato disponibile tramite `BIRDESK_SIGNING_THUMBPRINT` nell’archivio di Windows oppure un PFX fornito al solo processo di build con `BIRDESK_SIGNING_PFX_BASE64` e `BIRDESK_SIGNING_PFX_PASSWORD`. Mantieni il materiale di firma fuori dai sorgenti, dai pacchetti e dai log.
-
-La verifica aziendale Microsoft è in corso. L’integrazione Artifact Signing richiede ancora il profilo e il collaudo del processo di firma. Vedi la [politica di firma](../CODE_SIGNING_POLICY.md).
+In modalità `Production` scegli un solo metodo Authenticode. Oltre ad Azure sono disponibili `BIRDESK_SIGNING_THUMBPRINT` per l’archivio Windows e la coppia `BIRDESK_SIGNING_PFX_BASE64` e `BIRDESK_SIGNING_PFX_PASSWORD` per un PFX fornito al processo. Mantieni il materiale di firma fuori dai sorgenti, dai pacchetti e dai log.
 
 Per le prove usa `-Mode Development`. Il nome dei pacchetti contiene `UNSIGNED-DEVELOPMENT`. Conserva la distinta di build e identifica il file provato con il suo SHA-256.
 
 Il setup viene generato dai file in `infra/deploy/windows/`. La build ricompila
 il portale e lo incorpora negli eseguibili Rust; non distribuisce Node come
 server applicativo.
+
+## Microsoft Artifact Signing su Windows
+
+Usa una sessione PowerShell x64 di un utente standard. Consulta la [procedura Microsoft](https://learn.microsoft.com/azure/artifact-signing/how-to-signing-integrations) e la [politica di firma](../CODE_SIGNING_POLICY.md). La chiave privata rimane nel servizio Azure.
+
+1. Verifica nel portale il profilo **Public Trust**, il suo nome esatto, lo stato **Active** e il ruolo **Artifact Signing Certificate Profile Signer** sul profilo o sull’account. Per l’accesso interattivo usa [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows) con l’identità autorizzata.
+2. Usa SignTool x64 di Windows SDK 10.0.26100.0 o compatibile. Scarica il pacchetto ufficiale [Microsoft.ArtifactSigning.Client 1.0.151](https://www.nuget.org/packages/Microsoft.ArtifactSigning.Client/1.0.151), verifica il pacchetto con `dotnet nuget verify --all` e controlla la firma Microsoft. Estrai l’intero pacchetto in `runtime/toolchains/azure-artifact-signing` mantenendo le DLL vicine al file Dlib. Verifica il file `bin/x64/Azure.CodeSigning.Dlib.runtimeconfig.json`. La versione 1.0.151 richiede .NET 10 x64. Per la versione portatile usa il [runtime Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0) in `runtime/toolchains/dotnet-10`. Controlla l’hash ufficiale prima dell’estrazione.
+3. Esegui i seguenti comandi nella radice del progetto. Le configurazioni valgono per la sessione corrente. Usa la cache personale protetta della CLI esterna al progetto. Evita trascrizioni PowerShell, modalità debug e salvataggio dei token nei log.
+
+```powershell
+$tools = Join-Path $PWD 'runtime/toolchains'
+$env:PATH = "$tools\azure-cli\bin;$env:PATH"
+$env:DOTNET_ROOT_X64 = "$tools\dotnet-10"
+$env:DOTNET_ROOT = $env:DOTNET_ROOT_X64
+$env:AZURE_LOGGING_ENABLE_LOG_FILE = 'false'
+$env:AZURE_CORE_LOGIN_EXPERIENCE_V2 = 'off'
+az login --tenant '<tenant>' --output none
+az account set --subscription '<subscription>'
+$env:BIRDESK_AZURE_SIGNING_ENDPOINT = 'https://<regione>.codesigning.azure.net/'
+$env:BIRDESK_AZURE_SIGNING_ACCOUNT = '<account>'
+$env:BIRDESK_AZURE_SIGNING_PROFILE = '<profilo>'
+$env:BIRDESK_AZURE_SIGNING_DLIB = "$tools\azure-artifact-signing\bin\x64\Azure.CodeSigning.Dlib.dll"
+$env:BIRDESK_AZURE_SIGNING_CREDENTIAL = 'AzureCliCredential'
+& .\scripts\test-azure-signing.ps1
+& .\scripts\build-windows-downloads.ps1 -Mode Production -Check
+```
+
+In caso di errore WAM imposta `$env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS = 'false'` prima di ripetere il login. Il controllo locale crea un piccolo eseguibile x64 privo di dati del negozio, poi lo rimuove. La prova reale richiede il consenso del responsabile e il comando `& .\scripts\test-azure-signing.ps1 -Sign`. Firma un solo campione generato per la prova e lo conserva in `runtime/tmp`. Non esegue il campione.
+
+La firma usa SHA-256 e la marca temporale RFC 3161 di `http://timestamp.acs.microsoft.com` salvo override esplicito tramite `BIRDESK_TIMESTAMP_URL`. Il metadata JSON in `runtime/tmp` limita la catena di autenticazione al provider scelto. La chiusura del firmatario elimina il file anche in caso di errore gestito. Il processo di firma verifica ogni risultato con `signtool verify /pa /v /tw` e `Get-AuthenticodeSignature`. La verifica richiede stato valido, CN esatto `BISP&D S.R.L.` e certificato di marcatura presente.
+
+Dopo il collaudo del campione e l’approvazione della build completa usa `& .\scripts\build-windows-downloads.ps1 -Mode Production`. I client firmano le copie temporanee dei componenti prima della compressione e poi i portatili finali. Il loader WebView2 mantiene la firma Microsoft. SmartAssist verifica e incorpora lo stesso Technician, firma i binari e gli script prima di Inno Setup e firma infine l’installer. La copia per la distribuzione di WinSW è legata allo script d’installazione tramite l’hash finale. Verifica i digest, le installazioni e il ripristino su Windows prima di chiedere l’approvazione alla distribuzione. La build non pubblica nulla.
+
+### Identità per esecuzioni automatiche
+
+Per un esecutore dedicato usa `BIRDESK_AZURE_SIGNING_CREDENTIAL=WorkloadIdentityCredential` con `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` e `AZURE_FEDERATED_TOKEN_FILE` protetto, esterno al checkout e rimosso al termine. Configura la federazione sull’ambiente di rilascio protetto e limita il ruolo di firma al profilo. Con `EnvironmentCredential` passa tenant, client ID e `AZURE_CLIENT_SECRET` dal gestore dei segreti al solo processo di firma. Non inserire mai i valori nei comandi versionati. Il supporto dei provider negli script non abilita l’accesso Azure nei workflow di GitHub.
+
+I test `scripts/tests/test_signing_common.ps1` e `scripts/tests/test_windows_downloads.ps1` verificano offline i casi simulati. Non certificano un accesso Azure o una catena reale.
 
 ## Linux: server e Store
 

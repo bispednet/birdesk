@@ -54,6 +54,17 @@ function Sign-OwnFile([string]$Path) {
     Invoke-BirdeskSignFile $Path $Signer
 }
 
+function Set-PackagedServiceHash([string]$ScriptPath, [string]$OriginalHash, [string]$PackagedHash) {
+    # Pin the *exact* timestamped wrapper in this copy of the installer script.
+    # Never change the upstream hash in source or accept a hash from an installed manifest.
+    $Script = [IO.File]::ReadAllText($ScriptPath)
+    if ($OriginalHash -cnotmatch '^[a-f0-9]{64}$' -or $PackagedHash -cnotmatch '^[a-f0-9]{64}$' -or
+        $PackagedHash -ceq $OriginalHash -or [regex]::Matches($Script, "'$OriginalHash'").Count -ne 1) {
+        throw 'Cannot bind the service installer to the signed WinSW copy.'
+    }
+    [IO.File]::WriteAllText($ScriptPath, $Script.Replace("'$OriginalHash'", "'$PackagedHash'"), [Text.UTF8Encoding]::new($true))
+}
+
 function Assert-NativePe64([string]$Path) {
     $Stream = [IO.File]::OpenRead($Path)
     $Reader = [IO.BinaryReader]::new($Stream)
@@ -69,7 +80,7 @@ function Assert-NativePe64([string]$Path) {
     } finally { $Reader.Dispose(); $Stream.Dispose() }
 }
 
-function Get-IntegratedTechnician([string]$Path, [string]$Sha256, [string]$ClientVersion, [string]$BuildMode, [string]$PinnedVersion = '') {
+function Get-IntegratedTechnician([string]$Path, [string]$Sha256, [string]$ClientVersion, [string]$BuildMode, [string]$PinnedVersion = '', [string]$AzureSignTool = '') {
     if (-not $Path -or $Sha256 -cnotmatch '^[a-f0-9]{64}$') {
         throw 'Bundling Technician requires both its path and the SHA-256 from the client build.'
     }
@@ -100,6 +111,9 @@ function Get-IntegratedTechnician([string]$Path, [string]$Sha256, [string]$Clien
     $ExpectedStatus = if ($Signed) { 'Valid' } else { 'NotSigned' }
     if ((Get-AuthenticodeSignature -LiteralPath $File.FullName).Status -ne $ExpectedStatus) {
         throw 'Unexpected Authenticode status for the integrated Technician.'
+    }
+    if ($Signed -and $AzureSignTool) {
+        Assert-BirdeskAzureSignature -Path $File.FullName -SignTool $AzureSignTool
     }
     return @{edition='technician'; version=$ClientVersion; signed=$Signed; sha256=$Sha256; source_file=$ExpectedName}
 }
@@ -134,6 +148,10 @@ function Inspect-NativeExecutable([string]$Path) {
 
 try {
     if (-not $Windows -or -not [Environment]::Is64BitProcess) { $Problems.Add('Use 64-bit Windows with a Visual Studio 2022 x64 Developer PowerShell.') }
+    $SigningCheck = Get-BirdeskSigningConfig $Mode
+    foreach ($Err in $SigningCheck.Errors) { $Problems.Add($Err) }
+    if (-not $Check -and -not $Problems.Count) { $Signer = Initialize-BirdeskSigner $Mode }
+    foreach ($Name in (Get-BirdeskSigningEnvNames)) { Set-BuildEnvironment $Name $null }
     $HostedCiException = $AllowHostedCiBuild -and $env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted'
     if ($AllowHostedCiBuild -and -not $HostedCiException) { $Problems.Add('-AllowHostedCiBuild is restricted to the explicitly selected disposable GitHub-hosted CI build environment.') }
     if ($Windows) {
@@ -179,10 +197,6 @@ try {
             'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) {
         if ([Environment]::GetEnvironmentVariable($Name)) { $Problems.Add("Unset conflicting build override: $Name") }
     }
-    $SigningCheck = Get-BirdeskSigningConfig $Mode
-    foreach ($Err in $SigningCheck.Errors) {
-        $Problems.Add($Err)
-    }
     if ($Offline -and $Mode -eq 'Production') { $Problems.Add('Production signing requires an online trusted timestamp; -Offline is supported for Development builds only.') }
     if ($Offline -and (-not $env:BIRDESK_LIBSODIUM_ARCHIVE -or -not $env:BIRDESK_WINSW_BINARY)) {
         $Problems.Add('-Offline requires BIRDESK_LIBSODIUM_ARCHIVE and BIRDESK_WINSW_BINARY with the exact pinned assets.')
@@ -218,7 +232,8 @@ try {
         if (-not $TechnicianPath) { throw 'Bundling Technician requires -TechnicianPath.' }
         $TechnicianPath = [IO.Path]::GetFullPath($TechnicianPath)
         $ClientVersion = if ($DevelopmentLabel) { "$Version+$DevelopmentLabel" } else { $Version }
-        $Technician = Get-IntegratedTechnician $TechnicianPath $TechnicianSha256 $ClientVersion $Mode $TechnicianVersion
+        $AzureSignTool = if ($SigningCheck.Method -eq 'AzureArtifactSigning') { $SigningCheck.SignTool } else { '' }
+        $Technician = Get-IntegratedTechnician $TechnicianPath $TechnicianSha256 $ClientVersion $Mode $TechnicianVersion $AzureSignTool
     }
     if ($Check) {
         @{ok = ($Problems.Count -eq 0); mode = $Mode; product = $Product; source_version = $Version; target = $Target;
@@ -249,7 +264,6 @@ try {
     $null = New-Item -ItemType Directory $Staging
     $LockHashes = @{}
     foreach ($Relative in @('Cargo.lock','rust-toolchain.toml','smartassist/portal/package-lock.json')) { $LockHashes[$Relative] = Get-Hash (Join-Path $Repo $Relative) }
-    $Signer = Initialize-BirdeskSigner $Mode
     $SodiumArchive = $env:BIRDESK_LIBSODIUM_ARCHIVE
     $WinSwBinary = $env:BIRDESK_WINSW_BINARY
     $WebView2Archive = $env:BIRDESK_WEBVIEW2_ARCHIVE
@@ -359,8 +373,17 @@ try {
             Sign-OwnFile $Destination
             $BinaryRecords[$Name] = @{sha256 = (Get-Hash $Destination); linked_libraries = $Dependencies}
         }
-        Copy-Item -LiteralPath $WinSw.path -Destination (Join-Path $Payload 'BirdeskService.exe')
-        # Do not re-sign third-party WinSW: the exact official SHA is checked at installation.
+        $ServicePath = Join-Path $Payload 'BirdeskService.exe'
+        Copy-Item -LiteralPath $WinSw.path -Destination $ServicePath
+        if ((Get-Hash $ServicePath) -cne $WinSw.sha256) { throw 'WinSW changed during staging.' }
+        if ($SigningCheck.Method -eq 'AzureArtifactSigning') {
+            # The pinned NET461 binary is unsigned. Sign only our redistributed copy.
+            if ((Get-AuthenticodeSignature -LiteralPath $ServicePath).Status -ne 'NotSigned') {
+                throw 'Refusing to overwrite an existing WinSW signature.'
+            }
+            Sign-OwnFile $ServicePath
+            $BinaryRecords['BirdeskService.exe'] = @{sha256 = (Get-Hash $ServicePath); upstream_sha256 = $WinSw.sha256}
+        }
         Copy-Item -LiteralPath $WinSw.license_path -Destination (Join-Path $Payload 'WinSW.LICENSE.txt')
         Copy-Item -LiteralPath $Sodium.license_path -Destination (Join-Path $Payload 'libsodium.LICENSE')
         if ($Item -eq 'store') {
@@ -378,6 +401,9 @@ try {
         foreach ($Name in $ScriptFiles) {
             $Destination = Join-Path $Payload $Name
             Copy-Item -LiteralPath (Join-Path $Repo "infra/deploy/windows/$Name") -Destination $Destination
+            if ($Name -eq 'manage-native.ps1' -and $SigningCheck.Method -eq 'AzureArtifactSigning') {
+                Set-PackagedServiceHash $Destination $WinSw.sha256 $BinaryRecords['BirdeskService.exe'].sha256
+            }
             if ($Name.EndsWith('.ps1')) { Sign-OwnFile $Destination }
         }
         Copy-Item -LiteralPath (Join-Path $Repo 'clients/native/res/icon.ico') -Destination (Join-Path $Payload 'smartassist.ico')

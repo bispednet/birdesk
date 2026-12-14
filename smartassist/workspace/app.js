@@ -18,6 +18,8 @@ let currentPage = 1;
 let repairsPageSize = 25;
 let repairsTotal = 0;
 let repairsQueryVersion = 0;
+let repairStatsVersion = 0;
+let repairAlertCounts = {};
 let lastRepairFilterKey = '';
 let detailsVersion = 0;
 let customerListVersion = 0;
@@ -40,6 +42,10 @@ function suspendSmartAssist() {
   document.getElementById('edPickupInfo').replaceChildren();
   resetCustomerFilters(true);
   customerLookupVersion++; repairsQueryVersion++; detailsVersion++; customerListVersion++; receiptVersion++; historyVersion++;
+  repairStatsVersion++;
+  repairAlertCounts = {};
+  document.getElementById('stateFilter').value = '';
+  renderRepairAlerts();
   allRepairs = []; currentRepair = null; meta = { shop: {}, states: [], suggestions: {} };
   resetRepairsPagination();
 }
@@ -368,7 +374,64 @@ function setupSearch() {
     if (btn) btn.addEventListener('click', () => changeRepairsPage(delta));
   }
 
+  for (const button of document.querySelectorAll('[data-repair-alert]')) {
+    button.addEventListener('click', () => selectRepairAlert(button.dataset.repairAlert));
+  }
+  document.getElementById('clearRepairAlert').addEventListener('click', () => selectRepairAlert(''));
   setupCustomerFilters();
+}
+
+// A global count opens the entire queue, even after a search or a page change.
+// The state selector owns the filter so choosing another state always replaces it.
+async function selectRepairAlert(key) {
+  clearTimeout(debounceTimer);
+  const state = document.getElementById('stateFilter');
+  const priorButton = document.querySelector('#repairAlerts [aria-pressed="true"]');
+  const selecting = key && state.value !== 'alert-' + key;
+  if (selecting) {
+    clearRepairFilters();
+    const option = document.getElementById('repairAlertOption');
+    option.hidden = false;
+    option.value = 'alert-' + key;
+    state.value = option.value;
+  } else {
+    state.value = '';
+  }
+  currentPage = 1;
+  const loaded = loadRepairs();
+  if (!selecting) {
+    (priorButton && !priorButton.hidden ? priorButton : state).focus({preventScroll:true});
+    return;
+  }
+  await loaded;
+  if (state.value !== 'alert-' + key) return;
+  const first = document.querySelector('#repairsTableBody tr');
+  if (first && first.getBoundingClientRect().top > window.innerHeight - 80) {
+    first.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+}
+
+function renderRepairAlerts() {
+  const state = document.getElementById('stateFilter').value;
+  const option = document.getElementById('repairAlertOption');
+  let visible = false, active = false;
+  for (const button of document.querySelectorAll('[data-repair-alert]')) {
+    const key = button.dataset.repairAlert;
+    const count = repairAlertCounts[key];
+    const selected = state === 'alert-' + key;
+    const total = Number.isSafeInteger(count) && count > 0 ? count : 0;
+    button.hidden = !selected && !total;
+    button.setAttribute('aria-pressed', String(selected));
+    button.querySelector('b').textContent = total.toLocaleString(saLocale());
+    if (!button.hidden) visible = true;
+    if (selected) {
+      active = true;
+      option.textContent = button.querySelector('span').textContent + ' · ' + button.querySelector('small').textContent;
+    }
+  }
+  option.hidden = !active;
+  document.getElementById('clearRepairAlert').hidden = !active;
+  document.getElementById('repairAlerts').hidden = !visible;
 }
 
 function resetRepairsPagination() {
@@ -408,9 +471,12 @@ function renderRepairsPagination(visibleCount) {
   const fromIdx = total === 0 ? 0 : (currentPage - 1) * repairsPageSize + 1;
   const toIdx = total === 0 ? 0 : fromIdx + visibleCount - 1;
   const formattedTotal = new Intl.NumberFormat(saLocale()).format(total);
-  const summary = total === 0
+  const option = document.getElementById('repairAlertOption');
+  const queue = option && !option.hidden ? option.textContent + ' · ' : '';
+  const summary = queue + (total === 0
     ? saTr('no_repairs_found', 'Nessun intervento trovato')
-    : saTr('repairs_shown', `Mostrati ${fromIdx}–${toIdx} di ${formattedTotal} interventi`, { from: fromIdx, to: toIdx, total: formattedTotal });
+    : total === 1 ? (saIsEn() ? '1 repair' : '1 intervento')
+    : saTr('repairs_shown', `Mostrati ${fromIdx}–${toIdx} di ${formattedTotal} interventi`, { from: fromIdx, to: toIdx, total: formattedTotal }));
   const pageText = saTr('page_of', `Pagina ${currentPage} di ${totalPages}`, { page: currentPage, total: totalPages });
 
   for (const id of ['repairsCountSummary', 'repairsCountSummaryBottom']) {
@@ -432,9 +498,13 @@ function renderRepairsPagination(visibleCount) {
 }
 
 async function loadStats() {
+  const version = ++repairStatsVersion;
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/stats');
     const s = await res.json();
+    if (version !== repairStatsVersion) return;
+    repairAlertCounts = s.alerts || {};
+    renderRepairAlerts();
     document.getElementById('statOpen').textContent = s.open_repairs;
     document.getElementById('statWaiting').textContent = s.waiting_parts;
     document.getElementById('statReady').textContent = s.ready_to_pickup;
@@ -446,6 +516,7 @@ async function loadStats() {
 
 async function loadRepairs() {
   dismissPickupPrompt();
+  renderRepairAlerts();
   const f = repairFilterState();
   repairsPageSize = f.limit;
   const filterKey = JSON.stringify(f);
@@ -460,7 +531,8 @@ async function loadRepairs() {
   if (f.name) params.set('name', f.name);
   if (f.phone) params.set('phone', f.phone);
   if (f.category) params.set('category', f.category);
-  if (f.state === 'pickup-overdue' || f.state === 'pickup-pending') params.set('pickup', f.state.slice(7));
+  if (f.state.startsWith('alert-')) params.set('alert', f.state.slice(6));
+  else if (f.state === 'pickup-overdue' || f.state === 'pickup-pending') params.set('pickup', f.state.slice(7));
   else if (f.state) params.set('state', f.state);
   if (f.from) params.set('from', f.from);
   if (f.to) params.set('to', f.to);
@@ -507,8 +579,7 @@ function remoteShortcut(customerId, customerName, repair = null) {
   return `<div class="subline"><button type="button" class="text-button" data-action="open-remote" data-customer-id="${escapeHtml(customerId)}" data-customer-name="${escapeHtml(customerName)}"${repairAttrs} aria-label="${escapeHtml(target ? label + ' · ' + target : label)}">${escapeHtml(label)}</button></div>`;
 }
 
-// Compare calendar dates in Rome, including across daylight saving changes.
-// The separate "over 90 days" search still uses the server's elapsed-time filter.
+// Compare Rome calendar dates, including across daylight saving changes.
 const pickupCalendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' });
 function pickupDay(value) {
   const date = new Date(value);
@@ -519,9 +590,13 @@ function pickupInfo(r) {
   const en = saIsEn();
   const first = r.pickup_notified_at, last = r.pickup_last_notified_at;
   if (!first) return en ? 'Waiting for first notice' : 'Da avvisare';
-  const now = Date.now(), firstDay = pickupDay(first);
-  const days = pickupDay(now) - firstDay;
-  const finalReminder = last && Date.parse(last) <= now && pickupDay(last) - firstDay >= 90;
+  const firstDay = pickupDay(first);
+  // Use the same clock as the server's alert counts. Older stores omit pickup_days.
+  const serverDays = Number.isInteger(r.pickup_days);
+  const days = serverDays ? r.pickup_days : pickupDay(Date.now()) - firstDay;
+  const reminderDay = last ? pickupDay(last) - firstDay : NaN;
+  const finalReminder = reminderDay >= 90 && reminderDay <= days &&
+    (serverDays ? r.alert !== 'reminder' : Date.parse(last) <= Date.now());
   const time = (when, name) => `<time class="${name}" datetime="${escapeHtml(when)}">${escapeHtml(BirdeskCore.dateTime(when))}</time>`;
   const lines = [`${en ? 'First notice' : 'Primo avviso'} ${time(first, 'pickup-first')}`];
   if (last && last !== first) {
@@ -540,7 +615,11 @@ function pickupInfo(r) {
 }
 
 function updatePickupEditor() {
-  const ready = document.getElementById('edState').value === '600';
+  const state = document.getElementById('edState');
+  const ready = state.value === '600';
+  const parts = currentRepair?.alert === 'parts' && state.value === '400';
+  document.getElementById('edPartsHint').hidden = !parts;
+  state.setAttribute('aria-describedby', parts ? 'edPartsHint' : ready ? 'edPickupInfo' : '');
   const info = document.getElementById('edPickupInfo');
   document.getElementById('edSaveNotice').hidden = !ready;
   info.hidden = !ready;
@@ -569,6 +648,8 @@ function renderRepairsTable(list) {
     return;
   }
 
+  const queue = document.getElementById('stateFilter').value;
+  const changeState = saIsEn() ? 'Change status' : 'Cambia stato';
   tbody.innerHTML = list.map(r => {
     const dateFormatted = escapeHtml(r.created_at ? r.created_at.substring(0, 10) : '');
     const pinTitle = saIsEn() ? 'Open ticket to view unlock PIN' : 'Apri la scheda per visualizzare il PIN';
@@ -581,6 +662,13 @@ function renderRepairsTable(list) {
     const custTypeBadge = r.customer_type === 'Azienda' ? '<span style="font-size:9px; background:#7c3aed; color:var(--text-primary); padding:1px 4px; border-radius:3px; margin-left:4px;">BIZ</span>' : '';
     const displayState = saStateName(r.state_id, r.state_name);
     const ready = r.state_id === 600;
+    const focusState = !ready && r.alert && queue === 'alert-' + r.alert;
+    const editLabel = focusState ? changeState : saTr('ed_title', 'Gestisci Scheda');
+    const stateAge = !ready && r.alert && Number.isInteger(r.state_days) && r.state_days > 0
+      ? (saIsEn()
+        ? `${r.state_since_approximate ? 'At least ' : ''}${r.state_days} days in this status`
+        : `Da ${r.state_since_approximate ? 'almeno ' : ''}${r.state_days} giorni`)
+      : '';
     const noticeLabel = r.pickup_notified_at ? (saIsEn() ? 'Send reminder' : 'Invia sollecito') : saTr('pickup_notify', 'Avvisa via WhatsApp');
 
     return `
@@ -619,6 +707,7 @@ function renderRepairsTable(list) {
             ${escapeHtml(displayState)}
           </span>
           ${ready ? `<div class="pickup-info">${pickupInfo(r)}</div>` : ''}
+          ${stateAge ? `<div class="repair-state-age">${stateAge}</div>` : ''}
         </td>
         <td style="text-align: right;">
           ${ready ? `<button type="button" class="btn btn-primary btn-sm handover-action" data-action="handover" data-id="${escapeHtml(r.id)}">${saIsEn() ? 'Return device' : 'Riconsegna'}</button>` : ''}
@@ -626,7 +715,7 @@ function renderRepairsTable(list) {
           <div style="display:flex; justify-content:flex-end; gap:0.35rem;">
             ${!ready && r.mobile ? `<button class="btn btn-whatsapp btn-sm" title="WhatsApp" data-action="whatsapp" data-id="${escapeHtml(r.id)}">💬</button>` : ''}
             <button class="btn btn-secondary btn-sm" title="${escapeHtml(saTr('rcp_title', 'Stampa Ricevuta Doppia A4'))}" data-action="receipt" data-id="${escapeHtml(r.id)}">${escapeHtml(saTr('btn_print', '📄 Stampa'))}</button>
-            <button class="btn ${ready ? 'btn-secondary' : 'btn-primary'} btn-sm" title="${escapeHtml(saTr('ed_title', 'Gestisci Scheda'))}" data-action="edit" data-id="${escapeHtml(r.id)}">✏️</button>
+            <button type="button" class="btn ${ready ? 'btn-secondary' : 'btn-primary'} btn-sm" title="${escapeHtml(editLabel)}" aria-label="${escapeHtml(editLabel)}" data-action="edit" data-id="${escapeHtml(r.id)}" data-focus-state="${!!focusState}">${focusState ? changeState : '✏️'}</button>
           </div>
         </td>
       </tr>
@@ -1000,7 +1089,7 @@ function generateBarcodeSVG(code) {
 // =====================================================================
 // GESTIONE SCHEDA (EDIT MODAL)
 // =====================================================================
-async function openEditModal(id) {
+async function openEditModal(id, focusState = false) {
   const version = ++detailsVersion;
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(id));
@@ -1053,7 +1142,7 @@ async function openEditModal(id) {
       BirdeskWorkspace.closeModal('editModal');
       BirdeskWorkspace.fromRecord(origin);
     };
-    openModal('editModal');
+    openModal('editModal', focusState ? document.getElementById('edState') : null);
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
   }
@@ -1101,6 +1190,11 @@ async function submitEdit(e, openNotice = false) {
   delete payload.pickup_last_notified_at;
   delete payload.pickup_overdue;
   delete payload.pickup_token;
+  delete payload.pickup_days;
+  delete payload.alert;
+  delete payload.state_days;
+  delete payload.state_since;
+  delete payload.state_since_approximate;
   delete payload.handover_document;
 
   try {
@@ -1391,11 +1485,16 @@ async function loadCustomers() {
 // View switcher
 function switchView(view) { BirdeskWorkspace.switchView(view); }
 
-function resetFilters() {
+function clearRepairFilters() {
+  clearTimeout(debounceTimer);
   for (const id of ['searchInput', 'nameFilter', 'phoneFilter', 'categoryFilter', 'stateFilter', 'dateFromFilter', 'dateToFilter']) {
     const el = document.getElementById(id);
     if (el) el.value = '';
   }
+}
+
+function resetFilters() {
+  clearRepairFilters();
   const prefSize = typeof window !== 'undefined' && window.BirdeskI18n?.getDefaultPageSize
     ? window.BirdeskI18n.getDefaultPageSize()
     : 25;
@@ -1609,7 +1708,7 @@ async function confirmPickupNotice() {
     closeModal('waModal');
     const label = draft.reminder ? (en ? 'Reminder recorded' : 'Sollecito registrato') : (en ? 'Notice recorded' : 'Avviso registrato');
     BirdeskWorkspace.notify(`${label} · ${BirdeskCore.dateTime(date)}`);
-    await loadRepairs();
+    await Promise.all([loadRepairs(), loadStats()]);
   } catch (error) {
     if (draft !== whatsAppDraft) return;
     draft.saving = false;
@@ -1621,7 +1720,7 @@ async function confirmPickupNotice() {
       controls.forEach(control => { control.disabled = false; });
       waFeedback(en ? 'Save not confirmed. Check the ticket or retry confirmation without sending the message again.' : 'Registrazione non confermata. Controlla la scheda o riprova la conferma senza inviare di nuovo il messaggio.', true);
     }
-    await loadRepairs();
+    await Promise.all([loadRepairs(), loadStats()]);
   }
 }
 
@@ -1675,7 +1774,7 @@ async function saveShop(e) {
 }
 
 // Modal helpers
-function openModal(id) { BirdeskWorkspace.openModal(id); }
+function openModal(id, focusTarget) { BirdeskWorkspace.openModal(id, focusTarget); }
 function closeModal(id) { BirdeskWorkspace.closeModal(id); }
 
 function escapeHtml(str) {

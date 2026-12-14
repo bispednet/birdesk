@@ -155,11 +155,13 @@ Usare una Developer PowerShell x64 di VS2022 aperta come utente standard.
 `-Product` accetta `All`, `Store`, `Server`; `-Jobs` limita la parallelizzazione.
 L'output predefinito e `dist\windows`, con setup, runtime verificabili e manifest
 SHA-256. Le build Development portano il suffisso `UNSIGNED-DEVELOPMENT`.
-Production richiede un certificato Authenticode con chiave privata nelle variabili
-del solo processo `BIRDESK_SIGNING_PFX_BASE64` e `BIRDESK_SIGNING_PFX_PASSWORD`;
-lo script le rimuove dall'ambiente prima di Cargo/npm e firma i propri binari,
-script e setup. Non firmare nuovamente WinSW: il file ufficiale e vincolato al suo
-hash originale. Il timestamp della firma richiede connessione; `-Offline` e
+Production accetta Azure Artifact Signing, certificato Windows o PFX. Vedi
+[BUILD.md](../../../docs/BUILD.md). I compilatori non ricevono le variabili
+di firma. La build verifica sempre l’hash ufficiale di WinSW prima di copiarlo.
+Con Azure firma la sola copia ridistribuita e inserisce il suo SHA-256 nella
+copia di manage-native.ps1 prima di firmare anche lo script. Il manifest conserva
+entrambi i digest. Gli altri metodi mantengono il file originale. La marcatura
+temporale richiede connessione. `-Offline` e
 supportato solo per Development con cache Cargo/npm e i file esatti indicati da
 `BIRDESK_LIBSODIUM_ARCHIVE` e `BIRDESK_WINSW_BINARY`.
 

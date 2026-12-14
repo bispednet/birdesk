@@ -1,5 +1,12 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.21 — 2026-12-14
+
+- **Interventi → Avvisi** mostra il numero di pratiche da avviare, in lavorazione, in attesa di preventivo o ricambi e di clienti da avvisare, sollecitare o richiamare per verifica. Seleziona un conteggio per aprire il relativo elenco paginato.
+- La data di passaggio di stato si conserva quando cambiano le note. Le schede storiche prive di una data certa riportano una stima. Le scadenze di laboratorio sono di 3 giorni dalla presa in carico o dall’inizio della lavorazione, 7 giorni in attesa di conferma e 15 giorni in attesa di ricambi.
+- Gli avvisi di ritiro e i filtri usano il calendario italiano dal giorno 90 incluso. La verifica al giorno 120 richiede un sollecito registrato dal giorno 90. Tutte le decisioni e gli invii restano al tecnico.
+- Il sistema di build Windows supporta Microsoft Artifact Signing, con controlli sul firmatario e sulla marca temporale. Per ciascun download controlla lo stato di firma dichiarato nel catalogo.
+
 ## SmartAssist 2.0.0-rc.20 — 2026-12-14
 
 - La ricevuta riporta il sollecito al 90° giorno, la verifica dopo 120 giorni per i beni non riparati e non ritirati e il collegamento alle [condizioni di assistenza e ritiro](https://bisped.net/ritiro). La firma resta sul foglio del laboratorio.

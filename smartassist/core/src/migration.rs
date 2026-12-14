@@ -79,6 +79,28 @@ impl SmartAssist {
             .execute(&self.pool)
             .await?;
         let mut tx = self.pool.begin().await?;
+        // Older versions did not record the exact transition. The last edit
+        // provides a conservative lower bound on time in the current state.
+        // Freeze it once. Old JSONL imports copied created_at to updated_at;
+        // trust identical dates only for a locally audited creation. With no
+        // trustworthy timestamp, count from migration.
+        let migrated_at = local_now();
+        sqlx::query(
+            "INSERT OR IGNORE INTO repair_state_clock(repair_id,entered_at,estimated)
+             SELECT id,CASE WHEN date(substr(updated_at,1,10),'+0 days')=substr(updated_at,1,10)
+                                    AND substr(updated_at,1,10)<=substr(?,1,10)
+                                    AND (updated_at>created_at OR
+                                         (updated_at=created_at AND id IN (
+                                            SELECT entity_id FROM birdesk_audit
+                                            WHERE entity_type='repair' AND action='create')))
+                            THEN updated_at ELSE ? END,1
+             FROM repairs WHERE NOT EXISTS
+               (SELECT 1 FROM repair_state_clock c WHERE c.repair_id=repairs.id)",
+        )
+        .bind(&migrated_at)
+        .bind(&migrated_at)
+        .execute(&mut *tx)
+        .await?;
         let rows = sqlx::query("SELECT id,pin FROM repairs WHERE COALESCE(pin,'')<>''")
             .fetch_all(&mut *tx)
             .await?;

@@ -98,9 +98,27 @@
 
     <!-- Filter & Search Bar -->
     <section class="filter-bar" id="filtersSection">
+      <div id="repairAlerts" role="group" aria-labelledby="repairAlertsLabel" hidden>
+        <div class="repair-alert-heading">
+          <strong id="repairAlertsLabel">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0c0 5 2 6 2 7H3c0-1 2-2 2-7M10 21h4"/></svg>
+            <span data-i18n="repair_alerts">Avvisi</span>
+          </strong>
+          <button type="button" class="text-button" id="clearRepairAlert" data-i18n="repair_alert_clear" hidden>Annulla filtro</button>
+        </div>
+        <div class="repair-alert-buttons">
+          <button type="button" data-repair-alert="pending" hidden><b></b><span data-i18n="alert_pending">Da avvisare</span><small data-i18n="alert_pending_hint">Pronti al ritiro</small></button>
+          <button type="button" data-repair-alert="reminder" hidden><b></b><span data-i18n="alert_reminder">Da sollecitare</span><small data-i18n="alert_reminder_hint">Dal 90° giorno</small></button>
+          <button type="button" data-repair-alert="review" hidden><b></b><span data-i18n="alert_review">Da verificare</span><small data-i18n="alert_review_hint">Dal 120° giorno</small></button>
+          <button type="button" data-repair-alert="start" hidden><b></b><span data-i18n="alert_start">Da avviare</span><small data-i18n="alert_work_hint">Da 3 giorni</small></button>
+          <button type="button" data-repair-alert="work" hidden><b></b><span data-i18n="alert_work">In lavorazione</span><small data-i18n="alert_work_hint">Da 3 giorni</small></button>
+          <button type="button" data-repair-alert="quote" hidden><b></b><span data-i18n="alert_quote">Preventivi</span><small data-i18n="alert_quote_hint">Da 7 giorni</small></button>
+          <button type="button" data-repair-alert="parts" hidden><b></b><span data-i18n="alert_parts">Ricambi</span><small data-i18n="alert_parts_hint">Da 15 giorni</small></button>
+        </div>
+      </div>
       <div class="filter-field">
         <label for="nameFilter" data-i18n="flt_name">Nome cliente</label>
-        <input type="text" id="nameFilter" class="filter-input" data-i18n-ph="flt_name_ph" placeholder="Cognome, nome o azienda…">
+        <input type="text" id="nameFilter" class="filter-input" data-i18n-ph="flt_name_ph" placeholder="Nome o azienda…">
       </div>
 
       <div class="filter-field">
@@ -112,7 +130,7 @@
         <label for="searchInput" data-i18n="flt_search">Ricerca rapida</label>
         <div class="search-input-wrapper">
           <span class="search-icon">🔍</span>
-          <input type="text" id="searchInput" class="search-input" data-i18n-ph="flt_search_ph" placeholder="N° scheda, dispositivo, marca, difetto, seriale o tracking…" aria-label="Cerca riparazioni">
+          <input type="text" id="searchInput" class="search-input" data-i18n-ph="flt_search_ph" data-i18n-title="flt_search_hint" data-i18n-aria="flt_search_hint" placeholder="Scheda, modello…" aria-label="Cerca per numero scheda, dispositivo, marca, difetto, seriale o tracking">
         </div>
       </div>
 
@@ -131,15 +149,16 @@
         <label for="stateFilter" data-i18n="flt_state">Stato</label>
         <select id="stateFilter" class="select-filter" data-bind-change="1" aria-label="Filtra per stato">
           <option value="" data-i18n="flt_all_states">Tutti gli Stati</option>
+          <option id="repairAlertOption" value="alert" hidden></option>
           <option value="active" data-i18n="flt_active_states">In lavorazione (escl. chiuse)</option>
           <option value="100" data-i18n="st_100">Aperta / In Carico</option>
           <option value="200" data-i18n="st_200">Attesa Preventivo</option>
-          <option value="300" data-i18n="st_300">Inviata a Lab</option>
+          <option value="300" data-i18n="st_300">In lavorazione in laboratorio</option>
           <option value="400" data-i18n="st_400">Attesa Ricambi</option>
           <option value="500" data-i18n="st_500">Rientrata da Lab</option>
           <option value="600" data-i18n="st_600">Pronta per Ritiro</option>
           <option value="pickup-pending" data-i18n="flt_pickup_pending">Pronti da avvisare</option>
-          <option value="pickup-overdue" data-i18n="flt_pickup_overdue">Non ritirati da oltre 90 giorni</option>
+          <option value="pickup-overdue" data-i18n="flt_pickup_overdue">Non ritirati dal 90° giorno</option>
           <option value="700" data-i18n="st_700">Chiusa / Riconsegnata</option>
           <option value="900" data-i18n="st_900">Annullata</option>
         </select>
@@ -169,7 +188,7 @@
       </div>
       <div class="table-card">
         <div class="table-pagination table-pagination-top">
-          <span class="pagination-summary" id="repairsCountSummary" data-i18n="loading_repairs">Caricamento assistenze…</span>
+          <span class="pagination-summary" id="repairsCountSummary" role="status" data-i18n="loading_repairs">Caricamento assistenze…</span>
           <div class="pagination-controls">
             <label class="pagination-size-label" for="pageSizeSelect" data-i18n="show_label">Mostra</label>
             <select id="pageSizeSelect" class="select-filter select-page-size" aria-label="Interventi per pagina">
@@ -537,6 +556,7 @@
             <div class="form-group">
               <label for="edState" data-i18n="ed_state">Stato Avanzamento *</label>
                 <select id="edState" required style="font-weight: 700;"></select>
+                <div id="edPartsHint" class="field-help" data-i18n="ed_parts_hint" hidden>Verifica i ricambi. Riprendi la lavorazione oppure, se hai concluso, scegli «Pronta per ritiro».</div>
                 <div id="edPickupInfo" class="pickup-info" hidden></div>
             </div>
 

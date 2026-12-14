@@ -111,6 +111,21 @@ INSERT OR IGNORE INTO repair_lifecycle(repair_id,closed_at)
  SELECT id,COALESCE(updated_at,created_at) FROM repairs WHERE state_id=700
  AND NOT EXISTS (SELECT 1 FROM repair_history_baseline b WHERE b.repair_id=repairs.id);
 
+-- A note, a revised quote or saving the current state again must not restart
+-- workshop reminders. The app supplies local Europe/Rome times on writes.
+CREATE TABLE IF NOT EXISTS repair_state_clock (
+ repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,
+ entered_at TEXT NOT NULL, estimated INTEGER NOT NULL DEFAULT 0 CHECK(estimated IN (0,1))
+);
+CREATE TRIGGER IF NOT EXISTS repair_state_insert AFTER INSERT ON repairs BEGIN
+ INSERT INTO repair_state_clock(repair_id,entered_at) VALUES(NEW.id,NEW.updated_at);
+END;
+CREATE TRIGGER IF NOT EXISTS repair_state_change AFTER UPDATE OF state_id ON repairs
+ WHEN OLD.state_id IS NOT NEW.state_id BEGIN
+ INSERT INTO repair_state_clock(repair_id,entered_at) VALUES(NEW.id,NEW.updated_at)
+ ON CONFLICT(repair_id) DO UPDATE SET entered_at=excluded.entered_at,estimated=0;
+END;
+
 -- Only the current ready-for-collection cycle lives here. Confirmations remain
 -- in birdesk_audit after delivery. Never infer a notice from a legacy status.
 CREATE TABLE IF NOT EXISTS repair_pickup (
