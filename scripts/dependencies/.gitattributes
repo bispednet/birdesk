@@ -1,0 +1,5 @@
+# The dependency manifests pin the exact upstream bytes, including line endings.
+libsodium.LICENSE -text
+libsodium-1.0.22-msvc.zip.minisig -text
+WebView2.LICENSE.txt -text
+WinSW.LICENSE.txt -text
