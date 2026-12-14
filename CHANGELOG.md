@@ -1,5 +1,12 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.17 — 2026-12-14
+
+- Con un cellulare valido, **Avvisa via WhatsApp** e **Salva e apri WhatsApp** aprono direttamente la bozza su Windows. Se WhatsApp Desktop non è disponibile viene usato il collegamento web. L’operatore invia il messaggio e conferma l’avviso.
+- **Riconsegna** riassume l’apparato e il saldo e chiude la scheda pronta in un solo passaggio. Nessun nuovo stato.
+- L’amministratore può configurare separatamente per privati e aziende la preparazione di una vendita al banco o di una fattura da importare in Easyfatt. Il tecnico può cambiare la scelta alla riconsegna. Entrambi i tipi di cliente partono da **Solo riconsegna**.
+- Ogni scheda conserva al massimo un file XML, recuperabile dalla riga. L’incasso, la stampa fiscale e l’emissione restano operazioni di cassa.
+
 ## SmartAssist 2.0.0-rc.16 — 2026-12-14
 
 - Quando un apparato è pronto, scegli **Salva e apri WhatsApp** dalla scheda oppure **Avvisa via WhatsApp** nell’elenco. Controlla il messaggio, invialo in WhatsApp e premi **Confermo l’invio** in SmartAssist per registrare data, ora e operatore.

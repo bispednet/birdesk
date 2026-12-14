@@ -132,3 +132,19 @@ CREATE TRIGGER IF NOT EXISTS pickup_ready_leave AFTER UPDATE OF state_id ON repa
  WHEN OLD.state_id=600 AND NEW.state_id<>600 BEGIN
  DELETE FROM repair_pickup WHERE repair_id=OLD.id;
 END;
+
+-- A handover prepares an Easyfatt import, never evidence of payment or issue.
+CREATE TABLE IF NOT EXISTS handover_settings (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ private_document TEXT NOT NULL DEFAULT 'none' CHECK(private_document IN ('none','B','I')),
+ business_document TEXT NOT NULL DEFAULT 'none' CHECK(business_document IN ('none','B','I')),
+ vat_code TEXT NOT NULL DEFAULT '',
+ vat_percent REAL NOT NULL DEFAULT 22 CHECK(vat_percent BETWEEN 0 AND 100)
+);
+INSERT OR IGNORE INTO handover_settings(id) VALUES(1);
+-- The original XML stays attached even if the ticket is edited or reopened.
+CREATE TABLE IF NOT EXISTS repair_handover_documents (
+ repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,
+ document_type TEXT NOT NULL CHECK(document_type IN ('B','I')),
+ content TEXT NOT NULL
+);

@@ -59,6 +59,8 @@ pub struct Repair {
     pub pickup_overdue: bool,
     #[serde(skip_deserializing)]
     pub pickup_token: String,
+    #[serde(skip_deserializing)]
+    pub handover_document: String,
     pub customer_id: String,
     pub customer_name: String,
     pub customer_type: String,

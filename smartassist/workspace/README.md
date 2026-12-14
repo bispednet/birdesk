@@ -2,7 +2,7 @@
 
 This directory contains the Italian and English operator interface served at `/smartassist/`. It runs in a browser and in the Windows SmartAssist desktop host. Birdesk Technician can also display the management page. The customer repair tracker lives at `/smartassist/track.html`.
 
-The **2.0.0-rc.16** Windows Store installer includes Technician 2.0.0-rc.13. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
+The **2.0.0-rc.17** Windows Store installer includes Technician 2.0.0-rc.13. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
 
 For operational procedures see the [Italian shop manual](../../docs/MANUALE.md). The [API guide](../../docs/API.md), [build guide](../../docs/BUILD.md) and [acceptance plan](../../docs/COLLAUDO.md) cover the corresponding service contracts and deployment checks.
 
@@ -56,7 +56,9 @@ The browser uses `/smartassist/api` for shop records and tracking, `/birdesk/v1`
 
 - Keep `updated_at` from the last read when editing a repair. On a conflict, preserve the draft and compare it with the latest version. A failed or interrupted submission can require rechecking the list before trying again.
 
-A ready repair (state 600) can open a WhatsApp draft. Send in WhatsApp and explicitly confirm back in SmartAssist. Only confirmation writes a server timestamp and operator audit event. The pending and overdue filters run before pagination. Reminders preserve the first notice. Leaving state 600 ends that notice cycle. Tests intercept all external drafts.
+Windows opens pickup drafts directly in the registered WhatsApp Desktop app for valid mobile numbers, with a web fallback. The browser keeps an editable preview. Send in WhatsApp and explicitly confirm back in SmartAssist. Only confirmation writes a server timestamp and operator audit event. The pending and overdue filters run before pagination. Reminders preserve the first notice. Leaving state 600 ends that notice cycle. Tests intercept all external drafts.
+
+The return action closes a ready ticket and can prepare an Easyfatt XML counter sale or invoice. An administrator configures the defaults per customer type. Both start off. The download can be recovered without creating another document. Payment, import and fiscal issue stay at the cash desk.
 
 SmartAssist prints the unlock field on the workshop copy by default. Both copies include the fault description. Use the dedicated unlock field. The local General and Workshop preference can hide the unlock field and mask recognized secrets in free text. Inspect both copies before printing. The customer copy omits the amount fields. Interface zoom (80–150%) and full screen (F11) leave the A4 layout unchanged.
 

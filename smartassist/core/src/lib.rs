@@ -4,6 +4,7 @@ mod api;
 mod billing;
 mod crypto;
 pub mod error;
+mod handover;
 mod lab;
 pub mod legacy;
 mod local_time;

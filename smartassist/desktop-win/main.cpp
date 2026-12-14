@@ -37,7 +37,7 @@
 #include "whatsapp_url.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.16"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.17"
 #endif
 
 namespace {
@@ -335,14 +335,34 @@ void ClearDesktopCredentials() {
 
 #include "technician_workspace.h"
 
+bool HasWhatsAppDesktop() {
+    // The Store app registers a protocol without a traditional shell command.
+    // Check the effective association, not just whether a package is installed.
+    wchar_t appId[256]{};
+    DWORD length = _countof(appId);
+    if (AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_APPID, L"whatsapp", nullptr,
+                          appId, &length) != S_OK) return false;
+    constexpr std::wstring_view family = L"5319275A.WhatsAppDesktop_cv1g1gvanyjgm!";
+    return std::wstring_view(appId).substr(0, family.size()) == family;
+}
+
+bool OpenChatLink(const std::wstring& link) {
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_FLAG_NO_UI;
+    info.hwnd = g_hwndMain;
+    info.lpVerb = L"open";
+    info.lpFile = link.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    return ShellExecuteExW(&info) != FALSE;
+}
+
 void LaunchBirdeskUri(ICoreWebView2* sender, const std::wstring& url) {
     if (url.compare(0, smartassist::kWhatsAppPrefix.size(), smartassist::kWhatsAppPrefix) == 0) {
         if (!IsTrustedSmartAssistOrigin(sender)) return;
         // A successful shell handoff only opens the draft. The user must
         // confirm the actual send in the workspace.
-        if (!smartassist::IsWhatsAppChat(url) ||
-            reinterpret_cast<INT_PTR>(ShellExecuteW(g_hwndMain, L"open", url.c_str(), nullptr,
-                                                    nullptr, SW_SHOWNORMAL)) <= 32) {
+        if (!smartassist::OpenWhatsAppDraft(url, HasWhatsAppDesktop(), OpenChatLink)) {
             sender->PostWebMessageAsJson(LR"({"type":"whatsapp-launch-failed"})");
         }
         return;

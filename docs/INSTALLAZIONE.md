@@ -9,7 +9,7 @@ gestiti separatamente tramite archivi di importazione dedicati.
 
 | Esigenza | Installazione |
 |---|---|
-| Banco del negozio su un PC | SmartAssist Standalone. Il setup Windows rc.16 include Technician rc.13 e verifica l'avvio del servizio al termine della configurazione interattiva. |
+| Banco del negozio su un PC | SmartAssist Standalone. Il setup Windows rc.17 include Technician rc.13 e verifica l'avvio del servizio al termine della configurazione interattiva. |
 | Negozio con più postazioni | SmartAssist in modalità LAN sul server. Sulle altre postazioni scegli Configura LAN in Technician oppure apri l’indirizzo del server nel browser. |
 | Gestionale, rubrica remota e conteggio assistenze integrati | Birdesk Server, profilo `monolith` |
 | Solo infrastruttura di connessione remota | Birdesk Server, profilo `relay` |

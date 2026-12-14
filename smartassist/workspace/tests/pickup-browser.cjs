@@ -163,5 +163,32 @@ module.exports = async function pickupBrowser({context, base, check}) {
       assert.deepEqual(queries.at(-1),{limit:'25',offset:'0'});
       assert.deepEqual(errors,[]);
     });
+    await check('Windows sends one editable pickup draft directly to the host and never assumes it was sent',async()=>{
+      await page.evaluate(()=>{
+        window.__BIRDESK_DESKTOP_APP__=true;
+        window.desktopDrafts=[];
+        window.chrome.webview.postMessage=raw=>{
+          const message=JSON.parse(raw);
+          if(message.type==='open-external')window.desktopDrafts.push(message.url);
+        };
+      });
+      await click(wa('R1'));
+      await el('#waConfirm').waitFor();
+      const links=await page.evaluate(()=>window.desktopDrafts);
+      assert.equal(links.length,1);
+      const draft=new URL(links[0]);
+      assert.equal(draft.origin,'https://wa.me');
+      assert.equal(draft.pathname,'/393900000000');
+      assert.equal(draft.searchParams.get('text'),'Prova 1 · #1/2026 · PC 1 · Demo');
+      assert.equal(notices.length,3);
+      await cancel();
+      await click(wa('R2'));
+      await el('#waModal.active').waitFor();
+      assert.equal(await el('#waConfirm').isVisible(),false);
+      assert.equal(await page.evaluate(()=>window.desktopDrafts.length),1);
+      await cancel();
+      assert.equal(notices.length,3);
+      assert.deepEqual(errors,[]);
+    });
   } finally { await page.close(); }
 };

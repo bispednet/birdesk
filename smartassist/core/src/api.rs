@@ -22,6 +22,9 @@ pub fn private_router(app: Arc<SmartAssist>) -> Router {
         )
         .route("/repairs/{id}/status", post(repair_status))
         .route("/repairs/{id}/pickup-notice", post(pickup_notice))
+        .route("/repairs/{id}/handover", post(handover))
+        .route("/repairs/{id}/handover-document", get(handover_document))
+        .route("/handover-settings", post(save_handover_settings))
         .route("/customers", get(customers).post(create_customer))
         .route("/customers/check", get(check_customer))
         .route("/customers/{id}", get(customer).put(update_customer))
@@ -177,6 +180,28 @@ async fn pickup_notice(
             .await?,
     ))
 }
+async fn handover(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<handover::HandoverInput>,
+) -> Result<Json<Value>> {
+    Ok(Json(a.handover(&p, &id, input).await?))
+}
+async fn handover_document(
+    State(a): App,
+    Extension(_): User,
+    Path(id): Path<String>,
+) -> Result<Json<Value>> {
+    Ok(Json(a.handover_document(&id).await?))
+}
+async fn save_handover_settings(
+    State(a): App,
+    Extension(p): User,
+    Json(settings): Json<handover::Settings>,
+) -> Result<Json<handover::Settings>> {
+    Ok(Json(a.save_handover_settings(&p, settings).await?))
+}
 async fn customers(
     State(a): App,
     Extension(_): User,
@@ -236,7 +261,8 @@ async fn suggestions(Extension(_): User) -> Json<Value> {
 }
 async fn meta(State(a): App, Extension(_): User) -> Result<Json<Value>> {
     Ok(Json(
-        json!({"shop":a.shop_config().await?,"states":models::states(),"suggestions":suggestion_data()}),
+        json!({"shop":a.shop_config().await?,"states":models::states(),"suggestions":suggestion_data(),
+               "handover":a.handover_settings().await?}),
     ))
 }
 async fn save_meta(

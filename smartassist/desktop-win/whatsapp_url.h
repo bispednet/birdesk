@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <string>
 #include <string_view>
 
 namespace smartassist {
@@ -29,5 +30,21 @@ constexpr bool IsWhatsAppChat(std::wstring_view url) {
         }
     }
     return true;
+}
+
+// Keep the encoded text intact when switching from wa.me to the desktop
+// protocol. An accepted draft must never be opened a second time.
+template <typename Open>
+bool OpenWhatsAppDraft(const std::wstring& url, bool desktopAvailable, Open open) {
+    if (!IsWhatsAppChat(url)) return false;
+    if (desktopAvailable) {
+        const auto query = url.find(L'?');
+        std::wstring desktop = L"whatsapp://send?phone=";
+        desktop.append(url, kWhatsAppPrefix.size(), query - kWhatsAppPrefix.size());
+        desktop += L'&';
+        desktop.append(url, query + 1);
+        if (open(desktop)) return true;
+    }
+    return open(url);
 }
 }  // namespace smartassist

@@ -94,6 +94,9 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 | PUT | `/repairs/{id}` | Modifica parziale dei campi ammessi; quelli omessi restano intatti |
 | POST | `/repairs/{id}/status` | `{state_id:600}` → `{success:true,state_id:600}` |
 | POST | `/repairs/{id}/pickup-notice` | Corpo JSON con il solo campo `pickup_token`. Registra la conferma del tecnico e restituisce 200. |
+| POST | `/repairs/{id}/handover` | Registra la riconsegna di un apparato pronto e prepara l’eventuale XML. |
+| GET | `/repairs/{id}/handover-document` | Recupera il documento Easyfatt originale, 404 se assente. |
+| POST | `/handover-settings` | Salva le preferenze di riconsegna del negozio. Solo amministratori. |
 | DELETE | `/repairs/{id}` | Admin; `{deleted:true}` |
 | GET | `/customers` | Elenco paginato con totale filtrato in `X-Total-Count`. Parametri `q`, `limit`, `offset`, `customer_type`, `city`, `phone`, `email`, `has_repairs`, `has_remote`, `duplicate_group` (D seguito da tre cifre oppure `*`) e `sort` (`name`, `recent` o `repairs`). |
 | POST | `/customers` | Nuova anagrafica, risposta 201 |
@@ -102,8 +105,12 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 | GET | `/customers/check` | `mobile`, `name` → `{exists,customer?,history?}` |
 | GET | `/customers/{id}/repairs` | Storico ordinato per anno/numero |
 | GET | `/suggestions` | Liste originali per tipologia dispositivo |
-| GET | `/meta` | `{shop,states,suggestions}` |
+| GET | `/meta` | `{shop,states,suggestions,handover}` |
 | POST | `/meta` | Admin; salva configurazione negozio → `{updated:true}` |
+
+**Riconsegna.** `GET /meta` restituisce anche `handover`. I campi `private_document` e `business_document` accettano `none` (predefinito), `B` (vendita al banco) o `I` (fattura). `vat_code` è il codice IVA configurato in Easyfatt e `vat_percent` la relativa aliquota. Per abilitare la scelta del documento serve almeno una categoria con `B` o `I` e un codice IVA valorizzato. L’aggiornamento delle preferenze richiede un amministratore.
+
+Il tecnico invia `updated_at` della riga e `document_type` selezionato. Il servizio applica la transizione 600 → 700 e l’eventuale preparazione XML nella stessa transazione. Una versione superata, un intervento già chiuso o un secondo tentativo di generare un documento restituiscono 409. Per un importo nullo o un acconto usa `none`. In risposta, `document_type` è accompagnato da `filename` e `xml` se è stato preparato un file. La scheda autenticata espone `handover_document` per offrire il recupero del file originale. Il servizio non esegue stampe, pagamenti, importazioni o invii fiscali. Il formato segue il [tracciato Easyfatt-Xml](https://www.danea.it/software/easyfatt/xml/documenti/).
 
 **Avviso WhatsApp di ritiro.** Nell’elenco e nel dettaglio autenticato, `pickup_notified_at` e `pickup_last_notified_at` contengono data e ora UTC in formato RFC 3339 con millisecondi, oppure una stringa vuota. `pickup_overdue` è vero solo per stato 600 e più di 90 giorni trascorsi dal primo avviso. `pickup_token` è disponibile in stato 600. Il client lo legge dal dettaglio corrente e lo invia solo quando il tecnico conferma l’invio. Il servizio non apre chat e non riceve il testo o il recapito nella conferma. La risposta restituisce i quattro campi aggiornati. Il token cambia a ogni conferma e a ogni nuovo ingresso nello stato 600. Un token già usato o riferito a uno stato superato restituisce 409. Aggiornare la scheda prima di riprovare.
 

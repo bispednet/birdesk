@@ -314,6 +314,77 @@ async function run() {
     await page.waitForFunction(value=>document.getElementById('optShopName')?.value===value,shop);
     assert.equal(await ui('#optPrintCredentials').isChecked(),false);
     await ui('#optPrintCredentials').check();
+    console.log('Return a device with an advance, prepare one counter sale and one invoice for Easyfatt');
+    const api=page.context().request;
+    const auth=(await (await api.get(url+'/birdesk/v1/auth/me')).json());
+    const headers={Origin:url,'x-csrf-token':auth.csrf_token};
+    const repairUrl=url+'/smartassist/api/repairs';
+    const metaUrl=url+'/smartassist/api/meta';
+    const config=async()=>(await (await api.get(metaUrl)).json()).handover;
+    assert.equal((await config()).private_document,'none');
+    assert.equal((await config()).business_document,'none');
+    await ui('#handoverSettings summary').click();
+    await ui('#handoverPrivate').selectOption('B');
+    await ui('#handoverBusiness').selectOption('I');
+    await ui('#handoverVatCode').fill('TEST22');
+    await ui('#handoverVatPercent').fill('22');
+    const settingsSaved=page.waitForResponse(r=>r.url().endsWith('/handover-settings')&&r.status()===200);
+    await ui('#handoverSettingsSave').click();
+    await settingsSaved;
+    assert.equal((await config()).private_document,'B');
+    const ready=async (type, suffix)=>{
+      const resp=await api.post(repairUrl,{headers,data:{
+        customer_name:'Demo '+suffix, customer_type:type, model:'PC demo', mobile:'320000000'+suffix,
+        state_id:600, total_amount:122.05, defect:'TEST-NO-EXPORT', pin:'TEST-NO-EXPORT',
+        vat_no:type==='Azienda'?'12345678901':''
+      }});
+      assert.equal(resp.status(),201);
+      return (await resp.json()).id;
+    };
+    const existing=(await pickups())[0].id;
+    const retail=await ready('Privato',1), company=await ready('Azienda',2);
+    await ui('[data-view="repairs"]').click();
+    const action=(n,id)=>ui('#repairsTableBody [data-action="'+n+'"][data-id="'+id+'"]');
+    const open=async id=>{
+      await action('handover',id).click();
+      await ui('#handoverModal.active').waitFor();
+      await page.waitForFunction(()=>!document.getElementById('handoverConfirm').disabled);
+    };
+    await open(existing);
+    assert.equal(await ui('#handoverDocument').isVisible(),false);
+    await ui('#handoverConfirm').click();
+    await action('handover',existing).waitFor({state:'detached'});
+    const returned=await (await api.get(repairUrl+'/'+existing)).json();
+    assert.equal(returned.state_id,700);
+    assert.ok(!returned.handover_document);
+    const getFile=async button=>{
+      const [download]=await Promise.all([page.waitForEvent('download'),button.click()]);
+      assert.match(download.suggestedFilename(),/\.xml$/i);
+      const xml=fs.readFileSync(await download.path(),'utf8');
+      assert.doesNotMatch(xml,/TEST-NO-EXPORT|<Number>|<Payment>/);
+      return xml;
+    };
+    for (const [id,type] of [[retail,'B'],[company,'I']]){
+      await open(id);
+      assert.equal(await ui('#handoverDocument').inputValue(),type);
+      await ui('#handoverDocument').selectOption('none');
+      await ui('#handoverCancel').click();
+      assert.equal((await (await api.get(repairUrl+'/'+id)).json()).state_id,600);
+      await open(id);
+      assert.equal(await ui('#handoverDocument').inputValue(),type);
+      const xml=await getFile(ui('#handoverConfirm'));
+      assert.ok(xml.includes('<DocumentType>'+type+'</DocumentType>'));
+      assert.match(xml,/<Total>122\.05<\/Total>/);
+      assert.match(xml,/<PricesIncludeVat>true<\/PricesIncludeVat>/);
+      if(type==='B')assert.doesNotMatch(xml,/Demo 1|3200000001/);
+      if(type==='I'){
+        assert.match(xml,/<CustomerName>Demo 2<\/CustomerName>/);
+        assert.match(xml,/<CustomerVatCode>12345678901<\/CustomerVatCode>/);
+      }
+      assert.equal(await getFile(action('handover-download',id)),xml);
+      if(process.env.SMARTASSIST_TEST_PREVIEW==='1')fs.writeFileSync(path.join(tmp,'SmartAssist-handover-'+type+'.xml'),xml);
+    }
+    assert.equal((await pickups()).filter(r=>r.state_id===700).length,3);
     await ui('#logoutButton').click();
     await ui('#username').waitFor();
     assert.deepEqual(errors,[]);

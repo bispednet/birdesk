@@ -2,7 +2,7 @@
 
 SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle postazioni dei clienti. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
 
-**SmartAssist 2.0.0-rc.16 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
+**SmartAssist 2.0.0-rc.17 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
 
 | Se devi… | Apri |
 | --- | --- |
@@ -18,7 +18,7 @@ SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle
 
 ### Scegliere la postazione
 
-| Configurazione | Come si lavora | Teleassistenza nella rc.16 |
+| Configurazione | Come si lavora | Teleassistenza nella rc.17 |
 | --- | --- | --- |
 | **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | In **Teleassistenza** scegli **Apri Technician qui** per usare la console all’interno del gestionale. Accedi sul PC del tecnico per attivare il conteggio locale. |
 | **SmartAssist in rete LAN** | Un solo PC ospita l’archivio. Sulle altre postazioni configura l’indirizzo del negozio in Technician. | Il PC che ospita SmartAssist Desktop include il client. Le postazioni che usano il browser necessitano di Technician locale. |
@@ -97,8 +97,8 @@ Nel campo dell’importo totale inserisci il prezzo **prima** di sottrarre l’a
 ### Avvisare il cliente e controllare i ritiri
 
 1. Apri **Interventi**, modifica la scheda e seleziona **Pronta per Ritiro**. Verifica apparato, numero di telefono e saldo. Scegli **Salva e apri WhatsApp**. Se preferisci avvisare il cliente più tardi, scegli **Salva Modifiche** e usa **Avvisa via WhatsApp** nella riga dell’intervento.
-2. Controlla destinatario e messaggio nell’anteprima. Puoi correggere il numero solo per questo avviso. Per un numero estero inserisci anche il prefisso internazionale. Il modello si modifica in **Opzioni → Generale e Laboratorio → Dati Laboratorio, Ricevute e WhatsApp**.
-3. Premi **Apri WhatsApp**, invia il messaggio nella chat e torna in SmartAssist. Premi **Confermo l’invio**. Se hai annullato o WhatsApp non è partito, chiudi con **Annulla**. La scheda resta pronta e puoi riprovare.
+2. Su Windows, con un cellulare valido, il gestionale apre la bozza in WhatsApp Desktop. Se l’app non è associata o Windows ne rifiuta l’avvio, usa il collegamento web. Nel browser o se manca il cellulare controlla l’anteprima, completa il numero e premi **Apri WhatsApp**. La correzione del numero vale solo per questo messaggio. Personalizza il testo in **Opzioni → Generale e Laboratorio → Dati Laboratorio, Ricevute e WhatsApp**.
+3. Controlla destinatario e testo nella chat, premi **Invia** e torna in SmartAssist. Premi **Confermo l’invio**. Se hai annullato o WhatsApp non è partito, chiudi con **Annulla**. La scheda resta pronta e puoi riprovare.
 4. Controlla **Primo avviso** sulla riga. L’ora è quella della conferma del tecnico. SmartAssist non verifica consegna o lettura su WhatsApp. Se la conferma è incerta, aggiorna l’elenco e verifica la data prima di inviare di nuovo il messaggio.
 
 In **Interventi → Stato** puoi scegliere due filtri.
@@ -109,6 +109,22 @@ In **Interventi → Stato** puoi scegliere due filtri.
 | **Non ritirati da oltre 90 giorni** | Apparati ancora pronti per cui sono trascorsi più di 90 giorni dal primo avviso confermato. I più vecchi compaiono per primi. |
 
 Per un secondo contatto scegli **Invia sollecito** e conferma dopo l’invio. Compare la data dell’ultimo sollecito. I 90 giorni continuano a decorrere dal primo avviso. Passando a **Chiusa / Riconsegnata** o a un altro stato la scheda esce dai filtri. Se torna pronta si apre un nuovo ciclo di avvisi. Gli avvisi precedenti restano nel registro delle operazioni. Il filtro agevola il controllo dei ritiri e non avvia alcuna procedura automatica.
+
+### Riconsegnare al banco
+
+Su un intervento pronto premi **Riconsegna**. Verifica cliente, apparato e saldo. Se il negozio ha configurato Danea, controlla il documento proposto e cambialo solo se necessario. Premi **Riconsegna** per chiudere la scheda. Premendo **Annulla** non cambia nulla.
+
+| Scelta | Al banco |
+| --- | --- |
+| **Solo riconsegna** | La scheda passa a **Chiusa / Riconsegnata**. Gestisci pagamento e documento in cassa. |
+| **Vendita al banco** | Scarica automaticamente il file XML per Easyfatt. Importa e controlla la vendita prima di concluderla sul registratore telematico. |
+| **Fattura** | Scarica automaticamente la fattura in formato Easyfatt-Xml. Importala, verifica intestazione e importi e completa l’emissione in Easyfatt. |
+
+**Impostazione iniziale.** Entrambe le categorie usano **Solo riconsegna**. Un amministratore può cambiare i valori in **Opzioni → Generale e Laboratorio → Riconsegna e Danea Easyfatt**. Per esempio, scegli **Vendita al banco** per i privati e **Fattura** per le aziende. Inserisci il codice IVA esatto della tabella Easyfatt e la relativa aliquota. Salva e verifica in un archivio di prova. L’importo è trattato come totale IVA inclusa con una sola aliquota. Per acconti, importi nulli, più aliquote o voci da distinguere, gestisci il documento in cassa. Quando risulta un acconto o un totale nullo, SmartAssist propone solo la riconsegna.
+
+**Importazione.** In Easyfatt usa **Utilità → Importa documenti Easyfatt-Xml**. Il file scaricato è per lo scambio dati. SmartAssist non incassa, non invia al Sistema di Interscambio e non comanda il registratore. Per la fattura controlla che l’intestatario coincida con l’anagrafica e che ci sia un codice cliente Danea verificato oppure una partita IVA o un codice fiscale utilizzabile. Un errore di preparazione lascia la scheda pronta. Correggi i dati o scegli **Solo riconsegna**. Se manca il download, **Scarica XML** sulla riga recupera lo stesso file. Verifica prima di non averlo già importato. Il cambio di stato dall’editor, da solo, non genera documenti.
+
+Danea descrive [l’importazione di documenti](https://help.danea.it/easyfatt/Trasferire_documenti_in_formato_Easyfatt-Xml.htm) e [la vendita al banco nelle edizioni Enterprise One ed Enterprise](https://help.danea.it/easyfatt/Stampa_dello_scontrino_tramite_la_vendita_al_banco.htm). Per Epson verifica [i registratori compatibili](https://help.danea.it/easyfatt/Registratori_telematici_supportati.htm) e [le indicazioni per il collegamento](https://help.danea.it/easyfatt/Protocollo_EPSON.htm) con il manutentore della cassa. Non usare dati di produzione durante il collaudo.
 
 ### Consultazione dello stato della riparazione
 

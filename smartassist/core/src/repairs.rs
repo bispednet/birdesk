@@ -53,6 +53,8 @@ fn pickup_cutoff(at: chrono::DateTime<chrono::Utc>) -> String {
 fn repair_select(cutoff: &str) -> QueryBuilder<Sqlite> {
     let mut q = QueryBuilder::new(
         "SELECT repairs.*, p.pickup_token, p.pickup_notified_at, p.pickup_last_notified_at,
+         (SELECT document_type FROM repair_handover_documents
+          WHERE repair_id=repairs.id) handover_document,
          EXISTS(SELECT 1 FROM remote_devices d WHERE d.customer_id=repairs.customer_id) has_remote,
          COALESCE(p.pickup_notified_at < ",
     );
@@ -80,6 +82,7 @@ impl SmartAssist {
             state_name: state.name,
             state_color: state.color,
             pickup_token: s(row, "pickup_token"),
+            handover_document: s(row, "handover_document"),
             pickup_notified_at: s(row, "pickup_notified_at"),
             pickup_last_notified_at: s(row, "pickup_last_notified_at"),
             pickup_overdue: n(row, "pickup_overdue") != 0,
@@ -762,7 +765,7 @@ impl SmartAssist {
         )
     }
 }
-async fn record_closure(
+pub(crate) async fn record_closure(
     tx: &mut sqlx::Transaction<'_, Sqlite>,
     id: &str,
     closed_at: Option<&str>,

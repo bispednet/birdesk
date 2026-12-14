@@ -600,10 +600,12 @@ function renderRepairsTable(list) {
           ${ready ? `<div class="pickup-info">${pickupInfo(r)}</div>` : ''}
         </td>
         <td style="text-align: right;">
+          ${ready ? `<button type="button" class="btn btn-primary btn-sm handover-action" data-action="handover" data-id="${escapeHtml(r.id)}">${saIsEn() ? 'Return device' : 'Riconsegna'}</button>` : ''}
+          ${['B','I'].includes(r.handover_document) ? `<button type="button" class="btn btn-secondary btn-sm handover-action" data-action="handover-download" data-id="${escapeHtml(r.id)}" title="${saIsEn() ? 'Download the existing Easyfatt document' : 'Recupera il documento Easyfatt già preparato'}">${saIsEn() ? 'Download XML' : 'Scarica XML'}</button>` : ''}
           <div style="display:flex; justify-content:flex-end; gap:0.35rem;">
             ${!ready && r.mobile ? `<button class="btn btn-whatsapp btn-sm" title="WhatsApp" data-action="whatsapp" data-id="${escapeHtml(r.id)}">💬</button>` : ''}
             <button class="btn btn-secondary btn-sm" title="${escapeHtml(saTr('rcp_title', 'Stampa Ricevuta Doppia A4'))}" data-action="receipt" data-id="${escapeHtml(r.id)}">${escapeHtml(saTr('btn_print', '📄 Stampa'))}</button>
-            <button class="btn btn-primary btn-sm" title="${escapeHtml(saTr('ed_title', 'Gestisci Scheda'))}" data-action="edit" data-id="${escapeHtml(r.id)}">✏️</button>
+            <button class="btn ${ready ? 'btn-secondary' : 'btn-primary'} btn-sm" title="${escapeHtml(saTr('ed_title', 'Gestisci Scheda'))}" data-action="edit" data-id="${escapeHtml(r.id)}">✏️</button>
           </div>
         </td>
       </tr>
@@ -1081,6 +1083,7 @@ async function submitEdit(e, openNotice = false) {
   delete payload.pickup_last_notified_at;
   delete payload.pickup_overdue;
   delete payload.pickup_token;
+  delete payload.handover_document;
 
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(id), {
@@ -1426,6 +1429,7 @@ function resetWhatsAppConfirmation() {
   const draft = whatsAppDraft;
   if (!draft || draft.saving || draft.stale) return;
   draft.opened = false;
+  document.getElementById('waOpen').textContent = saTr('wa_open', 'Apri WhatsApp');
   document.getElementById('waConfirm').hidden = true;
   waFeedback(!draft.ready ? '' : saIsEn()
     ? 'Send the message in WhatsApp, then return here to confirm. Only confirmation records the date.'
@@ -1486,6 +1490,13 @@ async function openWhatsAppModal(repairId, expectReady = false) {
       : '');
     resetWhatsAppConfirmation();
     openModal('waModal');
+    // The operator has explicitly requested a pickup message. In the Windows
+    // host, take a valid mobile straight to the editable chat draft. A
+    // missing/landline contact still requires review in the dialog.
+    if (expectReady && ready && phone && r.mobile?.trim() && !phone.startsWith('390') &&
+        window.__BIRDESK_DESKTOP_APP__ === true && window.chrome?.webview?.postMessage) {
+      sendWhatsApp();
+    }
   } catch {
     // BirdeskAuth already reports authorization or connection errors.
   }
@@ -1513,7 +1524,11 @@ function sendWhatsApp() {
     return;
   }
   try {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    if (window.__BIRDESK_DESKTOP_APP__ === true && window.chrome?.webview?.postMessage) {
+      window.chrome.webview.postMessage(JSON.stringify({ type: 'open-external', url }));
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
   } catch {
     whatsAppLaunchFailed();
     return;
@@ -1525,8 +1540,9 @@ function sendWhatsApp() {
   // With noopener, window.open can return null even when successful. An
   // explicit operator confirmation is the only signal recorded by the API.
   draft.opened = true;
+  document.getElementById('waOpen').textContent = saIsEn() ? 'Reopen WhatsApp' : 'Riapri WhatsApp';
   document.getElementById('waConfirm').hidden = false;
-  waFeedback(saIsEn() ? 'Did you send the message? Confirm only after sending it. Otherwise cancel.' : 'Hai inviato il messaggio? Conferma solo dopo l’invio, altrimenti annulla.');
+  waFeedback(saIsEn() ? 'Confirm after sending in WhatsApp.' : 'Conferma dopo aver inviato il messaggio su WhatsApp.');
 }
 
 async function confirmPickupNotice() {

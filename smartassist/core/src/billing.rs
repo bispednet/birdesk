@@ -377,10 +377,10 @@ impl SmartAssist {
             .ok_or(Error::NotFound)
     }
 }
-fn money(cents: i64) -> String {
+pub(crate) fn money(cents: i64) -> String {
     format!("{}.{:02}", cents / 100, cents.abs() % 100)
 }
-fn escape(input: &str) -> String {
+pub(crate) fn escape(input: &str) -> String {
     input
         .chars()
         .filter(|c| {
@@ -397,7 +397,7 @@ fn escape(input: &str) -> String {
         })
         .collect()
 }
-fn tag(xml: &mut String, name: &str, value: &str) {
+pub(crate) fn tag(xml: &mut String, name: &str, value: &str) {
     xml.push('<');
     xml.push_str(name);
     xml.push('>');

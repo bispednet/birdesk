@@ -43,6 +43,56 @@ html[data-theme="light"]{--c-bg:#F4F4F6;--c-bg2:#FFFFFF;--c-surface:#FFFFFF;--c-
 #pickupTicket{font-size:14px;flex:1 1 235px;overflow-wrap:anywhere}
 #pickupLater{padding:9px}
 .pickup-action{display:block;margin-top:8px}
+.handover-action{display:block;width:100%;margin-bottom:7px;white-space:nowrap}
+/* Keep checkout actions visible when a long tracking code or email is present. */
+#repairsTableBody td:first-child small{display:inline-block;max-width:145px;overflow-wrap:anywhere}
+#repairsTableBody td:is(:nth-child(3),:nth-child(4),:nth-child(5)){overflow-wrap:anywhere}
+#repairsTableBody td:nth-child(7) strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+@container surface (max-width:1450px){
+  #repairsView :is(th,td){padding-inline:10px}
+  #repairsTableBody td:nth-child(5)>div{max-width:170px!important}
+}
+#handoverModal .modal{max-width:510px}
+#handoverModal .modal-footer{position:sticky;bottom:0;flex-wrap:wrap}
+#handoverModal .modal-body{overflow-wrap:anywhere}
+#handoverModal .form-group{margin-top:20px}
+#handoverModal .field-help,#handoverError,#handoverSettings .field-help,#handoverSettingsFeedback{
+  font-size:13px;
+  line-height:1.55;
+  margin:12px 0 0;
+  color:var(--text-secondary);
+}
+#handoverSettings summary{cursor:pointer;font:600 16px var(--font-display);padding:20px 24px}
+#handoverSettingsForm{border-top:1px solid var(--border);padding:6px 24px 22px}
+#handoverSettings select,#handoverDocument{width:100%;min-width:0;text-overflow:ellipsis}
+#handoverSettings .handover-save{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:18px}
+#handoverSettingsFeedback{margin:0}
+#handoverSummary p{font-size:13px;line-height:1.5;color:var(--text-secondary)}
+#handoverSummary strong{display:block;font:600 19px var(--font-display);margin:7px 0 4px}
+#handoverSummary dl{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-top:18px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--bg-secondary);
+  padding:15px;
+}
+#handoverSummary dl>div{flex:1 1 auto}
+#handoverSummary dt{font-size:12px;color:var(--text-secondary)}
+#handoverSummary dd{margin:4px 0 0;font-size:15px;font-variant-numeric:tabular-nums}
+#handoverSummary dl>div:last-child{font-weight:700;text-align:right}
+#handoverSummary dl>div:last-child dd{font-size:18px}
+#handoverError:empty{display:none}
+#handoverError{color:#ff979a}
+html[data-theme="light"] #handoverError{color:#ad121e}
+@container surface (max-width:570px){
+  #handoverSettings summary{padding:16px}
+  #handoverSettingsForm{padding:4px 16px 16px}
+  #handoverModal .modal-footer .btn{flex-grow:1;font-size:12px}
+  #handoverSummary dl>div:last-child{flex-basis:100%;text-align:left;border-top:1px solid var(--border);padding-top:10px}
+}
 .repair-mobile{font:0.78rem monospace;color:#147447}
 html[data-theme="dark"] :is(.repair-mobile,.pickup-ready){color:#7aebb1!important}
 .pickup-info{font-size:12px;line-height:1.55;color:var(--text-secondary);margin-top:5px}

@@ -13,6 +13,7 @@ window.BirdeskWorkspace = (function () {
   let view = 'repairs', securityTab = 'general', initialized = false, poller = null, user = null;
   let devices = [], sessions = [], selectedCustomer = null, customerTarget = null, report = null;
   let selectedBilling = null, refreshing = false, reportFilters = {};
+  let handover = null;
   let modalFocus = new Map(), customerDebounce = null, toastTimer = null;
   let generation = 0, knownDeviceIds = null;
   let smartAssistInitialized = false, reportVersion = 0, securityVersion = 0;
@@ -624,12 +625,35 @@ window.BirdeskWorkspace = (function () {
       byId('workspace').append(extra);
     }
     extra.innerHTML = `
+      <div class="modal-overlay" id="handoverModal" role="dialog" aria-modal="true" aria-labelledby="handoverTitle" aria-describedby="handoverSummary">
+        <div class="modal">
+          <div class="modal-header">
+            <h3 id="handoverTitle">${en ? 'Return device' : 'Riconsegna'}</h3>
+            <button type="button" class="modal-close" data-action="close-modal" data-modal="handoverModal" aria-label="${esc(tr('btn_close', 'Chiudi'))}">×</button>
+          </div>
+          <div class="modal-body">
+            <div id="handoverSummary"></div>
+            <div class="form-group" id="handoverChoice" hidden>
+              <label for="handoverDocument">${en ? 'Document for Danea Easyfatt' : 'Documento per Danea Easyfatt'}</label>
+              <select id="handoverDocument" aria-describedby="handoverNote">${handoverOptions(en)}</select>
+            </div>
+            <p class="field-help" id="handoverNote" aria-live="polite"></p>
+            <p class="form-error" id="handoverError" role="alert"></p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="handoverCancel" data-action="close-modal" data-modal="handoverModal">${esc(tr('btn_cancel', 'Annulla'))}</button>
+            <button type="button" class="btn btn-primary" id="handoverConfirm">${en ? 'Return device' : 'Riconsegna'}</button>
+          </div>
+        </div>
+      </div>
       <div class="modal-overlay" id="remoteCustomerModal" role="dialog" aria-modal="true" aria-labelledby="customerPickerTitle"><div class="modal"><div class="modal-header"><h3 id="customerPickerTitle">${en ? 'Select a customer' : 'Associa un cliente'}</h3><button type="button" class="modal-close" data-action="close-modal" data-modal="remoteCustomerModal" aria-label="${esc(tr('btn_close', 'Chiudi'))}">×</button></div><div class="modal-body"><label for="customerPickerSearch">${en ? 'Search SmartAssist customer directory' : 'Cerca nell’anagrafica SmartAssist'}</label><input id="customerPickerSearch" type="search" placeholder="${en ? 'Name, company, phone or customer ID…' : 'Nome, ragione sociale, telefono o codice cliente…'}" autocomplete="off"><div id="customerPickerResults" class="customer-picker-results"></div></div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-action="unassociated">${en ? 'Continue unassigned' : 'Continua senza anagrafica'}</button></div></div></div>
       <div class="modal-overlay" id="billingModal" role="dialog" aria-modal="true" aria-labelledby="billingTitle"><div class="modal"><div class="modal-header"><h3 id="billingTitle">${en ? 'Review session charge' : 'Verifica intervento'}</h3><button type="button" class="modal-close" data-action="close-modal" data-modal="billingModal" aria-label="${esc(tr('btn_close', 'Chiudi'))}">×</button></div><div class="modal-body"><p id="billingSummary"></p><form id="billingForm"><div class="form-grid"><div class="form-group"><label for="billMinutes">${en ? 'Billable minutes' : 'Minuti da addebitare'}</label><input id="billMinutes" type="number" min="0" step="1" required></div><div class="form-group"><label for="billRate">${en ? 'Hourly rate (€)' : 'Tariffa oraria (€)'}</label><input id="billRate" type="number" min="0" step="0.01" required></div><div class="form-group full-width"><label for="billNote">${en ? 'Billing description' : 'Descrizione per la fatturazione'}</label><textarea id="billNote" rows="3" maxlength="2000"></textarea></div></div><p class="field-help">${en ? 'Measured session time stays untouched. Admin must confirm before export.' : 'Il tempo misurato resta invariato. L’amministratore conferma gli addebiti prima dell’esportazione.'}</p><div class="modal-footer"><button type="submit" class="btn btn-primary">${en ? 'Save billing draft' : 'Salva bozza addebito'}</button></div></form></div></div></div>
       <div class="modal-overlay" id="deviceEditModal" role="dialog" aria-modal="true" aria-labelledby="deviceEditTitle"><div class="modal"><div class="modal-header"><h3 id="deviceEditTitle">${en ? 'Device details' : 'Dettagli postazione'}</h3><button type="button" class="modal-close" data-action="close-modal" data-modal="deviceEditModal" aria-label="${esc(tr('btn_close', 'Chiudi'))}">×</button></div><div class="modal-body"><form id="deviceEditForm"><input type="hidden" id="deviceEditId"><div class="form-group"><label for="deviceAlias">${en ? 'Device alias / display name' : 'Nome della postazione'}</label><input id="deviceAlias" maxlength="200"></div><div class="form-group"><label for="deviceNotes">${en ? 'Technician notes' : 'Note per il tecnico'}</label><textarea id="deviceNotes" rows="4" maxlength="2000"></textarea></div><div class="modal-footer"><button class="btn btn-primary" type="submit">${en ? 'Save details' : 'Salva dettagli'}</button></div></form></div></div></div>`;
     byId('customerPickerSearch').addEventListener('input', () => { clearTimeout(customerDebounce); customerDebounce = setTimeout(loadPickerCustomers, 200); });
     byId('billingForm').addEventListener('submit', singleSubmission(saveBilling));
     byId('deviceEditForm').addEventListener('submit', singleSubmission(saveDevice));
+    byId('handoverDocument').addEventListener('change', updateHandoverChoice);
+    byId('handoverConfirm').addEventListener('click', confirmHandover);
   }
 
   function syncFullscreen() {
@@ -721,6 +745,7 @@ window.BirdeskWorkspace = (function () {
   }
 
   function suspend() {
+    resetHandover();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     releaseTechnician();
     clearTimeout(pairTimeout); localTimeState = 'idle'; reportLoadedAt = 0; loadedQuery = '';
@@ -1224,6 +1249,162 @@ window.BirdeskWorkspace = (function () {
     return html;
   }
 
+  function handoverOptions(en) {
+    return `<option value="none">${en ? 'Return only' : 'Solo riconsegna'}</option>
+      <option value="B">${en ? 'Counter sale' : 'Vendita al banco'}</option>
+      <option value="I">${en ? 'Invoice' : 'Fattura'}</option>`;
+  }
+
+  function handoverEnabled(settings) {
+    return [settings?.private_document, settings?.business_document].some(type => type === 'B' || type === 'I');
+  }
+
+  function resetHandover() {
+    handover = null;
+    for (const id of ['handoverSummary', 'handoverNote', 'handoverError']) byId(id)?.replaceChildren();
+    if (byId('handoverDocument')) byId('handoverDocument').value = 'none';
+    byId('handoverModal')?.querySelectorAll('button').forEach(button => { button.disabled = false; });
+    if (byId('handoverConfirm')) byId('handoverConfirm').textContent = isEn() ? 'Return device' : 'Riconsegna';
+  }
+
+  async function openHandover(id, button) {
+    if (handover) return;
+    const r = allRepairs.find(item => item.id === id);
+    if (!r || r.state_id !== 600 || !r.updated_at) {
+      notify(isEn() ? 'Refresh the ticket and try again.' : 'Aggiorna la scheda e riprova.', 'error');
+      return;
+    }
+    // Keep only the revision shown in the list. Opening the summary never
+    // requests the full ticket or its device password.
+    const draft = { id, revision:r.updated_at, saving:false, manual:'' };
+    handover = draft;
+    button.disabled = true;
+    try {
+      const {handover:settings} = await legacy('/meta');
+      if (draft !== handover || view !== 'repairs' || !button.isConnected ||
+          document.querySelector('.modal-overlay.active')) return;
+      meta.handover = settings;
+      const en = isEn(), business = r.customer_type === 'Azienda';
+      const total = Math.round(r.total_amount * 100), paid = Math.round(r.advance_amount * 100);
+      const customerType = business ? (en ? 'Business' : 'Azienda') : (en ? 'Individual' : 'Privato');
+      byId('handoverSummary').innerHTML = `
+        <p>#${esc(r.number)}/${esc(r.year)} · ${customerType}</p>
+        <strong>${esc(r.customer_name)}</strong>
+        <p>${esc([r.brand, r.model].filter(Boolean).join(' ') || r.device_category)}${r.serial ? ' · ' + esc(r.serial) : ''}</p>
+        <dl>
+          <div><dt>${en ? 'Total' : 'Totale'}</dt><dd>${C.money(total)}</dd></div>
+          <div><dt>${en ? 'Deposit' : 'Acconto'}</dt><dd>${C.money(paid)}</dd></div>
+          <div><dt>${en ? 'Balance due' : 'Saldo'}</dt><dd>${C.money(Math.max(0, total - paid))}</dd></div>
+        </dl>`;
+      if (['B', 'I'].includes(r.handover_document)) {
+        draft.manual = en ? 'Document already prepared. Download the existing XML from the ticket row.' : 'Documento già preparato. Puoi scaricare il file XML dalla riga della scheda.';
+      } else if (!(total > 0) || paid !== 0) {
+        draft.manual = en ? 'Check the amount and any deposit at the till. Only the return will be recorded.' : 'Verifica importo ed eventuale acconto in cassa. Verrà registrata solo la riconsegna.';
+      }
+      const choice = byId('handoverDocument');
+      const enabled = !draft.manual && handoverEnabled(settings) && Boolean(settings.vat_code?.trim());
+      const preferred = business ? settings?.business_document : settings?.private_document;
+      choice.value = enabled && ['I','B'].includes(preferred) ? preferred : 'none';
+      byId('handoverChoice').hidden = choice.disabled = !enabled;
+      updateHandoverChoice();
+      openModal('handoverModal');
+    } finally {
+      button.disabled = false;
+      if (draft === handover && !byId('handoverModal').classList.contains('active')) resetHandover();
+    }
+  }
+
+  function updateHandoverChoice() {
+    const en = isEn(), type = byId('handoverDocument').value;
+    byId('handoverError').textContent = '';
+    byId('handoverNote').textContent = handover?.manual || (type === 'none'
+      ? (en ? 'The ticket will close. Handle payment separately.' : 'La scheda verrà chiusa. Gestisci l’incasso in cassa.')
+      : (en ? 'Import the XML into Easyfatt. Check payment and issue the document there.' : 'Importa il file XML in Easyfatt. Verifica lì l’incasso ed emetti il documento.'));
+  }
+
+  function downloadHandover(file) {
+    if (!file?.xml || !/^[a-z0-9_-]+\.xml$/i.test(file.filename)) {
+      throw new Error(isEn() ? 'Retrieve the XML from the ticket row.' : 'Recupera il file XML dalla riga della scheda.');
+    }
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([file.xml], { type:'application/xml;charset=utf-8' }));
+    try {
+      link.href = url;
+      link.download = file.filename;
+      document.body.append(link);
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+  }
+
+  async function recoverHandover(id, button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const file = await legacy('/repairs/' + encodeURIComponent(id) + '/handover-document');
+      downloadHandover(file);
+      notify(isEn() ? 'Download requested. Check for an earlier import in Easyfatt.' : 'Download richiesto. Verifica se il documento è già in Easyfatt.');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function confirmHandover() {
+    const draft = handover;
+    if (!draft || draft.saving) return;
+    const en = isEn(), choice = byId('handoverDocument');
+    const type = choice.disabled ? 'none' : choice.value;
+    const controls = byId('handoverModal').querySelectorAll('button,select');
+    const busy = active => {
+      controls.forEach(control => { control.disabled = active; });
+      choice.disabled = active || byId('handoverChoice').hidden;
+      byId('handoverConfirm').textContent = active
+        ? (en ? 'Saving…' : 'Salvataggio…') : (en ? 'Return device' : 'Riconsegna');
+      draft.saving = active;
+    };
+    busy(true);
+    byId('handoverError').textContent = '';
+    let file;
+    try {
+      const response = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(draft.id) + '/handover', {
+        method:'POST', headers:{ 'Content-Type':'application/json' },
+        body:JSON.stringify({updated_at:draft.revision, document_type:type}),
+        signal:globalThis.AbortSignal?.timeout?.(15000)
+      });
+      file = await response.json();
+    } catch (error) {
+      if (handover !== draft) return;
+      busy(false);
+      if (error.status === 400 && type !== 'none') {
+        byId('handoverError').textContent = type === 'I'
+          ? (en ? 'Check the customer name and Easyfatt code, VAT number or tax ID. You can also choose Return only.' : 'Controlla il nome e il codice cliente Easyfatt, la partita IVA o il codice fiscale. Puoi scegliere Solo riconsegna.')
+          : (en ? 'Verify the amount and VAT settings or choose Return only.' : 'Verifica importo e impostazioni IVA o scegli Solo riconsegna.');
+        choice.focus();
+        return;
+      }
+      closeModal('handoverModal');
+      notify(error.status === 409
+        ? (en ? 'Ticket changed. Check its current status before continuing.' : 'Scheda modificata. Controlla lo stato aggiornato prima di continuare.')
+        : (en ? 'Return not confirmed. Check the ticket before retrying.' : 'Riconsegna non confermata. Controlla la scheda prima di riprovare.'), 'error');
+      await Promise.all([loadRepairs(), loadStats()]);
+      return;
+    }
+    if (handover !== draft) return;
+    busy(false);
+    closeModal('handoverModal');
+    try {
+      if (type !== 'none') downloadHandover(file);
+      notify(type === 'none'
+        ? (en ? 'Device returned.' : 'Riconsegna registrata.')
+        : (en ? 'Device returned. Import the XML into Easyfatt.' : 'Riconsegna registrata. Importa il file XML in Easyfatt.'));
+    } catch {
+      notify(en ? 'Device returned. Use Download XML on the closed ticket.' : 'Riconsegna registrata. Usa Scarica XML sulla scheda chiusa.', 'error');
+    }
+    await Promise.all([loadRepairs(), loadStats()]);
+  }
+
   function download(url, filename) {
     const parsed = new URL(url, window.location.origin);
     if (parsed.origin !== window.location.origin || !(/^\/birdesk\/v2\/reports\/export\.csv$/.test(parsed.pathname) || /^\/birdesk\/v2\/billing\/exports\/[^/]+\/xml$/.test(parsed.pathname))) throw new Error(isEn() ? 'Invalid download path.' : 'Percorso di download non valido.');
@@ -1334,6 +1515,92 @@ window.BirdeskWorkspace = (function () {
     }
   }
 
+  function handoverSettings(en) {
+    return `<details id="handoverSettings" class="panel admin-users">
+      <summary>${en ? 'Device returns and Danea Easyfatt' : 'Riconsegna e Danea Easyfatt'}</summary>
+      <form id="handoverSettingsForm">
+        <p class="field-help">${en ? 'Choose the default for each customer type. Technicians can change it at the counter.' : 'Scegli cosa preparare per ciascun tipo di cliente. Il tecnico può cambiare la scelta al banco.'}</p>
+        <div class="options-card-form">
+          <div class="form-group">
+            <label for="handoverPrivate">${en ? 'Individuals' : 'Privati'}</label>
+            <select id="handoverPrivate">${handoverOptions(en)}</select>
+          </div>
+          <div class="form-group">
+            <label for="handoverBusiness">${en ? 'Businesses' : 'Aziende'}</label>
+            <select id="handoverBusiness">${handoverOptions(en)}</select>
+          </div>
+        </div>
+        <div id="handoverTax" hidden>
+          <div class="options-card-form">
+            <div class="form-group">
+              <label for="handoverVatCode">${en ? 'Easyfatt VAT code' : 'Codice IVA in Easyfatt'}</label>
+              <input id="handoverVatCode" maxlength="32" required>
+            </div>
+            <div class="form-group">
+              <label for="handoverVatPercent">${en ? 'VAT rate (%)' : 'Aliquota IVA (%)'}</label>
+              <input id="handoverVatPercent" type="number" min="0" max="100" step="0.01" required>
+            </div>
+          </div>
+          <p class="field-help">${en ? 'Prices include VAT. SmartAssist downloads an XML file for import. Finalise the invoice or print the receipt in Easyfatt.' : 'Importi IVA inclusa. SmartAssist scarica un file XML da importare. Completa la fattura o stampa lo scontrino da Easyfatt.'}</p>
+        </div>
+        <div class="handover-save">
+          <button type="submit" class="btn btn-primary" id="handoverSettingsSave">${en ? 'Save return settings' : 'Salva opzioni di riconsegna'}</button>
+          <span id="handoverSettingsFeedback" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </details>`;
+  }
+
+  function bindHandoverSettings(stillCurrent, en) {
+    const form = byId('handoverSettingsForm');
+    if (!form) return;
+    const privateChoice = byId('handoverPrivate'), businessChoice = byId('handoverBusiness');
+    const code = byId('handoverVatCode'), rate = byId('handoverVatPercent');
+    const feedback = byId('handoverSettingsFeedback');
+    let settings = meta.handover || {};
+    privateChoice.value = settings.private_document || 'none';
+    businessChoice.value = settings.business_document || 'none';
+    code.value = settings.vat_code || '';
+    rate.value = settings.vat_percent ?? 22;
+    const values = () => ({
+      private_document:privateChoice.value, business_document:businessChoice.value,
+      vat_code:code.value.trim(), vat_percent:rate.valueAsNumber
+    });
+    const sync = () => {
+      byId('handoverTax').hidden = code.disabled = rate.disabled = !handoverEnabled(values());
+      feedback.textContent = '';
+    };
+    form.addEventListener('input', sync);
+    sync();
+    form.addEventListener('submit', singleSubmission(async () => {
+      const body = values();
+      if (!handoverEnabled(body)) {
+        body.vat_code = settings.vat_code || '';
+        body.vat_percent = settings.vat_percent ?? 22;
+      } else if (!body.vat_code) {
+        feedback.textContent = en ? 'Enter the Easyfatt VAT code.' : 'Inserisci il codice IVA di Easyfatt.';
+        code.focus();
+        return;
+      }
+      const epoch = generation;
+      const fields = form.querySelectorAll('input,select');
+      fields.forEach(field => { field.disabled = true; });
+      feedback.textContent = en ? 'Saving…' : 'Salvataggio…';
+      try {
+        const result = await BirdeskAuth.request('/smartassist/api/handover-settings', 'POST', body);
+        if (generation !== epoch) return;
+        meta.handover = settings = result;
+        feedback.textContent = en ? 'Settings saved.' : 'Opzioni salvate.';
+      } catch (error) {
+        if (stillCurrent()) feedback.textContent = error.status === 400
+          ? (en ? 'Check the VAT code and rate.' : 'Verifica codice IVA e aliquota.') : error.message;
+      } finally {
+        fields.forEach(field => { field.disabled = false; });
+        code.disabled = rate.disabled = !handoverEnabled(body);
+      }
+    }));
+  }
+
   async function loadSecurity() {
     const version = ++securityVersion;
     const stillCurrent = () => version === securityVersion && BirdeskAuth.authenticated && view === 'security';
@@ -1428,7 +1695,8 @@ window.BirdeskWorkspace = (function () {
                 </div>
                 <div style="margin-top:14px"><button type="submit" class="btn btn-primary" id="saveInlineShopBtn">${en ? 'Save shop details' : 'Salva dati laboratorio'}</button></div>
               </form>
-            </section>` : ''}
+            </section>
+            ${handoverSettings(en)}` : ''}
           </div>
           <div class="options-pane" data-opt-pane="users" ${securityTab !== 'users' ? 'hidden' : ''}>
             <section id="adminUsers" class="panel admin-users" style="margin-top:0" hidden></section>
@@ -1470,6 +1738,7 @@ window.BirdeskWorkspace = (function () {
       try { window.chrome.webview.postMessage(JSON.stringify({ type: 'service', action: 'restart' })); }
       catch { notify(en ? 'Could not send the restart request.' : 'Impossibile inviare il comando di riavvio.', 'error'); }
     });
+    bindHandoverSettings(stillCurrent, en);
     byId('inlineShopForm')?.addEventListener('submit', singleSubmission(async () => {
       const saveBtn = byId('saveInlineShopBtn');
       saveBtn.disabled = true;
@@ -1791,6 +2060,8 @@ window.BirdeskWorkspace = (function () {
         case 'receipt': openDoubleReceipt(d.id); break;
         case 'history-receipt': closeModal('custHistoryModal'); openDoubleReceipt(d.id); break;
         case 'edit': openEditModal(d.id); break;
+        case 'handover': await openHandover(d.id, button); break;
+        case 'handover-download': await recoverHandover(d.id, button); break;
         case 'pickup-prompt':
         case 'whatsapp': openWhatsAppModal(d.id, d.pickup === 'true'); break;
         case 'past-device': usePastDevice(d.category, d.brand, d.model); break;
@@ -1858,6 +2129,10 @@ window.BirdeskWorkspace = (function () {
   }
 
   function closeModal(id) {
+    if (id === 'handoverModal') {
+      if (handover?.saving) return;
+      resetHandover();
+    }
     if (id === 'waModal' && !clearWhatsAppDraft()) return;
     const modal = byId(id); if (!modal) return; modal.classList.remove('active');
     BirdeskAuth.maskFields(modal);
