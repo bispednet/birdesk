@@ -1691,7 +1691,7 @@ window.BirdeskWorkspace = (function () {
                   <div class="form-group"><label for="optShopEmail">${en ? 'Shop Email' : 'Email laboratorio'}</label><input id="optShopEmail" type="email" value="${esc(shop.email || '')}" maxlength="200"></div>
                   <div class="form-group"><label for="optShopVat">${en ? 'VAT / Tax ID' : 'Partita IVA / Codice Fiscale'}</label><input id="optShopVat" value="${esc(shop.vat || '')}" maxlength="80"></div>
                   <div class="form-group"><label for="optShopAddr">${en ? 'Full Address' : 'Indirizzo Completo'}</label><input id="optShopAddr" value="${esc(shop.address || '')}" maxlength="240"></div>
-                  <div class="form-group full-width"><label for="optShopSms">${en ? 'WhatsApp Notification Template ([NOME], [ID_RPR_NO], [MODEL], [DUE], [SHOP])' : 'Template Notifica WhatsApp ([NOME], [ID_RPR_NO], [MODEL], [DUE], [SHOP])'}</label><textarea id="optShopSms" rows="2">${esc(shop.sms_text || '')}</textarea></div>
+                  <div class="form-group full-width"><label for="optShopSms">${en ? 'WhatsApp Notification Template ([NOME], [ID_RPR_NO], [MODEL], [DUE], [SHOP])' : 'Template Notifica WhatsApp ([NOME], [ID_RPR_NO], [MODEL], [DUE], [SHOP])'}</label><textarea id="optShopSms" rows="2">${esc(normalizeWhatsAppTemplate(shop.sms_text))}</textarea></div>
                 </div>
                 <div style="margin-top:14px"><button type="submit" class="btn btn-primary" id="saveInlineShopBtn">${en ? 'Save shop details' : 'Salva dati laboratorio'}</button></div>
               </form>

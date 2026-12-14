@@ -566,7 +566,7 @@ function renderRepairsTable(list) {
       <tr>
         <td>
           <span class="ticket-number">#${r.number}/${r.year}</span>
-          <br><small style="font-size:0.7rem; color:var(--text-muted);">${escapeHtml(r.tracking_code || '')}</small>
+          <br><small class="repair-tracking mono" title="${escapeHtml(r.tracking_code || '')}">${escapeHtml(r.tracking_code || '')}</small>
         </td>
         <td style="white-space:nowrap; font-size:0.8rem; color:var(--text-secondary);">${dateFormatted}</td>
         <td>
@@ -838,8 +838,8 @@ async function openDoubleReceipt(repairId) {
     const money = n => BirdeskCore.money(Math.round(Number(n || 0) * 100));
     const due = Math.round(Number(r.total_amount || 0) * 100) - Math.round(Number(r.advance_amount || 0) * 100);
     const terms = en
-      ? 'Collect within 90 days of notice that the work is complete. After that date, the workshop may send the device for WEEE treatment only with the owner’s written consent.'
-      : 'Ritiro entro 90 giorni dall’avviso di fine intervento. Decorso il termine, il laboratorio potrà conferire il bene al circuito RAEE solo previa autorizzazione scritta del proprietario.';
+      ? 'Please collect your device within 90 days of notification that the work is complete. Bring this receipt when you collect it.'
+      : 'Si invita al ritiro entro 90 giorni dall’avviso di fine intervento. Per il ritiro presentare questa ricevuta.';
     const ticketHeader = `<div class="doc-number">
       <div class="doc-ticket">${ticket}</div>
       <div class="doc-date">${en ? 'Checked in' : 'Accettato il'} ${date} · ${type}</div>
@@ -895,6 +895,7 @@ async function openDoubleReceipt(repairId) {
             <div>${en ? 'Balance' : 'Saldo'} <b>${BirdeskCore.money(due)}</b></div>
           </div>
           ${barcode}
+          <div class="doc-signature">${en ? 'Customer signature' : 'Firma del cliente'}</div>
         </div>
       </section>
       <div class="cut-line" aria-hidden="true"><span>✂ ${en ? 'Customer copy' : 'Copia cliente'}</span></div>
@@ -932,10 +933,6 @@ async function openDoubleReceipt(repairId) {
         </div>
         ${issue(true)}
         <div class="doc-terms">${terms}</div>
-        <div class="doc-signatures">
-          <div>${en ? 'Customer signature' : 'Firma del cliente'}</div>
-          <div>${en ? 'Received by' : 'Firma del laboratorio'}</div>
-        </div>
       </section>`;
     openModal('doubleReceiptModal');
   } catch (e) {
@@ -943,9 +940,8 @@ async function openDoubleReceipt(repairId) {
   }
 }
 
-// Legacy short alphanumeric codes fit Code 39. New case-sensitive tracking
-// codes also contain lowercase letters and underscores. Encode those as
-// Code 128-B without altering the token, both on paper and in the label.
+// Both imported and newly assigned compact codes fit Code 39. Use Code
+// 128-B for older case-sensitive tokens without changing the printed value.
 const code128Patterns = (
   '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 ' +
   '221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 ' +
@@ -1391,6 +1387,12 @@ function resetFilters() {
 // =====================================================================
 // WHATSAPP RAPIDO
 // =====================================================================
+// Imported SMS templates used the first line of the shop's fiscal heading.
+// Present the current token in the editor without rewriting stored templates.
+function normalizeWhatsAppTemplate(text) {
+  return String(text || '').replace(/\[\s*SHOP_FISCAL_DESCR1\s*\]/gi, '[SHOP]');
+}
+
 // Explicit +/00 prefixes take precedence. Italian mobiles starting with 39
 // still need the country code when entered as a ten-digit national number.
 function normalizeWhatsAppPhone(value) {
@@ -1465,7 +1467,7 @@ async function openWhatsAppModal(repairId, expectReady = false) {
       MODEL: r.model || (en ? 'device' : 'dispositivo'),
       DUE: Math.max(0, (r.total_amount || 0) - (r.advance_amount || 0))
         .toLocaleString(en ? 'en-GB' : 'it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }),
-      SHOP: meta.shop.name || ''
+      SHOP: (meta.shop.name || '').trim()
     };
     const pickupTemplate = en
       ? 'Dear [NOME], your device [MODEL] (#[ID_RPR_NO]) is ready for collection. Balance due €[DUE]. [SHOP]'
@@ -1473,13 +1475,21 @@ async function openWhatsAppModal(repairId, expectReady = false) {
     const generalTemplate = en
       ? 'Hello [NOME], we are contacting you about ticket #[ID_RPR_NO] ([MODEL]). [SHOP]'
       : 'Buongiorno [NOME], la contattiamo per la scheda #[ID_RPR_NO] ([MODEL]). [SHOP]';
-    // Older databases may still contain the original, ready-only seed text.
-    const savedTemplate = (meta.shop.sms_text || '').trim();
-    const template = !ready && savedTemplate === 'La riparazione è pronta per il ritiro.'
+    // Both the seed and imported pickup notices must stay off tickets in progress.
+    const savedTemplate = normalizeWhatsAppTemplate(meta.shop.sms_text).trim();
+    const template = !ready && /\b(?:pront[ao] per il ritiro|ready for (?:collection|pickup))\b/i.test(savedTemplate)
       ? generalTemplate : savedTemplate || (ready ? pickupTemplate : generalTemplate);
-    const message = template.replace(/\[(NOME|ID_RPR_NO|MODEL|DUE|SHOP)\]/gi, (_, key) => fields[key.toUpperCase()]);
+    // Only the template supplies fields. Brackets in a customer's name or
+    // model (e.g. "PC [Pro]") are ordinary data and must not block a draft.
+    const unresolved = [];
+    const message = template.replace(/\[\s*([A-Z][A-Z0-9_]*)\s*\]/gi, (token, key) => {
+      const name = key.toUpperCase();
+      if (Object.hasOwn(fields, name)) return fields[name];
+      unresolved.push(token);
+      return token;
+    }).trim();
     const reminder = ready && !!r.pickup_notified_at;
-    whatsAppDraft = { id: repairId, ready, token: r.pickup_token, reminder };
+    whatsAppDraft = { id: repairId, ready, token: r.pickup_token, reminder, unresolved };
     document.getElementById('waTicket').textContent = `#${ticket} · ${fields.NOME}`;
     document.getElementById('waPhone').value = phone ? '+' + phone : mobile;
     document.getElementById('waMsg').value = message;
@@ -1516,6 +1526,15 @@ function sendWhatsApp() {
   if (!msg.trim()) {
     waFeedback(saIsEn() ? 'Enter a message.' : 'Inserisci un messaggio.', true);
     document.getElementById('waMsg').focus();
+    return;
+  }
+  // Hold an unresolved template in the editable preview, including on Windows.
+  const field = draft?.unresolved.find(token => msg.includes(token));
+  if (field) {
+    waFeedback(saIsEn() ? `Replace or remove ${field} before opening WhatsApp.` : `Sostituisci o rimuovi ${field} prima di aprire WhatsApp.`, true);
+    const editor = document.getElementById('waMsg');
+    editor.focus();
+    editor.setSelectionRange?.(msg.indexOf(field), msg.indexOf(field) + field.length);
     return;
   }
   const url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
@@ -1593,7 +1612,7 @@ function openShopModal() {
   document.getElementById('shVat').value = s.vat || '';
   document.getElementById('shPhone').value = s.phone || '';
   document.getElementById('shEmail').value = s.email || '';
-  document.getElementById('shSms').value = s.sms_text || '';
+  document.getElementById('shSms').value = normalizeWhatsAppTemplate(s.sms_text);
   openModal('shopModal');
 }
 

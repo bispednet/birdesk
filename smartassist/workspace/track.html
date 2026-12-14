@@ -41,19 +41,19 @@
       <div style="text-align: center; margin-bottom: 2rem;">
         <h2 data-i18n="trk_title" style="font-size: 1.4rem; font-weight: 800; margin-bottom: 0.5rem;">Verifica lo Stato del Tuo Dispositivo</h2>
         <p data-i18n="trk_lead" style="color: var(--text-secondary); font-size: 0.9rem;">
-          Inserisci il codice di tracciamento o il numero di scheda indicato sulla ricevuta rilasciata dal laboratorio.
+          Inserisci il codice completo che trovi sotto il codice a barre della ricevuta.
         </p>
       </div>
 
       <form id="trackingForm">
       <label class="sr-only" for="trackInput" data-i18n="trk_code_label">Codice della ricevuta</label>
       <div style="display: flex; gap: 0.5rem; margin-bottom: 2rem;">
-        <input type="text" id="trackInput" class="search-input" required maxlength="200" autocomplete="off" spellcheck="false" style="font-size: 1.1rem; padding: 0.75rem 1rem; text-align: center; font-family: monospace; letter-spacing: 0.05em;" data-i18n-ph="trk_ph" placeholder="Es: TRK-2026-5623 oppure 5623">
+        <input type="text" id="trackInput" class="search-input" required maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-size: 1.1rem; padding: 0.75rem 1rem; text-align: center; font-family: monospace; letter-spacing: 0.05em;" data-i18n-ph="trk_ph" placeholder="Codice di tracciamento">
         <button type="submit" class="btn btn-primary" id="trackLookup" data-i18n="trk_btn" style="padding: 0.75rem 1.5rem; font-size: 1rem;">Verifica</button>
       </div>
 
       <!-- Result View -->
-      <div class="form-group" style="margin-bottom:20px"><label for="trackPhone" data-i18n="trk_phone_lbl">Cellulare registrato (necessario per le ricevute precedenti)</label><input id="trackPhone" type="tel" autocomplete="tel" data-i18n-ph="trk_phone_ph" placeholder="Il numero comunicato al laboratorio"><p class="field-help" data-i18n="trk_phone_help">Inserisci il codice completo della ricevuta. I vecchi codici TRK richiedono anche il cellulare associato alla scheda.</p></div>
+      <div class="form-group" style="margin-bottom:20px"><label for="trackPhone" data-i18n="trk_phone_lbl">Cellulare registrato (solo per le vecchie ricevute)</label><input id="trackPhone" type="tel" autocomplete="tel" data-i18n-ph="trk_phone_ph" placeholder="Il numero comunicato al laboratorio"><p class="field-help" data-i18n="trk_phone_help">Se il codice da solo non funziona, aggiungi il cellulare indicato alla consegna del dispositivo.</p></div>
       </form>
       <div id="trackResult" role="status" aria-live="polite" style="display: none;">
         

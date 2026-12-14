@@ -63,7 +63,23 @@ test('print credentials are visible by default and the dedicated field stays on 
  assert.ok([lab,customer].every(html=>html.includes('PIN 8132 sostituire SSD')));
  assert.equal(C.receiptText('PIN 8132 e acconto 25 €','8132',true),'PIN 8132 e […]');
 });
-test('new tracking codes preserve lower case and include Code 128-B start, checksum and stop',()=>{
+test('only the workshop keeps a customer signature and each copy has the complete compact barcode',async()=>{
+ for(const [lang,code] of [['it','Q7HU2TR89VJSVVT'],['en','T0000QA0000123P']]){
+   const env=appEnv(()=>({customer_name:'Cliente Demo',tracking_code:code,number:5,year:2026}));
+   env.context.BirdeskI18n={get:()=>lang};
+   await env.context.openDoubleReceipt('R1');
+   const [lab,customer]=env.node('doubleReceiptContent').innerHTML.split('class="cut-line"');
+   for(const copy of [lab,customer]){
+     assert.ok(copy.includes(C.code39SVG(code)));
+     assert.doesNotMatch(copy,/Firma del laboratorio|Received by|RAEE|WEEE/);
+   }
+   assert.equal((lab.match(/class="doc-signature"/g)||[]).length,1);
+   assert.ok(lab.includes(lang==='it'?'Firma del cliente':'Customer signature'));
+   assert.doesNotMatch(customer,/firma|signature/i);
+   assert.match(customer,lang==='it'?/90 giorni dall’avviso di fine intervento/:/90 days of notification/);
+ }
+});
+test('earlier case-sensitive tracking codes preserve lower case and include Code 128-B start, checksum and stop',()=>{
  const {context}=appEnv();
  const code='BTR-'+'aBc_09-'.repeat(6)+'Z';
  const svg=context.generateBarcodeSVG(code);
@@ -152,6 +168,36 @@ test('PIN is absent from the table markup while edit action stays available',()=
 test('deleting requires a user confirmation; cancellation is a no-op',async()=>{
  const env=appEnv();env.context.confirm=()=>false;env.node('edId').value='QA-R';await env.context.deleteCurrentRepair();assert.equal(env.calls.length,0);
  env.context.confirm=()=>true;await env.context.deleteCurrentRepair();assert.ok(env.calls.some(c=>c.method==='DELETE'&&c.url==='/smartassist/api/repairs/QA-R'));
+});
+test('imported WhatsApp notices use the shop name for pickup only, without modifying metadata',async()=>{
+ const legacy='Salve. La riparazione Nr. [ID_RPR_NO] è pronta per il ritiro. [SHOP_FISCAL_DESCR1]';
+ const shop={name:'Assistenza & Città',sms_text:legacy};
+ const row={number:31,year:2026,state_id:600,pickup_token:'demo',customer_name:'Demo',mobile:'3900000000'};
+ const env=appEnv(url=>url.endsWith('/meta')?{shop,states:[]}:row);
+ await env.context.loadMetadata();
+ env.context.openShopModal();
+ assert.equal(env.node('shSms').value,legacy.replace('[SHOP_FISCAL_DESCR1]','[SHOP]'));
+ await env.context.openWhatsAppModal('R1',true);
+ assert.equal(env.node('waMsg').value,'Salve. La riparazione Nr. 31/2026 è pronta per il ritiro. Assistenza & Città');
+ assert.equal(shop.sms_text,legacy);
+ assert.equal(env.calls.some(c=>c.method==='POST'||c.windowUrl),false);
+ row.state_id=100;
+ await env.context.openWhatsAppModal('R1');
+ assert.match(env.node('waMsg').value,/31\/2026.*Assistenza & Città/);
+ assert.doesNotMatch(env.node('waMsg').value,/pronta per il ritiro|SHOP_FISCAL/);
+ shop.sms_text='[ SHOP ] · [shop_fiscal_descr1] · [nome] · [ID_RPR_NO]';
+ await env.context.openWhatsAppModal('R1');
+ assert.equal(env.node('waMsg').value,'Assistenza & Città · Assistenza & Città · Demo · 31/2026');
+ shop.name='';
+ shop.sms_text='Avviso. [SHOP_FISCAL_DESCR1]';
+ await env.context.openWhatsAppModal('R1');
+ assert.equal(env.node('waMsg').value,'Avviso.');
+ shop.sms_text='[MODEL]';
+ row.model='Computer [Pro]';
+ await env.context.openWhatsAppModal('R1');
+ env.context.sendWhatsApp();
+ const link=env.calls.find(c=>c.windowUrl);
+ assert.equal(new URL(link.windowUrl).searchParams.get('text'),'Computer [Pro]');
 });
 test('WhatsApp opens an encoded draft with no opener; it never sends automatically',()=>{
  const env=appEnv();fill(env,{waPhone:'+390000000000',waMsg:'Nota QA & dettaglio <test>'});env.context.sendWhatsApp();const call=env.calls.find(c=>c.windowUrl);assert.equal(call.windowUrl,'https://wa.me/390000000000?text=Nota%20QA%20%26%20dettaglio%20%3Ctest%3E');assert.equal(call.features,'noopener,noreferrer');

@@ -45,7 +45,8 @@ html[data-theme="light"]{--c-bg:#F4F4F6;--c-bg2:#FFFFFF;--c-surface:#FFFFFF;--c-
 .pickup-action{display:block;margin-top:8px}
 .handover-action{display:block;width:100%;margin-bottom:7px;white-space:nowrap}
 /* Keep checkout actions visible when a long tracking code or email is present. */
-#repairsTableBody td:first-child small{display:inline-block;max-width:145px;overflow-wrap:anywhere}
+#repairsTableBody td:first-child .ticket-number{white-space:nowrap}
+#repairsTableBody .repair-tracking{display:inline-block;max-width:17ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;font-size:.7rem;letter-spacing:0;color:var(--text-secondary);user-select:all}
 #repairsTableBody td:is(:nth-child(3),:nth-child(4),:nth-child(5)){overflow-wrap:anywhere}
 #repairsTableBody td:nth-child(7) strong{white-space:nowrap;font-variant-numeric:tabular-nums}
 @container surface (max-width:1450px){

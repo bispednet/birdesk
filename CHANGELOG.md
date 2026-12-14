@@ -1,5 +1,11 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.18 — 2026-12-14
+
+- La firma del cliente resta sulla scheda del laboratorio, sopra il taglio. La copia cliente riporta solo il promemoria di ritiro entro 90 giorni e la richiesta di presentare la ricevuta.
+- Elenco, scheda e codici a barre usano lo stesso codice di tracciamento di 15 caratteri. I codici lunghi già stampati restano validi. I codici importati e i progressivi annuali rimangono invariati.
+- WhatsApp inserisce il nome del laboratorio anche nei vecchi modelli con `[SHOP_FISCAL_DESCR1]`. Se un campo non è riconosciuto, il tecnico può correggerlo prima di aprire la chat.
+
 ## SmartAssist 2.0.0-rc.17 — 2026-12-14
 
 - Con un cellulare valido, **Avvisa via WhatsApp** e **Salva e apri WhatsApp** aprono direttamente la bozza su Windows. Se WhatsApp Desktop non è disponibile viene usato il collegamento web. L’operatore invia il messaggio e conferma l’avviso.

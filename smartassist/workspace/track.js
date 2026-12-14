@@ -126,7 +126,8 @@ window.addEventListener('DOMContentLoaded', () => {
     params.delete('code');
     const search = params.toString();
     window.history.replaceState(null, '', window.location.pathname + (search ? '?' + search : ''));
-    if (code.startsWith('BTR-')) lookupTracking();
+    // This only starts a lookup. The server decides whether the phone is required.
+    if (code.startsWith('BTR-') || /^[A-HJ-NP-Z2-9]{15}$/i.test(code)) lookupTracking();
   }
 });
 

@@ -126,7 +126,9 @@ Stati: 100 aperta, 200 attesa preventivo, 300 inviata a laboratorio, 400 attesa 
 
 `POST /smartassist/api/track` con `{code,phone?}` è il percorso usato dal frontend corrente. Le route precedenti `GET /smartassist/api/track?code=...&phone=...` e `GET /smartassist/api/track/{code}?phone=...` restano compatibili. La risposta espone soltanto stato, date, categoria/marca/modello e importi. I testi liberi `defect`, `backup_data`, `resolution` sono vuoti nella risposta pubblica; contatti, nome, PIN, seriale e note riservate sono esclusi.
 
-I nuovi codici `BTR-...` incorporano 256 bit casuali. I tracking storici richiedono anche il cellulare completo registrato; non è accettato il numero progressivo della scheda. Un errore non rivela se il codice esiste. Il server impone limiti ai tentativi. Le nuove UI inviano codice e telefono nel body, con `no-store` e `no-referrer`. Proteggere/redigere comunque i log HTTP: le route GET precedenti possono lasciare questi dati riservati nell’URL.
+Da RC18, per le schede native il campo `tracking_code` dell’elenco e del dettaglio contiene un codice casuale di 15 caratteri (75 bit, alfabeto `A-HJ-NP-Z2-9`). La migrazione lo assegna una volta anche alle schede con token `BTR-...` di 47 caratteri. Il codice breve accetta anche le minuscole. Il token originale resta valido con la sua grafia esatta. La ricerca operativa accetta entrambi. Proteggere i due codici come dati riservati e includere `repair_tracking_aliases` nel backup completo.
+
+Per il portale conta l’associazione registrata nel database, non il solo formato. I codici importati continuano a richiedere il cellulare completo registrato anche se lunghi 15 caratteri. Il solo progressivo della scheda non è accettato. Un errore non rivela se il codice esiste. Il server limita i tentativi. Usare POST con codice e telefono nel corpo, `no-store` e `no-referrer`. Oscurare i codici nei log HTTP delle vecchie route GET.
 
 ## Dispositivi e sessioni remote
 

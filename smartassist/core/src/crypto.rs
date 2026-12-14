@@ -59,3 +59,14 @@ pub(crate) fn random_tracking() -> String {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
     )
 }
+/// Independent of the secret token and ticket number. Each of the 15 symbols
+/// carries five random bits. Avoid the ambiguous pairs 0/O and 1/I on paper.
+pub(crate) fn random_tracking_alias() -> String {
+    const SYMBOLS: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut bytes = [0u8; 15];
+    OsRng.fill_bytes(&mut bytes);
+    bytes
+        .iter()
+        .map(|b| SYMBOLS[(b & 31) as usize] as char)
+        .collect()
+}

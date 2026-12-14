@@ -232,8 +232,11 @@ async fn repair_fields_partial_edits_duplicates_and_public_privacy() {
     let p = tech("one");
     let r = a.create_repair(&p, repair()).await.unwrap();
     assert_eq!(r.due_amount, 60.0);
-    assert!(r.tracking_code.starts_with("BTR-"));
-    assert_eq!(r.tracking_code.len(), 47);
+    assert_eq!(r.tracking_code.len(), 15);
+    assert!(r
+        .tracking_code
+        .bytes()
+        .all(|c| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(&c)));
     let customer = a.get_customer(&r.customer_id).await.unwrap();
     assert_eq!(customer.city, "Città di prova");
     assert_eq!(customer.vat_no, "12345678901");
@@ -261,6 +264,7 @@ async fn repair_fields_partial_edits_duplicates_and_public_privacy() {
     assert_eq!(edited.return_notes, r.return_notes);
     assert_eq!(edited.customer_id, r.customer_id);
     assert_eq!(edited.number, r.number);
+    assert_eq!(edited.tracking_code, r.tracking_code);
     sqlx::query("UPDATE repairs SET mobile='' WHERE id=?")
         .bind(&r2.id)
         .execute(a.pool())
@@ -312,6 +316,81 @@ async fn repair_fields_partial_edits_duplicates_and_public_privacy() {
 }
 
 #[tokio::test]
+async fn compact_receipts_survive_upgrade_and_keep_legacy_phone_checks() {
+    let (dir, a) = app().await;
+    let p = tech("one");
+    let native = a.create_repair(&p, repair()).await.unwrap();
+    let imported = a.create_repair(&p, repair()).await.unwrap();
+    let legacy = "TESTABCDEFG2345";
+    sqlx::query("UPDATE repairs SET tracking_code=? WHERE id=?")
+        .bind(legacy)
+        .bind(&imported.id)
+        .execute(a.pool())
+        .await
+        .unwrap();
+    assert!(a
+        .public_tracking(&imported.tracking_code, None)
+        .await
+        .is_err());
+    // Reproduce an archive from before the compact codes existed.
+    let full: String = sqlx::query_scalar("SELECT tracking_code FROM repairs WHERE id=?")
+        .bind(&native.id)
+        .fetch_one(a.pool())
+        .await
+        .unwrap();
+    assert!(full.starts_with("BTR-") && full.len() == 47);
+    sqlx::query("DELETE FROM repair_tracking_aliases")
+        .execute(a.pool())
+        .await
+        .unwrap();
+    let before = a.data_proof().await.unwrap();
+    a.close().await;
+    let path = dir.path().join("test.db");
+    let a = SmartAssist::open(&path, [19; 32]).await.unwrap();
+    let after = a.data_proof().await.unwrap();
+    assert_eq!(before["repairs"].sha256, after["repairs"].sha256);
+    let short = a.get_repair(&native.id).await.unwrap().tracking_code;
+    assert_eq!(short.len(), 15);
+    assert_ne!(short, legacy);
+    assert_eq!(
+        a.get_repair(&imported.id).await.unwrap().tracking_code,
+        legacy
+    );
+    assert!(a.public_tracking(legacy, None).await.is_err());
+    assert!(a.public_tracking(legacy, Some("3330000000")).await.is_err());
+    assert!(a
+        .public_tracking(legacy, Some(&imported.mobile))
+        .await
+        .is_ok());
+    for code in [&full, &short] {
+        let rows = a.list_repairs(code, None, 25).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, native.id);
+        assert_eq!(rows[0].tracking_code, short);
+        let public = a.public_tracking(code, None).await.unwrap();
+        assert_eq!(public["number"], native.number);
+        assert_eq!(public["tracking_code"], code.as_str());
+    }
+    let lower = short.to_ascii_lowercase();
+    assert_eq!(
+        a.public_tracking(&lower, None).await.unwrap()["tracking_code"],
+        short
+    );
+    assert!(sqlx::query("UPDATE repairs SET tracking_code=? WHERE id=?")
+        .bind(&lower)
+        .bind(&imported.id)
+        .execute(a.pool())
+        .await
+        .is_err());
+    a.close().await;
+    let a = SmartAssist::open(&path, [19; 32]).await.unwrap();
+    assert_eq!(a.get_repair(&native.id).await.unwrap().tracking_code, short);
+    a.delete_repair(&admin(), &native.id).await.unwrap();
+    assert!(a.public_tracking(&short, None).await.is_err());
+    assert!(a.public_tracking(&full, None).await.is_err());
+}
+
+#[tokio::test]
 async fn concurrent_new_repairs_have_unique_monotonic_sequences() {
     let (_dir, a) = app().await;
     let mut jobs = Vec::new();
@@ -324,8 +403,11 @@ async fn concurrent_new_repairs_have_unique_monotonic_sequences() {
         }));
     }
     let mut numbers = std::collections::BTreeSet::new();
+    let mut codes = std::collections::BTreeSet::new();
     for job in jobs {
-        numbers.insert(job.await.unwrap().number);
+        let created = job.await.unwrap();
+        numbers.insert(created.number);
+        assert!(codes.insert(created.tracking_code));
     }
     assert_eq!(numbers.len(), 12);
     assert_eq!(a.stats().await.unwrap().total_custs, 1);

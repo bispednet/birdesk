@@ -16,6 +16,7 @@ module.exports = async function pickupBrowser({context, base, check}) {
   const rows = [ticket(1,100), {...ticket(2,600), mobile:''},
     {...ticket(3,600), pickup_notified_at:old, pickup_last_notified_at:old, pickup_overdue:true}];
   const errors = [], notices = [], queries = [];
+  const shop = {name:'Demo',sms_text:'[NOME] · #[ID_RPR_NO] · [MODEL] · [SHOP]'};
   const el = selector => page.locator(selector);
   const click = selector => el(selector).click();
   const wa = id => '#repairsTableBody [data-action="whatsapp"][data-id="'+id+'"]';
@@ -42,7 +43,7 @@ module.exports = async function pickupBrowser({context, base, check}) {
       capabilities:{store_mode:'standalone',vps_auth_required:false}
     });
     if(path==='/smartassist/api/meta')return reply({
-      shop:{name:'Demo',sms_text:'[NOME] · #[ID_RPR_NO] · [MODEL] · [SHOP]'},
+      shop,
       states:[{id:100,name:'Aperta'},{id:600,name:'Pronta per ritiro'}],suggestions:{}
     });
     if(path==='/smartassist/api/stats')return reply({});
@@ -164,6 +165,8 @@ module.exports = async function pickupBrowser({context, base, check}) {
       assert.deepEqual(errors,[]);
     });
     await check('Windows sends one editable pickup draft directly to the host and never assumes it was sent',async()=>{
+      shop.sms_text='La riparazione Nr. [ID_RPR_NO] è pronta per il ritiro. [SHOP_FISCAL_DESCR1]';
+      await page.evaluate(()=>loadMetadata());
       await page.evaluate(()=>{
         window.__BIRDESK_DESKTOP_APP__=true;
         window.desktopDrafts=[];
@@ -179,13 +182,32 @@ module.exports = async function pickupBrowser({context, base, check}) {
       const draft=new URL(links[0]);
       assert.equal(draft.origin,'https://wa.me');
       assert.equal(draft.pathname,'/393900000000');
-      assert.equal(draft.searchParams.get('text'),'Prova 1 · #1/2026 · PC 1 · Demo');
+      assert.equal(draft.searchParams.get('text'),'La riparazione Nr. 1/2026 è pronta per il ritiro. Demo');
       assert.equal(notices.length,3);
       await cancel();
       await click(wa('R2'));
       await el('#waModal.active').waitFor();
       assert.equal(await el('#waConfirm').isVisible(),false);
       assert.equal(await page.evaluate(()=>window.desktopDrafts.length),1);
+      await cancel();
+      assert.equal(notices.length,3);
+      assert.deepEqual(errors,[]);
+    });
+    await check('unsupported WhatsApp fields stay in the preview until corrected',async()=>{
+      shop.sms_text='Scheda [ID_RPR_NO] · [SHOP_UNKNOWN]';
+      await page.evaluate(()=>loadMetadata());
+      await click(wa('R1'));
+      await el('#waModal.active #waFeedback.error').waitFor();
+      assert.match(await el('#waFeedback').textContent(),/SHOP_UNKNOWN/);
+      assert.equal(await el('#waConfirm').isVisible(),false);
+      await openDraft();
+      assert.equal(await page.evaluate(()=>window.desktopDrafts.length),1);
+      await el('#waMsg').fill('Scheda 1/2026 · Demo');
+      await openDraft();
+      await el('#waConfirm').waitFor();
+      const links=await page.evaluate(()=>window.desktopDrafts);
+      assert.equal(links.length,2);
+      assert.equal(new URL(links.at(-1)).searchParams.get('text'),'Scheda 1/2026 · Demo');
       await cancel();
       assert.equal(notices.length,3);
       assert.deepEqual(errors,[]);

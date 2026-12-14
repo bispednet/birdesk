@@ -148,3 +148,24 @@ CREATE TABLE IF NOT EXISTS repair_handover_documents (
  document_type TEXT NOT NULL CHECK(document_type IN ('B','I')),
  content TEXT NOT NULL
 );
+
+-- Keep the original tracking token intact for older receipts and rollbacks.
+CREATE TABLE IF NOT EXISTS repair_tracking_aliases (
+ repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,
+ short_code TEXT COLLATE NOCASE NOT NULL UNIQUE
+   CHECK(length(short_code)=15 AND short_code NOT GLOB '*[^A-HJ-NP-Z2-9]*')
+);
+CREATE INDEX IF NOT EXISTS idx_repairs_tracking_nocase ON repairs(tracking_code COLLATE NOCASE);
+-- An incremental import must never claim a code already printed for another ticket.
+CREATE TRIGGER IF NOT EXISTS tracking_alias_guard_insert BEFORE INSERT ON repairs
+ WHEN EXISTS(SELECT 1 FROM repair_tracking_aliases WHERE short_code=NEW.tracking_code) BEGIN
+ SELECT RAISE(ABORT,'Tracking code already assigned');
+END;
+CREATE TRIGGER IF NOT EXISTS tracking_alias_guard_update BEFORE UPDATE OF tracking_code ON repairs
+ WHEN EXISTS(SELECT 1 FROM repair_tracking_aliases WHERE short_code=NEW.tracking_code) BEGIN
+ SELECT RAISE(ABORT,'Tracking code already assigned');
+END;
+CREATE TRIGGER IF NOT EXISTS tracking_alias_revoke AFTER UPDATE OF tracking_code ON repairs
+ WHEN OLD.tracking_code IS NOT NEW.tracking_code BEGIN
+ DELETE FROM repair_tracking_aliases WHERE repair_id=OLD.id;
+END;

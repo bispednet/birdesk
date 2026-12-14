@@ -73,11 +73,13 @@ La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazion
 
 **Zoom e schermo intero.** Apri **Opzioni → Generale e Laboratorio → Zoom interfaccia**. Sposta il cursore dall’80% al 150% a passi del 5%. Rilascia per applicare il valore. Su finestre molto strette il limite può scendere temporaneamente. **Ripristina 100%** torna alla dimensione originale. Per usare l’intero monitor scegli **Schermo intero** o premi **F11**. Premi **Esc** o di nuovo **F11** per uscire.
 
-**Ricevuta doppia.** Stampa in A4 verticale al 100%, senza intestazioni del browser. Lo zoom dell’interfaccia non modifica il foglio. Taglia lungo la linea tratteggiata. Tieni in laboratorio la parte superiore con il campo di sblocco, le note a mano e gli importi. Consegna al cliente la parte inferiore. Per ristampare scegli **Stampa** sulla riga dell’intervento.
+**Ricevuta doppia.** Stampa in A4 verticale al 100%, senza intestazioni del browser. Lo zoom dell’interfaccia non modifica il foglio. Fai firmare il cliente in alto a destra della linea di taglio, accanto al codice a barre. Taglia lungo il tratteggio. Tieni in laboratorio la parte superiore con firma, campo di sblocco, note a mano e importi. Consegna al cliente la parte inferiore. Per ristampare scegli **Stampa** sulla riga dell’intervento.
+
+**Codice di tracciamento.** Le nuove ricevute riportano un codice di 15 caratteri. Cercalo in **Ricerca rapida** oppure leggi il codice a barre con lo scanner. I codici lunghi già stampati continuano a funzionare anche dopo una ristampa in formato breve. Le schede importate mantengono i codici originali e per la verifica sul portale richiedono anche il cellulare. Il solo numero progressivo non consente di consultare una scheda sul portale.
 
 **Stampa PIN e password del dispositivo** è attiva per impostazione predefinita in **Opzioni → Generale e Laboratorio**. Il campo dedicato compare sulla scheda del laboratorio. Il difetto compare anche sulla copia cliente, comprese eventuali credenziali scritte nella descrizione. Disattiva la casella per nascondere il campo e oscurare le credenziali riconoscibili nei testi. Zoom e preferenza di stampa sono salvati per profilo su questa postazione. Controlla l’anteprima di entrambe le copie, perché importi e credenziali nel testo libero possono sfuggire ai filtri. Custodisci la scheda tecnica con l’apparato.
 
-**Mancato ritiro.** Quando l’apparato è pronto, avvisa il cliente e conserva traccia della comunicazione. Il termine di 90 giorni in ricevuta parte dall’avviso di fine intervento. Lo stato **Chiusa / Riconsegnata** indica che il cliente ha già ritirato l’apparato. La scadenza da sola non autorizza lo smaltimento. Per il conferimento nel circuito RAEE il negozio richiede l’autorizzazione scritta del proprietario. Se manca, conserva il bene e verifica la procedura con il consulente legale. Vedi [Codice civile, artt. 1210 e 1211](https://www.gazzettaufficiale.it/eli/gu/1942/04/04/79/sg/pdf#page=123) e [D.Lgs. 49/2014 sui RAEE](https://www.gazzettaufficiale.it/eli/id/2014/03/28/14G00064/sg/).
+**Mancato ritiro.** Quando l’apparato è pronto, avvisa il cliente e registra l’invio. Il promemoria dei 90 giorni decorre dal primo avviso confermato. Alla scadenza SmartAssist mostra la scheda nel filtro dei mancati ritiri e lascia invariato lo stato. Usa **Invia sollecito** per ricontattare il cliente. Seleziona **Riconsegna** solo quando il cliente ritira l’apparato.
 
 ### Lavorazione e riconsegna
 
@@ -210,7 +212,7 @@ Le sezioni disponibili dipendono dal ruolo, dall’installazione e dallo stato d
 | **Archivio, LAN e Servizio** | L’amministratore Store esporta o ripristina un archivio e configura la modalità del negozio. Nell’app desktop può aprire i controlli del servizio Windows. |
 | **Registro Attività** | L’amministratore consulta gli ultimi eventi disponibili, tra cui accessi, modifiche agli account ed esportazioni. Usa **Aggiorna** per ricaricare l’elenco. |
 
-Il modello WhatsApp riconosce `[NOME]`, `[ID_RPR_NO]`, `[MODEL]`, `[DUE]` e `[SHOP]`. Controlla nell’anteprima la sostituzione con nominativo, numero e anno della scheda, modello, saldo e nome del laboratorio.
+Il modello WhatsApp riconosce `[NOME]`, `[ID_RPR_NO]`, `[MODEL]`, `[DUE]` e `[SHOP]`. Anche `[SHOP_FISCAL_DESCR1]` nei vecchi modelli inserisce il nome del laboratorio. Se compare un campo sconosciuto, correggilo nella bozza prima di aprire WhatsApp. Per evitare di ripetere la correzione, aggiorna il modello in **Opzioni → Generale e Laboratorio**.
 
 ### Account e Sicurezza
 

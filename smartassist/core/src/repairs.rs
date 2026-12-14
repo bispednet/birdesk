@@ -43,7 +43,33 @@ const CUSTOMER_SELECT: &str = "SELECT c.*,
     (SELECT group_code FROM customer_duplicate_review WHERE customer_id=c.id) duplicate_group
     FROM customers c";
 const REPAIR_FROM: &str = " FROM repairs
+    LEFT JOIN repair_tracking_aliases t ON t.repair_id=repairs.id
     LEFT JOIN repair_pickup p ON p.repair_id=repairs.id AND repairs.state_id=600";
+
+pub(crate) async fn assign_tracking_alias(
+    tx: &mut sqlx::Transaction<'_, Sqlite>,
+    id: &str,
+) -> Result<()> {
+    for _ in 0..8 {
+        let alias = crypto::random_tracking_alias();
+        let inserted = sqlx::query(
+            "INSERT INTO repair_tracking_aliases(repair_id,short_code)
+             SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM repairs WHERE tracking_code=? COLLATE NOCASE)
+             ON CONFLICT(short_code) DO NOTHING",
+        )
+        .bind(id)
+        .bind(&alias)
+        .bind(&alias)
+        .execute(&mut **tx)
+        .await?;
+        if inserted.rows_affected() == 1 {
+            return Ok(());
+        }
+    }
+    Err(Error::Conflict(
+        "Impossibile assegnare un codice di tracciamento univoco".into(),
+    ))
+}
 
 // Notice timestamps and the comparison boundary are canonical UTC strings
 // with millisecond precision. Exactly 90 days is still inside the window.
@@ -52,7 +78,7 @@ fn pickup_cutoff(at: chrono::DateTime<chrono::Utc>) -> String {
 }
 fn repair_select(cutoff: &str) -> QueryBuilder<Sqlite> {
     let mut q = QueryBuilder::new(
-        "SELECT repairs.*, p.pickup_token, p.pickup_notified_at, p.pickup_last_notified_at,
+        "SELECT repairs.*, t.short_code, p.pickup_token, p.pickup_notified_at, p.pickup_last_notified_at,
          (SELECT document_type FROM repair_handover_documents
           WHERE repair_id=repairs.id) handover_document,
          EXISTS(SELECT 1 FROM remote_devices d WHERE d.customer_id=repairs.customer_id) has_remote,
@@ -108,7 +134,7 @@ impl SmartAssist {
             advance_amount: f(row, "advance_amount"),
             total_amount: f(row, "total_amount"),
             due_amount: (f(row, "total_amount") - f(row, "advance_amount")).max(0.0),
-            tracking_code: s(row, "tracking_code"),
+            tracking_code: opt(row, "short_code").unwrap_or_else(|| s(row, "tracking_code")),
             ..Repair::default()
         })
     }
@@ -545,6 +571,7 @@ impl SmartAssist {
         let pin = self.secrets.seal(&r.id, &r.pin)?;
         sqlx::query("INSERT INTO repairs(id,year,number,created_at,updated_at,state_id,customer_id,customer_name,customer_type,mobile,phone,email,device_category,brand,model,serial,accessories,pin,defect,backup_data,resolution,return_notes,quote_amount,advance_amount,total_amount,tracking_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
    .bind(&r.id).bind(r.year).bind(r.number).bind(&r.created_at).bind(&r.updated_at).bind(r.state_id).bind(&r.customer_id).bind(&r.customer_name).bind(&r.customer_type).bind(&r.mobile).bind(&r.phone).bind(&r.email).bind(&r.device_category).bind(&r.brand).bind(&r.model).bind(&r.serial).bind(&r.accessories).bind(pin).bind(&r.defect).bind(&r.backup_data).bind(&r.resolution).bind(&r.return_notes).bind(r.quote_amount).bind(r.advance_amount).bind(r.total_amount).bind(&r.tracking_code).execute(&mut *tx).await?;
+        assign_tracking_alias(&mut tx, &r.id).await?;
         if r.state_id == 700 {
             record_closure(&mut tx, &r.id, Some(&r.updated_at)).await?;
         }
@@ -744,18 +771,25 @@ impl SmartAssist {
         if code.len() > 100 || code.len() < 6 {
             return Err(Error::NotFound);
         }
-        let random = code.starts_with("BTR-") && code.len() == 47;
-        if !random && phone.map(normalize_phone).unwrap_or_default().len() < 8 {
-            return Err(Error::NotFound);
-        }
-        // Deliberately never accept a sequential repair number or expose whether a legacy code exists.
-        let row = sqlx::query("SELECT * FROM repairs WHERE tracking_code=?")
-            .bind(code)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or(Error::NotFound)?;
-        if !random
-            && normalize_phone(&s(&row, "mobile")) != normalize_phone(phone.unwrap_or_default())
+        let full_token = code.starts_with("BTR-") && code.len() == 47;
+        let phone = phone.map(normalize_phone).unwrap_or_default();
+        // Only a stored alias can bypass the phone check for a short code.
+        // Legacy codes may have exactly the same shape. Never return the full
+        // token when someone uses an alias, or vice versa.
+        let row = sqlx::query(
+            "SELECT r.*,t.short_code FROM repair_tracking_aliases t
+             JOIN repairs r ON r.id=t.repair_id WHERE t.short_code=?
+             UNION ALL SELECT r.*,NULL FROM repairs r WHERE r.tracking_code=? AND ?",
+        )
+        .bind(code)
+        .bind(code)
+        .bind(full_token || phone.len() >= 8)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(Error::NotFound)?;
+        if !full_token
+            && opt(&row, "short_code").is_none()
+            && normalize_phone(&s(&row, "mobile")) != phone
         {
             return Err(Error::NotFound);
         }
@@ -969,6 +1003,7 @@ fn push_repair_filters(
             "serial",
             "defect",
             "tracking_code",
+            "t.short_code",
         ]
         .iter()
         .enumerate()

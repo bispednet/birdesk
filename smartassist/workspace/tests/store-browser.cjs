@@ -98,20 +98,30 @@ async function run() {
       }
       assert.match(await lab.textContent(),/127[,.]50/);
       assert.match(await client.textContent(),/90 giorni dall’avviso di fine intervento/);
-      assert.match(await client.textContent(),/RAEE/);
+      assert.match(await client.textContent(),/Per il ritiro presentare questa ricevuta/);
+      assert.doesNotMatch(await client.textContent(),/RAEE|firma/i);
+      assert.equal(await lab.locator('.doc-signature').textContent(),'Firma del cliente');
+      assert.doesNotMatch(await lab.textContent(),/Firma del laboratorio/i);
       assert.doesNotMatch(await client.textContent(),/127[,.]50|26[,.]40|€|preventivo|acconto|saldo/i);
+      const code=await client.locator('.doc-track .doc-code').first().textContent();
+      assert.match(code,/^[A-Z0-9]{15}$/);
       for (const copy of [lab,client]) {
         assert.match(await copy.textContent(),/Controllare la ventola/);
-        assert.equal(await copy.locator('svg').count()>=1,true);
+        assert.equal(await copy.locator('.doc-barcode svg text').textContent(),code);
       }
       await page.evaluate(()=>document.fonts.ready);
       await page.emulateMedia({media:'print'});
       const size=await page.evaluate(()=>{
-        const height=selector=>document.querySelector('#doubleReceiptContent '+selector).getBoundingClientRect().height;
+        const box=selector=>document.querySelector('#doubleReceiptContent '+selector).getBoundingClientRect();
+        const height=selector=>box(selector).height;
         const a=height('.receipt-lab'),b=height('.receipt-customer');
-        return {a,b,notes:height('.notes-lines'),scale:getComputedStyle(document.body).zoom};
+        const signature=box('.doc-signature');
+        return {a,b,notes:height('.notes-lines'),scale:getComputedStyle(document.body).zoom,
+          aboveCut:signature.bottom<=box('.cut-line').top,
+          clear:signature.left>=box('.receipt-lab .doc-barcode').right && signature.top-box('.notes-lines').bottom>=38};
       });
       assert.ok(size.a>size.b && size.notes>185);
+      assert.ok(size.aboveCut && size.clear);
       assert.equal(Number(size.scale),1);
       if(printedHeight)assert.equal(size.a+size.b,printedHeight);
       printedHeight=size.a+size.b;
@@ -131,6 +141,14 @@ async function run() {
     await ui('#wzPin').fill(marker);
     await ui('#wizardForm button[type=submit]').click();
     await checkReceipt();
+    const tracking=ui('#repairsTableBody .repair-tracking').first();
+    await tracking.waitFor();
+    const shortCode=await tracking.textContent();
+    assert.match(shortCode,/^[A-HJ-NP-Z2-9]{15}$/);
+    assert.ok(await tracking.evaluate(e=>e.scrollWidth<=e.clientWidth && getComputedStyle(e).whiteSpace==='nowrap'));
+    const status=await page.request.post(url+'/smartassist/api/track',{data:{code:shortCode.toLowerCase(),phone:''}});
+    assert.equal(status.status(),200);
+    assert.equal((await status.json()).tracking_code,shortCode);
     assert.equal(await ui('[data-view="tickets"]').count(),0);
     for(const name of ['customers','reports','remote','repairs']) {
       console.log('Open view',name);

@@ -792,6 +792,21 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
    const lookup=requests.filter(r=>r.path==='/smartassist/api/track').at(-1);assert.equal(lookup.method,'POST');assert.equal(lookup.query,'');assert.equal(lookup.body.phone,'00000000');
    await page.locator('#clearTracking').click();assert.equal(await page.locator('#resModel').textContent(),'');assert.equal(await page.locator('#trackInput').inputValue(),'');
   });
+  await check('compact receipt link looks up once, clears URL and leaves legacy numbers for phone entry',async()=>{
+   const trackRequests=()=>requests.filter(r=>r.path==='/smartassist/api/track');
+   const n=trackRequests().length,code='AJ2KM8D7XPR9WZ4';
+   await page.goto(base+'/smartassist/track.html?code='+code);
+   await page.locator('#trackResult').waitFor({state:'visible'});
+   assert.equal(trackRequests().length,n+1);
+   assert.equal(trackRequests().at(-1).body.code,code);
+   assert.equal(trackRequests().at(-1).body.phone,'');
+   assert.equal(trackRequests().at(-1).query,'');
+   assert.ok(!page.url().includes(code));
+   await page.goto(base+'/smartassist/track.html?code=U1234DEM000123T');
+   assert.equal(await page.locator('#trackInput').inputValue(),'U1234DEM000123T');
+   assert.equal(trackRequests().length,n+1);
+   assert.ok(!page.url().includes('code='));
+  });
   await check('support retries after an ambiguous response reuse the idempotency key and track without URL credentials',async()=>{
    let dropResponse=true;await page.route('**/birdesk/v1/support-request',async route=>{if(dropResponse){dropResponse=false;await route.fetch();await route.abort('failed');}else await route.continue();});
    await page.goto(base+'/support?lang=en');await page.locator('[name="name"]').fill('Fixture customer');await page.locator('[name="email"]').fill('fixture@example.test');await page.locator('[name="subject"]').fill('Fixture issue');await page.locator('textarea[name="description"]').fill('Synthetic browser verification request.');await page.locator('[name="consent"]').check();

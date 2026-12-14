@@ -98,6 +98,18 @@ impl SmartAssist {
             }
         }
         verify_raw_secrets(&mut tx, &self.secrets).await?;
+        // Backfill only native BTR tickets. Reopening the archive must never
+        // change a printed short code or overwrite an imported receipt.
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM repairs r
+             WHERE length(tracking_code)=47 AND tracking_code GLOB 'BTR-*'
+             AND NOT EXISTS(SELECT 1 FROM repair_tracking_aliases t WHERE t.repair_id=r.id)",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for id in ids {
+            repairs::assign_tracking_alias(&mut tx, &id).await?;
+        }
         sqlx::query("INSERT OR IGNORE INTO birdesk_schema(version,migrated_at) VALUES(1,?)")
             .bind(now())
             .execute(&mut *tx)
