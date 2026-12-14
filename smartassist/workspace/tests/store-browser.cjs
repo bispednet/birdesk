@@ -97,11 +97,41 @@ async function run() {
     await ui('#wzPin').fill(marker);
     await ui('#wizardForm button[type=submit]').click();
     await checkReceipt();
-    for(const name of ['customers','tickets','reports','remote','repairs']) {
+    assert.equal(await ui('[data-view="tickets"]').count(),0);
+    for(const name of ['customers','reports','remote','repairs']) {
       console.log('Open view',name);
       await ui('[data-view="'+name+'"]').click();
       await ui('#'+name+'View').waitFor();
       assert.equal(await ui('.view-panel:visible').count(),1);
+      if(name==='customers') {
+        console.log('Customer directory, explicit device link, no implicit connection');
+        const table='#customersTableBody ';
+        await ui(table+'[data-customer-edit]').click();
+        await ui('#customerDeviceLinks #customerRemote').waitFor();
+        assert.equal(await ui(table+'[data-action=open-remote]').count(),0);
+        await ui('#customerDeviceId').fill('012 345 678');
+        await ui('#customerDeviceLinks [data-link-device]').click();
+        await ui('#customerDeviceLinks [data-use-device]').waitFor();
+        await ui(table+'[data-action=open-remote]').waitFor({state:'attached'});
+        await page.keyboard.press('Escape');
+        await ui('#customerEditModal').waitFor({state:'hidden'});
+      }
+      if(name==='reports') {
+        console.log('Lab chart, all three time scales');
+        for(const level of ['year','month','day']){
+          await ui('[data-lab-level="'+level+'"]').click();
+          await ui('#labPlot').waitFor();
+          assert.equal(await ui('.lab-table details, details.lab-table').count(),1);
+          assert.equal(await ui('details.lab-table tbody tr').count(),level==='year'?12:level==='day'?24:new Date(new Date().getFullYear(),new Date().getMonth()+1,0).getDate());
+          await ui('[data-lab-metric="stay"]').click();
+          await ui('[data-lab-metric="value"]').click();
+        }
+      }
+      if(name==='remote'){
+        await ui('#remoteIdHelp').waitFor();
+        await ui('#remoteHours').waitFor();
+        assert.ok(await page.evaluate(()=>document.querySelector('#remoteIdHelp').getBoundingClientRect().bottom<=document.querySelector('#remoteHours').getBoundingClientRect().top));
+      }
     }
     await ui('#securityButton').click();
     for(const tab of ['general','users','archive','audit','account']){
@@ -122,9 +152,40 @@ async function run() {
     await ui('#username').waitFor();
     console.log('Restart test process and verify stored settings');
     await stop();
+    // Populate only this disposable Store. Exercise the real HTTP count and the last page.
+    const {DatabaseSync} = require('node:sqlite');
+    const fixture = new DatabaseSync(path.join(data,'smartassist.sqlite3'));
+    try {
+      fixture.exec(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<21404)
+        INSERT INTO customers(id,name,mobile,city)
+        SELECT printf('fixture-%05d',i),printf('Zeta %05d',i),'',case when i%2=0 then 'Prova' else '' end FROM seq;
+        INSERT INTO customer_duplicate_review(customer_id,group_code) VALUES('fixture-00001','D001'),('fixture-00002','D001');`);
+    } finally { fixture.close(); }
     await start();
     await page.goto(url+'/smartassist/');
     await login(second);
+    console.log('Browse 21405 synthetic customers, filter a review group, verify link survived restart and unlink');
+    await ui('[data-view="customers"]').click();
+    await ui('#custPageSize').selectOption('100');
+    await page.waitForFunction(()=>document.querySelector('#custJump').max==='215');
+    await ui('#custJump').fill('215');
+    await ui('#custJump').press('Enter');
+    await page.waitForFunction(()=>document.querySelectorAll('#customersTableBody [data-customer-edit]').length===5);
+    await ui('#custFiltersToggle').click();
+    await ui('#custDuplicateGroup').fill('D001');
+    await page.waitForFunction(()=>document.querySelectorAll('#customersTableBody [data-customer-edit]').length===2);
+    assert.equal(await ui('#custJump').inputValue(),'1');
+    await ui('#custReset').click();
+    await ui('#customersTableBody [data-action=open-remote]').click();
+    await ui('#launchDeviceLinks [data-use-device]').waitFor();
+    await page.waitForFunction(()=>document.querySelector('#remoteId').value.replace(/\s/g,'')==='012345678');
+    page.once('dialog',dialog=>dialog.accept());
+    await ui('#launchDeviceLinks [data-unlink-device]').click();
+    await ui('#launchDeviceLinks [data-unlink-device]').waitFor({state:'detached'});
+    await ui('[data-view="customers"]').click();
+    await page.waitForFunction(()=>document.querySelector('#customersTableBody').getAttribute('aria-busy')==='false');
+    assert.equal(await ui('#customersTableBody [data-action=open-remote]').count(),0);
+    await ui('[data-view="repairs"]').click();
     console.log('Reprint synthetic ticket after restarting');
     await ui('#repairsTableBody [data-action="receipt"]').click();
     await checkReceipt();

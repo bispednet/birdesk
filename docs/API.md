@@ -94,7 +94,7 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 | PUT | `/repairs/{id}` | Modifica parziale dei campi ammessi; quelli omessi restano intatti |
 | POST | `/repairs/{id}/status` | `{state_id:600}` → `{success:true,state_id:600}` |
 | DELETE | `/repairs/{id}` | Admin; `{deleted:true}` |
-| GET | `/customers` | Query `q`, `limit`, `offset`; default 25 con ricerca, 100 senza; massimo 500 |
+| GET | `/customers` | Elenco paginato con totale filtrato in `X-Total-Count`. Parametri `q`, `limit`, `offset`, `customer_type`, `city`, `phone`, `email`, `has_repairs`, `has_remote`, `duplicate_group` (D seguito da tre cifre oppure `*`) e `sort` (`name`, `recent` o `repairs`). |
 | POST | `/customers` | Nuova anagrafica, risposta 201 |
 | GET | `/customers/{id}` | Anagrafica e numero interventi |
 | PUT | `/customers/{id}` | Modifica parziale anagrafica |
@@ -125,7 +125,9 @@ Base `/birdesk/v2`, sessione autenticata. Il flusso descritto di sincronizzazion
 | GET | `/devices?q=` | Array dispositivi reali registrati, fino a 2.000 |
 | GET | `/devices/{id}` | Dispositivo con alias, piattaforma, hostname, cliente e ultima attività |
 | PATCH | `/devices/{id}` | `{alias?,notes?}` |
-| PUT | `/devices/{id}/customer` | `{customer_id:"ID"}` oppure `{customer_id:null}` |
+| GET | `/customers/{id}/devices` | PC collegati all’anagrafica, con relativa revisione. |
+| PUT | `/devices/{id}/customer` | Per la prima associazione inviare `customer_id`. Per spostare o scollegare inviare anche `expected_revision` della riga verificata. Per scollegare usare `customer_id: null`. In caso di conflitto ricaricare il dispositivo e chiedere conferma. |
+| GET | `/reports/lab` | `period` obbligatorio nei formati AAAA, AAAA-MM oppure AAAA-MM-GG. Totali, serie temporale, categorie e conteggio storico escluso. Valori in centesimi e tempi in secondi. |
 | GET | `/sessions` | Query `state,customer_id,technician_id,from,to`; array, limite 50.000 |
 | POST | `/sessions` | `{device_id,customer_id:null,repair_id:null,note:"..."}` → 201, stato `requested` |
 | GET | `/sessions/{id}` | Sessione del tecnico oppure qualunque sessione per admin |

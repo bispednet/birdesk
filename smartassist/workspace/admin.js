@@ -202,7 +202,7 @@ window.BirdeskAdmin = (function () {
       BirdeskWorkspace.download('/birdesk/v2/billing/exports/' + encodeURIComponent(result.id) + '/xml', `birdesk-easyfatt-${id('daneaDocumentDate').value}-${result.id}.xml`);
       BirdeskWorkspace.closeModal('daneaModal');
       BirdeskWorkspace.notify(isEn() ? `Easyfatt XML generated: ${result.document_count} documents, ${result.session_count} sessions.` : `XML Easyfatt generato: ${result.document_count} documenti, ${result.session_count} interventi.`);
-      BirdeskWorkspace.switchView('reports');
+      BirdeskWorkspace.openHours();
     } catch (error) {
       id('daneaError').textContent = error.message + (isEn() ? ' Verify that sessions are confirmed and not yet exported.' : ' Verifica che gli interventi siano confermati e non già esportati.');
     } finally { finish(); button.disabled = false; }

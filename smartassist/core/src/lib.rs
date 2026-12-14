@@ -4,6 +4,7 @@ mod api;
 mod billing;
 mod crypto;
 pub mod error;
+mod lab;
 pub mod legacy;
 pub mod migration;
 pub mod models;

@@ -151,14 +151,15 @@ test('wizard field labels do not get inherited from other groups',()=>{
  for(const field of ['wzPin','edPin'])assert.ok(html.includes('data-target="'+field+'"'));
 });
 
-test('interventions page is default, teleassistenza tab is last, and 25/50/100 page sizes with name/phone filters exist',()=>{
+test('interventions page is default, remote and workshop reports have separate views, and repair filters are available',()=>{
  const html=source('index.html'),ws=source('workspace.js');
  const navMatches=[...html.matchAll(/data-view="([^"]+)"[^>]*class="([^"]*)"/g)];
- assert.deepEqual(navMatches.map(m=>m[1]),['repairs','customers','tickets','reports','remote']);
+ assert.deepEqual(navMatches.map(m=>m[1]),['repairs','customers','remote','reports']);
  assert.ok(navMatches[0][2].includes('active'));
- assert.ok(!navMatches[4][2].includes('active'));
+ assert.ok(!navMatches[3][2].includes('active'));
  assert.match(ws,/let view\s*=\s*'repairs'/);
- assert.match(ws,/\['repairs','customers','tickets','reports','remote','security'\]\.includes\(desired\)\s*\?\s*desired\s*:\s*'repairs'/);
+ assert.match(ws,/\['repairs','customers','remote','reports','security'\]\.includes\(desired\)\s*\?\s*desired\s*:\s*'repairs'/);
+ assert.doesNotMatch(ws,/BirdeskInbox\.load\(/);
  for(const id of ['nameFilter','phoneFilter','categoryFilter','dateFromFilter','dateToFilter','pageSizeSelect','repairsPrevTop','repairsNextTop','repairsPrevBottom','repairsNextBottom']){
   assert.ok(html.includes('id="'+id+'"'),id);
  }
@@ -192,6 +193,61 @@ test('repairs query sends name, phone, limit=25 default, selectable 50/100, and 
  await context.loadRepairs();
  assert.ok(calls.at(-1).includes('limit=100'));
  assert.ok(d.node('repairsTableBody').innerHTML.includes('0565111222'));
+});
+
+test('customers use filtered server totals, jump directly to a page and reset every filter',async()=>{
+ const env=appEnv(),calls=[];
+ env.context.URLSearchParams=URLSearchParams;
+ const {context,node}=env;
+ const row={id:'DEMO-1',name:'Demo',mobile:'000',total_repairs:4,has_remote:false,duplicate_group:'D001'};
+ context.BirdeskAuth.fetch=async url=>{
+  calls.push(new URL(url,'http://fixture.test').searchParams);
+  return {ok:true,headers:{get:()=> '21406'},json:async()=>[row]};
+ };
+ node('custPageSize').value='100';
+ await context.loadCustomers();
+ assert.match(node('custCountLabel').textContent,/21[.]406/);
+ assert.equal(node('custJump').max,'215');
+ await context.goToCustomerPage(215,'Top');
+ assert.equal(calls.at(-1).get('offset'),'21400');
+ assert.equal(node('custNextBottom').disabled,true);
+ assert.equal(node('custPrevTop').disabled,false);
+ fill(env,{custSearchInput:'Demo',custCity:'Città',custPhone:'+39 012345',custEmail:'lab.example',custType:'Azienda',custRepairs:'true',custRemote:'false',custDuplicateGroup:'*',custSort:'recent'});
+ await context.loadCustomers();
+ assert.deepEqual(Object.fromEntries(calls.at(-1)),{q:'Demo',city:'Città',phone:'+39 012345',email:'lab.example',customer_type:'Azienda',has_repairs:'true',has_remote:'false',duplicate_group:'*',sort:'recent',limit:'100',offset:'0'});
+ assert.match(node('customersTableBody').innerHTML,/D001/);
+ node('custDuplicateGroup').value='???';
+ await context.loadCustomers();
+ assert.equal(calls.length,3);
+ assert.match(node('custCountLabel').textContent,/D001/);
+ context.resetCustomerFilters(false);
+ await context.loadCustomers();
+ assert.deepEqual(Object.fromEntries(calls.at(-1)),{limit:'100',offset:'0'});
+});
+
+test('customer pages ignore stale responses and recover when the last page disappears',async()=>{
+ const {context,node}=appEnv();
+ context.URLSearchParams=URLSearchParams;
+ let stale;
+ const answer=(total,items)=>({ok:true,headers:{get:()=>String(total)},json:async()=>items});
+ const row={id:'CURRENT',name:'Demo',mobile:'000',total_repairs:0};
+ context.BirdeskAuth.fetch=async url=>url.includes('older')?new Promise(r=>stale=r):answer(51,[row]);
+ node('custSearchInput').value='older';
+ const pending=context.loadCustomers();
+ node('custSearchInput').value='current';
+ await context.loadCustomers();
+ stale(answer(3,[{...row,id:'STALE'}]));await pending;
+ assert.match(node('customersTableBody').innerHTML,/CURRENT/);
+ assert.doesNotMatch(node('customersTableBody').innerHTML,/STALE/);
+ let offsets=[];
+ context.BirdeskAuth.fetch=async url=>{
+  const offset=new URL(url,'http://fixture.test').searchParams.get('offset');
+  offsets.push(offset);return answer(45,offset==='50'?[]:[row]);
+ };
+ await context.goToCustomerPage(3,'Top');
+ assert.deepEqual(offsets,['50','25']);
+ assert.equal(node('custJump').value,'2');
+ assert.equal(node('custNextTop').disabled,true);
 });
 
 test('bisped theme toggle and dual logos exist across workspace, auth and track without storage in auth.js',()=>{

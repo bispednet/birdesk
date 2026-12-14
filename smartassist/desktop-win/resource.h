@@ -9,7 +9,6 @@
 
 #define IDM_VIEW_REPAIRS    1101
 #define IDM_VIEW_CUSTOMERS  1102
-#define IDM_VIEW_TICKETS    1103
 #define IDM_VIEW_REPORTS    1104
 #define IDM_VIEW_REMOTE     1105
 

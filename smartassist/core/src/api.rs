@@ -45,6 +45,7 @@ pub fn remote_router(app: Arc<SmartAssist>) -> Router {
         .route("/devices", get(devices))
         .route("/devices/{id}", get(device).patch(update_device))
         .route("/devices/{id}/customer", put(associate_device))
+        .route("/customers/{id}/devices", get(customer_devices))
         .route("/sessions", get(sessions).post(create_session))
         .route("/sessions/{id}", get(session))
         .route("/sessions/{id}/customer", put(associate_session))
@@ -53,6 +54,7 @@ pub fn remote_router(app: Arc<SmartAssist>) -> Router {
         .route("/sessions/{id}/billing", put(billing))
         .route("/sessions/{id}/billing/confirm", post(confirm_billing))
         .route("/reports", get(reports))
+        .route("/reports/lab", get(lab_report))
         .route("/reports/export.csv", get(report_csv))
         .route("/billing/exports/danea", post(export_danea))
         .route("/billing/exports/{id}/xml", get(download_danea))
@@ -66,9 +68,6 @@ type User = Extension<Principal>;
 struct Search {
     #[serde(default)]
     q: String,
-    limit: Option<i64>,
-    #[serde(default)]
-    offset: i64,
 }
 #[derive(Default, Deserialize)]
 struct Duplicate {
@@ -90,6 +89,13 @@ struct Track {
 #[derive(Deserialize)]
 struct Association {
     customer_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeviceAssociation {
+    // Missing and explicitly null differ. Only an explicit null can unlink a device.
+    customer_id: Value,
+    expected_revision: Option<i64>,
 }
 #[derive(Deserialize)]
 struct DevicePatch {
@@ -157,9 +163,10 @@ async fn repair_status(
 async fn customers(
     State(a): App,
     Extension(_): User,
-    Query(q): Query<Search>,
-) -> Result<Json<Vec<Customer>>> {
-    Ok(Json(a.list_customers(&q.q, q.limit, q.offset).await?))
+    Query(q): Query<CustomerFilter>,
+) -> Result<Response> {
+    let (items, total) = a.list_customers_page(&q).await?;
+    Ok(([("x-total-count", total.to_string())], Json(items)).into_response())
 }
 async fn customer(
     State(a): App,
@@ -265,6 +272,13 @@ async fn devices(
 async fn device(State(a): App, Extension(_): User, Path(id): Path<String>) -> Result<Json<Device>> {
     Ok(Json(a.get_device(&id).await?))
 }
+async fn customer_devices(
+    State(a): App,
+    Extension(_): User,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<Device>>> {
+    Ok(Json(a.customer_devices(&id).await?))
+}
 async fn update_device(
     State(a): App,
     Extension(p): User,
@@ -278,10 +292,19 @@ async fn update_device(
 async fn associate_device(
     State(a): App,
     Extension(p): User,
+    local: Option<Extension<LocalDeviceDirectory>>,
     Path(id): Path<String>,
-    Json(input): Json<Association>,
+    Json(input): Json<DeviceAssociation>,
 ) -> Result<Json<Device>> {
-    Ok(Json(a.associate_device(&p, &id, input.customer_id).await?))
+    let customer_id = match input.customer_id {
+        Value::String(id) if !id.trim().is_empty() => Some(id),
+        Value::Null => None,
+        _ => return Err(Error::Validation("Cliente non valido".into())),
+    };
+    Ok(Json(
+        a.link_device(&p, &id, customer_id, input.expected_revision, local.is_some())
+            .await?,
+    ))
 }
 async fn sessions(
     State(a): App,
@@ -352,6 +375,14 @@ async fn reports(
     Query(q): Query<SessionFilter>,
 ) -> Result<Json<Report>> {
     Ok(Json(a.report(&p, q).await?))
+}
+async fn lab_report(
+    State(a): App,
+    Extension(p): User,
+    Query(q): Query<lab::LabFilter>,
+) -> Result<Response> {
+    let data = a.lab_report(&p, q).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
 async fn report_csv(
     State(a): App,

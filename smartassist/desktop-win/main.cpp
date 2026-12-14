@@ -36,7 +36,7 @@
 #include "release_version.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.11"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.12"
 #endif
 
 namespace {
@@ -1210,9 +1210,8 @@ void BuildMainMenu(HWND hwnd) {
     HMENU viewMenu = CreatePopupMenu();
     AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_REPAIRS, L"&Interventi");
     AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_CUSTOMERS, L"&Clienti");
-    AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_TICKETS, L"&Richieste");
-    AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_REPORTS, L"Report e &ore");
     AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_REMOTE, L"&Teleassistenza");
+    AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_REPORTS, L"&Report laboratorio");
 
     HMENU optMenu = CreatePopupMenu();
     AppendMenuW(optMenu, MF_STRING, IDM_OPT_GENERAL, L"&Generale e Laboratorio");
@@ -1318,9 +1317,8 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 case IDM_FILE_EXIT: PostMessageW(hwnd, WM_CLOSE, 0, 0); break;
                 case IDM_VIEW_REPAIRS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('repairs');"); break;
                 case IDM_VIEW_CUSTOMERS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('customers');"); break;
-                case IDM_VIEW_TICKETS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('tickets');"); break;
                 case IDM_VIEW_REPORTS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('reports');"); break;
-                case IDM_VIEW_REMOTE: ExecWebScript(L"window.BirdeskWorkspace?.openRemote?.() ?? window.BirdeskWorkspace?.switchView('remote');"); break;
+                case IDM_VIEW_REMOTE: ExecWebScript(L"window.BirdeskWorkspace?.switchView('remote');"); break;
                 case IDM_OPT_GENERAL: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('general');"); break;
                 case IDM_OPT_USERS: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('users');"); break;
                 case IDM_OPT_ACCOUNT: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('account');"); break;

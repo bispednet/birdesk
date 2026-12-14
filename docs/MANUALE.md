@@ -1,16 +1,16 @@
 # SmartAssist | Manuale per il negozio
 
-SmartAssist raccoglie anagrafiche, interventi di laboratorio e richieste di assistenza. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
+SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle postazioni dei clienti. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
 
-**SmartAssist 2.0.0-rc.11 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.10. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Per questa correzione puoi tenere Technician e Lite alla rc.10.
+**SmartAssist 2.0.0-rc.12 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.10. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Per questo aggiornamento puoi tenere Technician e Lite alla rc.10.
 
 | Se devi… | Apri |
 | --- | --- |
 | Iniziare il turno o configurare la prima postazione | [Primo avvio e accesso](#primo-avvio-e-accesso) |
 | Registrare un cliente o accettare un dispositivo | [Clienti](#clienti) e [Interventi](#interventi) |
-| Seguire una segnalazione del portale | [Richieste](#richieste) |
 | Collegarti al PC di un cliente | [Teleassistenza](#teleassistenza) |
-| Verificare ore e preparare addebiti | [Report e ore](#report-e-ore) |
+| Verificare ore e preparare addebiti | [Ore di teleassistenza](#ore-di-teleassistenza) |
+| Analizzare ingressi, consegne e valore | [Report laboratorio](#report-laboratorio) |
 | Gestire operatori, preferenze, archivio e rete | [Opzioni](#opzioni) e [Archivio e rete LAN](#archivio-e-rete-lan) |
 | Verificare il servizio o la versione | [Menu di Windows](#menu-di-windows) e [Problemi frequenti](#problemi-frequenti) |
 
@@ -18,9 +18,9 @@ SmartAssist raccoglie anagrafiche, interventi di laboratorio e richieste di assi
 
 ### Scegliere la postazione
 
-| Configurazione | Come si lavora | Teleassistenza nella rc.10 |
+| Configurazione | Come si lavora | Teleassistenza nella rc.12 |
 | --- | --- | --- |
-| **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | Apri **Teleassistenza** per usare Technician all’interno del gestionale. Annota il lavoro nella scheda. |
+| **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | In **Teleassistenza** scegli **Apri Technician qui** per usare la console all’interno del gestionale. Annota il lavoro nella scheda. |
 | **SmartAssist in rete LAN** | Un solo PC ospita l’archivio. Sulle altre postazioni configura l’indirizzo del negozio in Technician. | Il PC che ospita SmartAssist Desktop include il client. Le postazioni che usano il browser necessitano di Technician locale. |
 | **Birdesk Server integrato**, chiamato anche monolite | Apri il gestionale del server integrato con l’account assegnato. | Rubrica dei dispositivi registrati, richieste e tempi confermati dagli eventi di connessione. |
 
@@ -45,7 +45,9 @@ Il solo servizio di collegamento Birdesk, chiamato *relay*, trasporta le conness
 
 ## Clienti
 
-Cerca il cliente per nominativo, cellulare o città. Confronta i recapiti prima di creare una nuova anagrafica, soprattutto quando più persone hanno lo stesso cognome.
+Cerca per nominativo, codice, telefono, email, città, codice fiscale o partita IVA. Il riepilogo indica l’intervallo visibile e il totale dei clienti che soddisfano la ricerca. Puoi scegliere 25, 50 o 100 righe per pagina, usare **Precedente** e **Successiva** o indicare il numero della pagina e premere **Vai**.
+
+**Filtri avanzati** combina tipo cliente, città, telefono, email, presenza di interventi e ID Birdesk. Il filtro **Gruppo da verificare** permette di confrontare le anagrafiche segnalate durante una revisione. Incolla il codice del gruppo indicato nel report riservato oppure digita `*` per vedere tutti i gruppi. Usa **Reset** per tornare all’elenco completo. Confronta i recapiti e lo storico apparati prima di considerare due persone come lo stesso cliente.
 
 | Comando | Quando usarlo |
 | --- | --- |
@@ -53,7 +55,7 @@ Cerca il cliente per nominativo, cellulare o città. Confronta i recapiti prima 
 | **Modifica** | Correggi l’anagrafica e premi **Salva anagrafica**. L’amministratore può collegare un codice cliente già verificato in Danea Easyfatt. Il campo vuoto conserva il collegamento esistente. |
 | **Storico apparati** | Controlla le precedenti riparazioni e apri una ricevuta dalla relativa riga. |
 | **Ore assistenza** | Apre il report con il cliente selezionato. Il tempo automatico dipende dalla configurazione del server. |
-| **Teleassistenza** | Nella rc.10 prepara il modulo con il nome del cliente. Prima di aprire Technician devi confermare l’ID del PC. |
+| **Teleassistenza** | Compare sotto il nome se esiste un PC associato. Per un cliente senza ID usa **Modifica → PC associati → Teleassistenza**. |
 
 Se il salvataggio segnala un problema con il collegamento Danea, verifica prima l’anagrafica appena registrata. Puoi correggere il collegamento senza creare un secondo cliente.
 
@@ -89,28 +91,26 @@ Nel campo dell’importo totale inserisci il prezzo **prima** di sottrarre l’a
 - **WhatsApp** apre un’anteprima quando il cliente ha un cellulare. Controlla destinatario, stato e saldo. **Apri WhatsApp con il messaggio** prepara il testo. Completa l’invio in WhatsApp.
 - **Tracciamento** è disponibile all’indirizzo del negozio se la pagina è raggiungibile dal cliente. Dove disponibile, aprila da **Opzioni → Account e Sicurezza → Apri tracciamento clienti**. Nella rc.10 l’app locale collegata via HTTP nasconde questo collegamento. Chiedi al sistemista l’eventuale indirizzo da comunicare al cliente. Usa il codice completo della ricevuta. Le ricevute precedenti possono richiedere anche il cellulare registrato. Dopo la consultazione scegli **Nascondi dati ed esci**.
 
-## Richieste
-
-Le richieste seguono la conversazione con il cliente. Una scheda di intervento registra invece l’apparato e la lavorazione. La disponibilità delle richieste dipende dal portale collegato al gestionale. Un archivio locale nuovo può avere l’elenco vuoto.
-
-1. Filtra per **Aperte**, **Tutte** o **Risolte e chiuse**. Usa la ricerca e la paginazione. Controlla priorità e data, poi scegli **Apri richiesta**.
-2. Leggi il testo iniziale e gli aggiornamenti. Per cambiare stato seleziona **Nuova**, **In lavorazione**, **In attesa del cliente**, **Risolta** o **Chiusa**, poi premi **Aggiorna stato**.
-3. Per un appunto riservato lascia selezionata **Nota interna** e premi **Salva aggiornamento**. Per rispondere sul portale togli la spunta, rileggi il testo e premi **Pubblica risposta al cliente**.
-4. Verifica nella cronologia l’etichetta **Nota interna** o **Visibile al cliente**. Il cambio di stato e il salvataggio del messaggio sono due operazioni separate.
-
 ## Teleassistenza
 
 ### Dalla postazione completa alla scheda
 
-- **Dal gestionale.** Nell’app SmartAssist Desktop seleziona **Teleassistenza** o premi **Alt + R**. Si apre la postazione Technician con le sue funzioni, comprese rubrica, recenti, preferiti, trasferimento file e impostazioni. Per passare a un secondo monitor scegli **Apri in finestra separata**. Le finestre delle sessioni restano indipendenti.
+- **Dal gestionale.** In SmartAssist Desktop entra in **Teleassistenza** per vedere il modulo di collegamento e le ore. Scegli **Apri Technician qui** o premi **Alt + R** per aprire la postazione Technician con le sue funzioni, comprese rubrica, recenti, preferiti, trasferimento file e impostazioni. Per passare a un secondo monitor scegli **Apri in finestra separata**. Le finestre delle sessioni restano indipendenti.
 - **Rientro.** Scegli **Torna a SmartAssist** nella barra sopra Technician oppure premi **SmartAssist** nella console. Ritrovi il gestionale e il modulo da cui sei partito. Cambiare finestra non interrompe le sessioni.
 - **Da Technician autonomo.** Premi **SmartAssist**. Se il programma è installato su questo PC, si apre la stessa applicazione. Se manca, **Scarica SmartAssist** apre il sito. Esegui il setup, poi premi **Riprova**. Se in negozio avete già un server, usa **Configura LAN** e inserisci l’indirizzo del gestionale condiviso. Un indirizzo di rete scelto esplicitamente ha precedenza su una diversa installazione locale.
 - **Nel browser.** La pagina resta un punto di collegamento al programma della postazione. Per la console incorporata usa l’app SmartAssist Desktop. La rubrica e i report del server integrato restano separati dalle cronologie locali del tecnico.
 
+### Associare e scollegare un PC
+
+1. Apri **Clienti → Modifica** e verifica di essere sull’anagrafica corretta. Per un cliente nuovo salva prima la scheda.
+2. In **PC associati** inserisci l’ID e scegli **Associa ID**. Il collegamento viene salvato subito. Puoi fare lo stesso dalla scheda **Teleassistenza** dopo aver scelto il cliente. La sola digitazione dell’ID e il pulsante di connessione consentono un intervento occasionale senza memorizzare il collegamento.
+3. Per un solo PC il modulo può già proporre l’ID. Se i PC sono più di uno, scegli quello da usare. Sul server integrato il dispositivo deve essere già registrato. Su Store puoi memorizzare un ID manualmente anche prima del collegamento. L’associazione non attesta che il PC sia acceso o raggiungibile.
+4. Usa **Scollega** e conferma per rimuovere un’associazione. Se l’ID appartiene già a un altro cliente, verifica il proprietario prima di confermare lo spostamento. Lo storico delle sessioni rimane con il cliente originario. Inserisci sempre l’eventuale password nella finestra di Technician.
+
 ### Collegarsi da una scheda cliente o intervento
 
 1. Concorda l’intervento con il cliente. Chiedigli di aprire Birdesk Lite e leggerti l’ID. Il cliente può scaricare Lite dalla [pagina dei download](https://rd.bisped.net/#downloads).
-2. In **Interventi** o **Clienti** scegli **Teleassistenza** sotto il nome. Controlla il cliente e l’eventuale numero scheda. Per una chiamata occasionale usa la sezione **Teleassistenza** o **Alt + R**.
+2. Se il cliente ha un ID, in **Interventi** o **Clienti** scegli **Teleassistenza** sotto il nome. Altrimenti entra nella scheda cliente. Controlla il cliente e l’eventuale numero scheda. Per una chiamata occasionale usa la sezione **Teleassistenza** o **Alt + R**.
 3. Nel campo **ID Birdesk del PC** inserisci l’ID. In Store sono previste da 6 a 16 cifre. Puoi incollare il messaggio standard copiato da Lite. Il modulo ne trattiene solo l’ID.
 4. Premi **Connetti con ID** oppure scegli **Apri Technician qui** per cercare il dispositivo in rubrica. Nel browser il pulsante rapido è **Apri Technician**. Nel browser conferma, se richiesto, l’apertura dell’applicazione esterna. Completa l’accesso nella finestra di Technician e inserisci lì l’eventuale password. Il messaggio che Windows ha ricevuto la richiesta conferma solo il passaggio a Windows. Verifica in Technician che il desktop remoto sia effettivamente aperto.
 5. Usa **Torna agli interventi** o **Torna ai clienti** per ritrovare la riga di partenza. Se la riga non è più visibile, ritrovala con la ricerca. In Store locale o LAN annota attività e durata nella scheda. **Nuovo collegamento** azzera il modulo e il riferimento alla scheda.
@@ -124,20 +124,29 @@ Sul server integrato il dispositivo deve essere già registrato. Nella **Rubrica
 
 Nella rc.10, se stai compilando una richiesta dalla scheda e scegli un dispositivo dello stesso cliente, **Usa ID** conserva scheda e motivo. Per un cliente diverso o una postazione senza associazione, controlla il messaggio. **Annulla** mantiene il modulo. Confermando riparti dai dati della rubrica e perdi il collegamento e la nota nel modulo. La scheda originale rimane nell’archivio.
 
-- Verifica l’anagrafica, aggiungi il motivo dell’intervento e seleziona **Ricorda l’associazione in rubrica** solo se la postazione appartiene stabilmente al cliente. Se compare un errore sull’associazione, verifica la richiesta già salvata prima di riprovare.
+- Verifica l’anagrafica e aggiungi il motivo dell’intervento. Per salvare il PC sulla scheda usa **Associa ID**.
 - La registrazione della richiesta precede il passaggio a Technician. **In apertura** indica attesa. Il tempo si aggiorna con gli eventi di connessione confermati dal server. Se la registrazione fallisce, controlla il messaggio e la presenza del dispositivo in rubrica.
 - **Riapri Technician** permette al tecnico assegnato di riprendere la richiesta dello stesso PC. In caso di dati diversi controlla cliente, scheda e nota già presenti. Evita di creare una seconda richiesta per lo stesso collegamento.
 - **Chiudi registrazione** conclude il conteggio amministrativo. Per interrompere il controllo del PC devi anche disconnetterti in Technician.
 
-## Report e ore
+### Ore di teleassistenza
 
-**Report e ore** mostra le sessioni registrate nel periodo. In Store locale e LAN l’apertura diretta di Technician non alimenta il timer. Sul server integrato il tecnico consulta le proprie attività e l’amministratore può verificare i totali della squadra.
+In **Teleassistenza**, sotto il modulo con l’ID del PC, **Ore di teleassistenza** mostra le sessioni registrate nel periodo. In Store locale e LAN l’apertura diretta di Technician non alimenta il timer. Sul server integrato il tecnico consulta le proprie attività e l’amministratore può verificare i totali della squadra.
 
 1. Imposta **Dal**, **Al** ed eventualmente **Cliente**. Premi **Aggiorna report**. Controlla il riepilogo per cliente e per tecnico.
 2. Distingui il **tempo verificato** dalle connessioni, il **tempo di calendario senza sovrapposizioni** e i **minuti da addebitare**. Due collegamenti simultanei possono dare un totale di sessione superiore al tempo di calendario.
 3. Nel dettaglio completa gli interventi **Senza anagrafica** con **Associa cliente**. Per una sessione chiusa con tempo verificato apri **Addebito**, inserisci minuti, tariffa oraria e nota, poi salva la bozza.
 4. L’amministratore controlla l’importo e usa **Conferma** prima dell’esportazione. Il file **CSV addebiti** contiene le voci confermate del periodo e dei filtri scelti.
 5. Per **Danea Easyfatt** l’amministratore seleziona le righe confermate ancora da esportare. Scegli **Rapporto di intervento**, **Pro forma** o **Fattura**. Controlla data, codice e aliquota IVA e verifica se le tariffe comprendono l’IVA. Includi le note solo se destinate al cliente. **Genera XML Easyfatt** prepara un documento per cliente. Per recuperare un file già generato usa **Scarica XML** dalla riga esportata. Verifica i documenti nel gestionale contabile.
+
+## Report laboratorio
+
+Scegli **Anno**, **Mese** o **Giorno**. Le colonne del grafico mostrano rispettivamente i mesi, i giorni o le ore. Le frecce cambiano il periodo. Con **Periodo corrente** torni a oggi. Puoi confrontare il numero di schede, il valore e la permanenza media, aprire **Dati del grafico** per consultare i numeri e scorrere fino al dettaglio per tipo di apparato.
+
+- Gli **ingressi** seguono la data di presa in carico. Le **consegne** seguono la data di chiusura. Una scheda accettata a gennaio e consegnata a febbraio compare nei rispettivi mesi.
+- Il **valore consegnato** somma gli importi finali delle schede consegnate. Gli acconti fanno già parte del totale. Per l’incasso effettivo consulta la contabilità.
+- La **permanenza media** usa il tempo trascorso fra ingresso e consegna per le schede con entrambe le date attendibili. Comprende le ore di chiusura del negozio.
+- Le schede segnate come storico durante la migrazione restano consultabili e sono escluse dai nuovi conteggi. La loro riapertura registra una nuova presa in carico senza riscrivere la data di ingresso originale.
 
 ## Opzioni
 
@@ -188,7 +197,7 @@ Questa barra appartiene all’app **SmartAssist Desktop**. Chi lavora nel browse
 | Menu | Comandi |
 | --- | --- |
 | **File** | **Nuovo ingresso apparato**, **Stampa ricevuta aperta** (Ctrl + P), **Ricarica**, **Esci**. Salva prima di ricaricare. Apri l’anteprima dalla riga dell’intervento prima di stampare. Nella rc.9 pubblica il comando si chiama **Stampa vista / Ricevuta**. |
-| **Gestionale** | **Interventi**, **Clienti**, **Richieste**, **Report e ore**, **Teleassistenza**. |
+| **Gestionale** | **Interventi**, **Clienti**, **Teleassistenza**, **Report laboratorio**. |
 | **Opzioni** | **Generale e Laboratorio**, **Utenti e Tecnici**, **Account e Sicurezza (2FA)**, **Archivio (.bsa) e Rete LAN**, **Registro Attività**. I permessi dell’account determinano le funzioni accessibili. |
 | **Servizio** | **Stato e Gestione Servizio**, **Riavvia servizio SmartAssist**, **Apri cartella dati**. La finestra di gestione mostra stato, modalità, indirizzo e cartella. Permette di aggiornare lo stato, avviare, fermare o riavviare il servizio. |
 | **Aiuto** | **Informazioni su SmartAssist** mostra la versione. **Verifica aggiornamenti** consulta il sito e può proporre di aprire la pagina dei download. L’installazione del pacchetto è un passaggio separato. |

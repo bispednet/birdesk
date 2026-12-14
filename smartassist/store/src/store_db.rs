@@ -27,8 +27,9 @@ impl ActiveSmart {
     /// Open `smartassist.sqlite3` with `secret_key` and compose `/birdesk/v2` and public routers.
     pub async fn open(db_path: &Path, secret_key: [u8; 32]) -> Result<Self> {
         let core = Arc::new(SmartAssist::open(db_path, secret_key).await?);
-        let v2_router = smartassist_core::private_router(core.clone())
-            .merge(smartassist_core::remote_router(core.clone()));
+        let directory = smartassist_core::remote_router(core.clone())
+            .layer(axum::Extension(smartassist_core::LocalDeviceDirectory));
+        let v2_router = smartassist_core::private_router(core.clone()).merge(directory);
         let public_router = smartassist_core::public_router(core.clone());
         Ok(Self {
             core,

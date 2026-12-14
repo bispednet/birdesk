@@ -33,9 +33,18 @@ fn customer(row: &SqliteRow) -> Customer {
         merged_ids: s(row, "merged_ids"),
         created_at: s(row, "created_at"),
         total_repairs: n(row, "total_repairs"),
+        has_remote: n(row, "has_remote") != 0,
+        duplicate_group: opt(row, "duplicate_group"),
     }
 }
-const CUSTOMER_SELECT:&str="SELECT c.*, (SELECT COUNT(*) FROM repairs r WHERE r.customer_id=c.id) total_repairs FROM customers c";
+const CUSTOMER_SELECT: &str = "SELECT c.*,
+    (SELECT COUNT(*) FROM repairs r WHERE r.customer_id=c.id) total_repairs,
+    EXISTS(SELECT 1 FROM remote_devices d WHERE d.customer_id=c.id) has_remote,
+    (SELECT group_code FROM customer_duplicate_review WHERE customer_id=c.id) duplicate_group
+    FROM customers c";
+const REPAIR_SELECT: &str = "SELECT repairs.*,
+    EXISTS(SELECT 1 FROM remote_devices d WHERE d.customer_id=repairs.customer_id) has_remote
+    FROM repairs";
 impl SmartAssist {
     pub(crate) fn repair(&self, row: &SqliteRow, with_secret: bool) -> Result<Repair> {
         let id = s(row, "id");
@@ -55,6 +64,7 @@ impl SmartAssist {
             state_name: state.name,
             state_color: state.color,
             customer_id: s(row, "customer_id"),
+            has_remote: n(row, "has_remote") != 0,
             customer_name: s(row, "customer_name"),
             customer_type: s(row, "customer_type"),
             mobile: s(row, "mobile"),
@@ -84,8 +94,26 @@ impl SmartAssist {
             .with_timezone(&chrono_tz::Europe::Rome)
             .format("%Y-%m")
             .to_string();
-        let row=sqlx::query("SELECT COUNT(*) total_repairs,COALESCE(SUM(state_id IN (100,200,300,500)),0) open_repairs,COALESCE(SUM(state_id=400),0) waiting_parts,COALESCE(SUM(state_id=600),0) ready_to_pickup,COALESCE(SUM(state_id=700 AND substr(COALESCE((SELECT closed_at FROM repair_lifecycle WHERE repair_id=repairs.id),updated_at,created_at),1,7)=?),0) closed_month,COALESCE(SUM(CASE WHEN state_id=700 AND substr(COALESCE((SELECT closed_at FROM repair_lifecycle WHERE repair_id=repairs.id),updated_at,created_at),1,7)=? THEN total_amount ELSE 0 END),0) month_revenue,(SELECT COUNT(*) FROM customers) total_custs FROM repairs")
-   .bind(&month).bind(&month).fetch_one(&self.pool).await?;
+        let row = sqlx::query(
+            "WITH work AS (
+              SELECT r.state_id, r.total_amount,
+                     r.state_id=700 AND (b.repair_id IS NULL OR h.repair_id IS NOT NULL)
+                     AND substr(COALESCE(l.closed_at,r.updated_at,r.created_at),1,7)=? AS delivered
+              FROM repairs r LEFT JOIN repair_lifecycle l ON l.repair_id=r.id
+              LEFT JOIN repair_history_baseline b ON b.repair_id=r.id
+              LEFT JOIN repair_history_reopens h ON h.repair_id=r.id
+             )
+             SELECT COUNT(*) total_repairs,
+                    COALESCE(SUM(state_id IN (100,200,300,500)),0) open_repairs,
+                    COALESCE(SUM(state_id=400),0) waiting_parts,
+                    COALESCE(SUM(state_id=600),0) ready_to_pickup,
+                    COALESCE(SUM(delivered),0) closed_month,
+                    COALESCE(SUM(CASE WHEN delivered THEN total_amount ELSE 0.0 END),0.0) month_revenue,
+                    (SELECT COUNT(*) FROM customers) total_custs FROM work",
+        )
+        .bind(&month)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(Stats {
             total_repairs: n(&row, "total_repairs"),
             open_repairs: n(&row, "open_repairs"),
@@ -123,7 +151,8 @@ impl SmartAssist {
         let mut count_q = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM repairs WHERE 1=1");
         push_repair_filters(&mut count_q, filter)?;
         let total: i64 = count_q.build_query_scalar().fetch_one(&self.pool).await?;
-        let mut q = QueryBuilder::<Sqlite>::new("SELECT * FROM repairs WHERE 1=1");
+        let mut q = QueryBuilder::<Sqlite>::new(REPAIR_SELECT);
+        q.push(" WHERE 1=1");
         push_repair_filters(&mut q, filter)?;
         q.push(" ORDER BY substr(COALESCE(created_at,''),1,10) DESC,COALESCE(created_at,'') DESC,year DESC,number DESC LIMIT ")
             .push_bind(limit)
@@ -139,7 +168,7 @@ impl SmartAssist {
         Ok((items, total))
     }
     pub async fn get_repair(&self, id: &str) -> Result<Repair> {
-        let row = sqlx::query("SELECT * FROM repairs WHERE id=?")
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("{REPAIR_SELECT} WHERE id=?")))
             .bind(id)
             .fetch_optional(&self.pool)
             .await?
@@ -152,46 +181,58 @@ impl SmartAssist {
         limit: Option<i64>,
         offset: i64,
     ) -> Result<Vec<Customer>> {
-        let limit = limit
-            .unwrap_or(if query.is_empty() { 100 } else { 25 })
+        let filter = CustomerFilter {
+            q: query.to_owned(),
+            limit,
+            offset,
+            ..Default::default()
+        };
+        Ok(self.list_customers_page(&filter).await?.0)
+    }
+    pub async fn list_customers_page(&self, f: &CustomerFilter) -> Result<(Vec<Customer>, i64)> {
+        let limit = f
+            .limit
+            .unwrap_or(if f.q.trim().is_empty() { 100 } else { 25 })
             .clamp(1, 500);
+        let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM customers c");
+        push_customer_filters(&mut count, f)?;
         let mut q = QueryBuilder::<Sqlite>::new(CUSTOMER_SELECT);
-        if !query.trim().is_empty() {
-            let pat = format!("%{}%", query.trim());
-            q.push(" WHERE (");
-            for (i, col) in [
-                "c.name",
-                "c.mobile",
-                "c.phone",
-                "c.email",
-                "c.fiscal_code",
-                "c.vat_no",
-                "c.id",
-            ]
-            .iter()
-            .enumerate()
-            {
-                if i > 0 {
-                    q.push(" OR ");
-                }
-                q.push(*col).push(" LIKE ").push_bind(pat.clone());
-            }
-            q.push(") ORDER BY CASE WHEN c.name LIKE ")
-                .push_bind(format!("{}%", query.trim()))
-                .push(" THEN 0 ELSE 1 END,c.name ASC");
-        } else {
-            q.push(" ORDER BY c.name ASC");
+        push_customer_filters(&mut q, f)?;
+        q.push(" ORDER BY ");
+        if f.duplicate_group.trim() == "*" {
+            q.push("duplicate_group, ");
         }
-        q.push(" LIMIT ")
+        match f.sort.as_str() {
+            "" if !f.q.trim().is_empty() => {
+                q.push("CASE WHEN c.name LIKE ")
+                    .push_bind(format!("{}%", literal_like(&f.q)))
+                    .push(" ESCAPE '!' THEN 0 ELSE 1 END, ");
+            }
+            "" | "name" => {}
+            "recent" => {
+                q.push("c.created_at DESC, ");
+            }
+            "repairs" => {
+                q.push("total_repairs DESC, ");
+            }
+            _ => return Err(Error::Validation("Ordinamento non valido".into())),
+        }
+        // Always break ties by ID so homonyms cannot drift between pages.
+        q.push("c.name COLLATE NOCASE, c.id LIMIT ")
             .push_bind(limit)
             .push(" OFFSET ")
-            .push_bind(offset.max(0));
-        Ok(q.build()
-            .fetch_all(&self.pool)
+            .push_bind(f.offset.max(0));
+        let mut tx = self.pool.begin().await?;
+        let total = count.build_query_scalar().fetch_one(&mut *tx).await?;
+        let rows = q
+            .build()
+            .fetch_all(&mut *tx)
             .await?
             .iter()
             .map(customer)
-            .collect())
+            .collect();
+        tx.commit().await?;
+        Ok((rows, total))
     }
     pub async fn get_customer(&self, id: &str) -> Result<Customer> {
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -627,6 +668,17 @@ async fn record_closure(
 ) -> Result<()> {
     sqlx::query("INSERT INTO repair_lifecycle(repair_id,closed_at) VALUES(?,?) ON CONFLICT(repair_id) DO UPDATE SET closed_at=excluded.closed_at")
         .bind(id).bind(closed_at).execute(&mut **tx).await?;
+    if closed_at.is_none() {
+        sqlx::query(
+            "INSERT OR IGNORE INTO repair_history_reopens(repair_id,reopened_at)
+             SELECT r.id,r.updated_at FROM repairs r
+             JOIN repair_history_baseline b ON b.repair_id=r.id
+             WHERE r.id=? AND r.state_id IN (100,200,300,400,500,600)",
+        )
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(())
 }
 async fn insert_customer(tx: &mut sqlx::Transaction<'_, Sqlite>, c: &Customer) -> Result<()> {
@@ -694,6 +746,93 @@ fn normalize_phone(raw: &str) -> String {
         digits = digits[2..].into()
     }
     digits
+}
+fn literal_like(value: &str) -> String {
+    value.trim().replace('!', "!!").replace('%', "!%").replace('_', "!_")
+}
+
+fn push_customer_phone(q: &mut QueryBuilder<Sqlite>, digits: &str) {
+    q.push("(");
+    for (i, col) in ["c.mobile", "c.phone"].into_iter().enumerate() {
+        if i > 0 {
+            q.push(" OR ");
+        }
+        q.push("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(")
+            .push(col)
+            .push(",' ',''),'-',''),'.',''),'(',''),')',''),'+','') LIKE ")
+            .push_bind(format!("%{digits}%"));
+    }
+    q.push(")");
+}
+
+fn push_customer_filters(q: &mut QueryBuilder<Sqlite>, f: &CustomerFilter) -> Result<()> {
+    if [&f.q, &f.city, &f.phone, &f.email]
+        .iter()
+        .any(|s| s.chars().count() > 250 || s.contains('\0'))
+    {
+        return Err(Error::Validation("Filtro clienti non valido".into()));
+    }
+    q.push(" WHERE 1=1");
+    let term = f.q.trim();
+    if !term.is_empty() {
+        let pattern = format!("%{}%", literal_like(term));
+        q.push(" AND (");
+        for (i, col) in [
+            "c.name", "c.id", "c.mobile", "c.phone", "c.email",
+            "c.city", "c.address", "c.fiscal_code", "c.vat_no",
+        ].into_iter().enumerate() {
+            if i > 0 {
+                q.push(" OR ");
+            }
+            q.push(col).push(" LIKE ").push_bind(pattern.clone()).push(" ESCAPE '!'");
+        }
+        if term.chars().all(|c| c.is_ascii_digit() || "+ ()-.".contains(c)) {
+            let digits = normalize_phone(term);
+            if !digits.is_empty() {
+                q.push(" OR ");
+                push_customer_phone(q, &digits);
+            }
+        }
+        q.push(")");
+    }
+    if !f.phone.trim().is_empty() {
+        let digits = normalize_phone(f.phone.trim());
+        if digits.is_empty() {
+            return Err(Error::Validation("Numero di telefono non valido".into()));
+        }
+        q.push(" AND ");
+        push_customer_phone(q, &digits);
+    }
+    for (col, value) in [("c.city", &f.city), ("c.email", &f.email)] {
+        if !value.trim().is_empty() {
+            q.push(" AND ").push(col).push(" LIKE ")
+                .push_bind(format!("%{}%", literal_like(value))).push(" ESCAPE '!'");
+        }
+    }
+    if !f.customer_type.is_empty() {
+        if !matches!(f.customer_type.as_str(), "Privato" | "Azienda") {
+            return Err(Error::Validation("Tipo cliente non valido".into()));
+        }
+        q.push(" AND c.customer_type=").push_bind(f.customer_type.clone());
+    }
+    for (table, flag) in [("repairs", f.has_repairs), ("remote_devices", f.has_remote)] {
+        if let Some(wanted) = flag {
+            q.push(if wanted { " AND EXISTS" } else { " AND NOT EXISTS" })
+                .push("(SELECT 1 FROM ").push(table).push(" WHERE customer_id=c.id)");
+        }
+    }
+    let group = f.duplicate_group.trim().to_ascii_uppercase();
+    if !group.is_empty() {
+        q.push(" AND EXISTS(SELECT 1 FROM customer_duplicate_review WHERE customer_id=c.id");
+        if group != "*" {
+            if group.len() != 4 || !group.starts_with('D') || !group[1..].bytes().all(|b| b.is_ascii_digit()) {
+                return Err(Error::Validation("Gruppo di verifica non valido".into()));
+            }
+            q.push(" AND group_code=").push_bind(group);
+        }
+        q.push(")");
+    }
+    Ok(())
 }
 fn push_repair_filters(q: &mut QueryBuilder<Sqlite>, filter: &RepairFilter) -> Result<()> {
     if !filter.q.trim().is_empty() {

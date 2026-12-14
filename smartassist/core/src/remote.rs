@@ -65,6 +65,7 @@ fn device(row: &SqliteRow) -> Device {
         last_seen_at: seen,
         notes: s(row, "notes"),
         online,
+        revision: n(row, "revision"),
     }
 }
 pub(crate) fn parse_time(value: &str) -> Option<DateTime<Utc>> {
@@ -133,29 +134,96 @@ impl SmartAssist {
         let rows=sqlx::query("SELECT d.*,c.name customer_name FROM remote_devices d LEFT JOIN customers c ON c.id=d.customer_id WHERE d.id LIKE ? OR d.alias LIKE ? OR d.hostname LIKE ? OR c.name LIKE ? ORDER BY d.last_seen_at DESC LIMIT 2000").bind(&p).bind(&p).bind(&p).bind(&p).fetch_all(&self.pool).await?;
         Ok(rows.iter().map(device).collect())
     }
-    pub async fn associate_device(
+    pub async fn customer_devices(&self, customer_id: &str) -> Result<Vec<Device>> {
+        self.get_customer(customer_id).await?;
+        // A customer's full list must not depend on the 2,000 most recent directory rows.
+        let rows = sqlx::query(
+            "SELECT d.*,c.name customer_name FROM remote_devices d
+             JOIN customers c ON c.id=d.customer_id WHERE d.customer_id=?
+             ORDER BY d.alias COLLATE NOCASE,d.id",
+        )
+        .bind(customer_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(device).collect())
+    }
+
+    pub(crate) async fn link_device(
         &self,
         p: &Principal,
         id: &str,
         customer_id: Option<String>,
+        expected_revision: Option<i64>,
+        local: bool,
     ) -> Result<Device> {
-        let customer_id = clean_optional(customer_id);
-        if let Some(ref id) = customer_id {
-            self.get_customer(id).await?;
+        if local && (!(6..=16).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit())) {
+            return Err(Error::Validation(
+                "Inserisci solo le 6–16 cifre dell’ID Birdesk".into(),
+            ));
         }
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
-        let result =
-            sqlx::query("UPDATE remote_devices SET customer_id=?,revision=revision+1 WHERE id=?")
-                .bind(customer_id)
+        if let Some(ref customer) = customer_id {
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customers WHERE id=?)")
+                    .bind(customer)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if !exists {
+                return Err(Error::NotFound);
+            }
+        }
+        let current = sqlx::query("SELECT customer_id,revision FROM remote_devices WHERE id=?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let changed =
+            || Error::Conflict("Associazione cambiata. Verifica il cliente e riprova.".into());
+        let action = if let Some(row) = current {
+            let previous = opt(&row, "customer_id");
+            let revision = n(&row, "revision");
+            if expected_revision.is_some_and(|v| v != revision)
+                || (previous.is_some() && previous != customer_id && expected_revision.is_none())
+            {
+                return Err(changed());
+            }
+            if previous == customer_id {
+                tx.commit().await?;
+                return self.get_device(id).await;
+            }
+            let result = sqlx::query(
+                "UPDATE remote_devices SET customer_id=?,revision=revision+1 WHERE id=? AND revision=?",
+            )
+                .bind(&customer_id)
                 .bind(id)
+                .bind(revision)
                 .execute(&mut *tx)
                 .await?;
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-        self.audit(&mut tx, &p.id, "associate", "device", id)
-            .await?;
+            if result.rows_affected() != 1 {
+                return Err(changed());
+            }
+            if customer_id.is_none() {
+                "unlink"
+            } else if previous.is_some() {
+                "reassign"
+            } else {
+                "associate"
+            }
+        } else {
+            if !local || customer_id.is_none() || expected_revision.is_some() {
+                return Err(Error::NotFound);
+            }
+            // A local address book entry is not a native registration or proof of presence.
+            sqlx::query("INSERT INTO remote_devices(id,customer_id,created_at,last_seen_at,revision) VALUES(?,?,?,'',1)")
+                .bind(id)
+                .bind(customer_id)
+                .bind(now())
+                .execute(&mut *tx)
+                .await?;
+            "associate"
+        };
+        // Existing repairs, sessions and invoices keep their original customer.
+        self.audit(&mut tx, &p.id, action, "device", id).await?;
         tx.commit().await?;
         self.get_device(id).await
     }

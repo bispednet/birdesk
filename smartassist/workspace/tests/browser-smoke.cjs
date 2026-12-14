@@ -14,7 +14,7 @@ let session = '', repairCreates = 0, passwordChanges = 0, supportAttempts = 0;
 const supportKeys = [];
 const token = 'BTR-browser-fixture-token-00000001';
 const ticket = n => ({id:'T'+n,number:n,name:'Fixture customer',email:'fixture@example.test',subject:'Fixture request '+n,description:'Synthetic support request for browser verification.',status:'new',priority:'normal',created_at:'2026-12-05T10:00:00Z',comments:[]});
-const repair = n => ({id:'R'+n,number:n,year:2026,customer_id:'C1',customer_name:'Fixture customer',customer_type:'Privato',mobile:'00000000',phone:'',email:'fixture@example.test',city:'Fixture',device_category:'Computer',brand:'Fixture',model:'Fixture PC',defect:'Synthetic defect',pin_present:true,pin:'TEST-PIN-ONLY',created_at:'2026-12-05 10:00:00',updated_at:'2026-12-05T10:00:00.000Z',state_id:100,state_name:'Aperta',state_color:'#123456',tracking_code:token,quote_amount:100,total_amount:100,advance_amount:10});
+const repair = n => ({id:'R'+n,number:n,year:2026,customer_id:'C1',has_remote:true,customer_name:'Fixture customer',customer_type:'Privato',mobile:'00000000',phone:'',email:'fixture@example.test',city:'Fixture',device_category:'Computer',brand:'Fixture',model:'Fixture PC',defect:'Synthetic defect',pin_present:true,pin:'TEST-PIN-ONLY',created_at:'2026-12-05 10:00:00',updated_at:'2026-12-05T10:00:00.000Z',state_id:100,state_name:'Aperta',state_color:'#123456',tracking_code:token,quote_amount:100,total_amount:100,advance_amount:10});
 const remoteRequests = [];
 const account = () => ({user:{id:'U1',name:session==='lan'?'Tecnico demo':session,is_admin:true},csrf_token:'TEST-CSRF-ONLY',mfa_enrollment_required:session==='mfa',capabilities:{vps_auth_required:session==='managed',store_mode:session==='managed'?undefined:session==='lan'?'network':'standalone',mfa_enrollment_required:session==='mfa'}});
 const json = (res, value, status=200, headers={}) => {res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store',...headers});res.end(JSON.stringify(value));};
@@ -22,7 +22,7 @@ const mime = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascrip
 // Isolate mutable demo records from the original smoke scenarios.
 function menuFixtures() {
  const customers=[
-  {id:'C1',name:'Officina Alfa',customer_type:'Azienda',mobile:'00000000',phone:'00000001',email:'qa@example.test',city:'Città QA',vat_no:'00000000000',total_repairs:2},
+  {id:'C1',name:'Officina Alfa',customer_type:'Azienda',mobile:'00000000',phone:'00000001',email:'qa@example.test',city:'Città QA',vat_no:'00000000000',total_repairs:2,has_remote:true},
   {id:'C2',name:'Beta Demo',customer_type:'Privato',mobile:'00000000',total_repairs:0}
  ];
  const repairs=Array.from({length:125},(_,i)=>({...repair(i+1),customer_name:customers[0].name,customer_type:customers[0].customer_type}));
@@ -54,7 +54,12 @@ function menuFixtures() {
     const created={...body,id:'C'+(customers.length+1),total_repairs:0};
     customers.push(created);return send(created);
    }
-   return send(customers.filter(c=>match(c.name,q)));
+   const offset=Number(url.searchParams.get('offset'))||0,limit=Number(url.searchParams.get('limit'))||25;
+   const more=Array.from({length:124},(_,i)=>({id:'P'+i,name:'Test '+i,mobile:'00000000',customer_type:'Privato',city:'Bologna',total_repairs:0,has_remote:false,duplicate_group:i<2?'D001':null}));
+   const group=url.searchParams.get('duplicate_group'),linked=url.searchParams.get('has_remote');
+   const rows=customers.concat(more).filter(c=>match(c.name,q)&&match(c.city||'',url.searchParams.get('city')||'')&&
+     (linked===null||String(!!c.has_remote)===linked)&&(!group||(group==='*'?!!c.duplicate_group:c.duplicate_group===group)));
+   return send(rows.slice(offset,offset+limit),{'X-Total-Count':String(rows.length)});
   }
   const customer=customers.find(c=>p==='/smartassist/api/customers/'+c.id);
   if(customer){if(method==='PUT')Object.assign(customer,body);return send(customer);}
@@ -102,7 +107,20 @@ const server = http.createServer(async(req,res)=>{
   requests.push({path:p,method:req.method,query:url.search,body});
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'");
   res.setHeader('Referrer-Policy','no-referrer');
+  if(p==='/birdesk/v2/reports/lab'){
+   const period=url.searchParams.get('period');
+   const slots=period.length===4?12:period.length===10?24:new Date(Date.UTC(+period.slice(0,4),+period.slice(5,7),0)).getUTCDate();
+   const event=n=>period==='2024-03-02'?{opened:n,delivered:0,value_cents:0,measured:0,stay_seconds:0}:
+    {opened:n*2,delivered:n,value_cents:n*12500,measured:n,stay_seconds:n*5400};
+   const timeline=Array.from({length:slots},(_,i)=>event(period==='2024-03-01'?0:((i*13)%7)));
+   const total=timeline.reduce((sum,row)=>sum+(period==='2024-03-02'?row.opened:row.delivered),0);
+   return json(res,{period,excluded_history:107,summary:event(total),timeline,by_category:total?{'Tablet <QA>':event(8),Computer:event(total-8)}:{}});
+  }
   if(session==='menu-checks'&&menuRoute(req,res,url,body))return;
+  if(/^\/birdesk\/v2\/customers\/[A-Za-z0-9]+\/devices$/.test(p)){
+   const customer_id=p.split('/')[4];
+   return json(res,customer_id==='C1' ? ['123456789','111111111'].map(id=>({id,customer_id,revision:1})) : []);
+  }
   if(p==='/birdesk/v1/auth/me')return json(res,session?account():{error:'unauthorized'},session?200:401);
   if(p==='/birdesk/v1/auth/login'){session=body.username;return json(res,account());}
   if(p==='/birdesk/v1/auth/logout'){session='';return json(res,{ok:true});}
@@ -120,7 +138,7 @@ const server = http.createServer(async(req,res)=>{
   }
   if(/^\/smartassist\/api\/repairs\/R\d+$/.test(p))return json(res,repair(Number(p.split('/').at(-1).slice(1))));
   if(p==='/smartassist/api/customers/check')return json(res,{exists:false});
-  if(p==='/smartassist/api/customers')return json(res,[{id:'C1',name:'Fixture customer',mobile:'00000000',total_repairs:2}]);
+  if(p==='/smartassist/api/customers')return json(res,[{id:'C1',name:'Fixture customer',mobile:'00000000',total_repairs:2,has_remote:true}],200,{'X-Total-Count':'1'});
   if(p==='/smartassist/api/track')return json(res,{number:1,year:2026,created_at:'2026-12-05',model:'Fixture tracked PC',state_id:600,state_name:'Pronto',due_amount:90,advance_amount:10});
   if(p==='/birdesk/v2/sessions'&&req.method==='POST'){
    if(body.device_id==='987654321')return json(res,{error:'unknown_device'},404);
@@ -428,6 +446,30 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     assert.equal(await ui('#wzCity').inputValue(),'');
     await close('wizardModal');
    });
+   await check('customer directory pages through all rows, jumps to the end and resets combined filters',async()=>{
+    await nav('customers');await ui('[data-customer-edit="C2"]').waitFor();
+    assert.match(await ui('#custCountLabel').textContent(),/126/);
+    await ui('#custPageSize').selectOption('50');
+    await ui('[data-customer-edit="P47"]').waitFor();
+    await ui('#custNextBottom').click();await ui('[data-customer-edit="P48"]').waitFor();
+    assert.equal(query(customersApi).offset,'50');
+    await ui('#custJump').fill('3');await ui('#custGo').click();
+    await ui('[data-customer-edit="P123"]').waitFor();
+    assert.equal(await ui('#customersTableBody tr').count(),26);
+    assert.equal(await ui('#custNextTop').isDisabled(),true);
+    await ui('#custFiltersToggle').click();
+    await ui('#custCity').fill('Bologna');await ui('#custRemote').selectOption('false');
+    await ui('#custDuplicateGroup').fill('D001');
+    await ui('[data-customer-edit="P2"]').waitFor({state:'detached'});
+    await ui('#customersTableBody .customer-group').first().waitFor();
+    assert.equal(await ui('#customersTableBody tr').count(),2);
+    assert.equal(query(customersApi).offset,'0');
+    assert.equal(query(customersApi).has_remote,'false');
+    assert.equal(query(customersApi).duplicate_group,'D001');
+    await ui('#custReset').click();await ui('[data-customer-edit="C2"]').waitFor();
+    assert.equal(query(customersApi).city,undefined);
+    await ui('#custFiltersToggle').click();
+   });
    await check('customers menu searches, opens history, creates, links and edits a company',async()=>{
     await nav('customers');await ui('[data-customer-edit="C2"]').waitFor();
     const beta=ui('#customersTableBody tr').filter({hasText:'Beta Demo'});
@@ -450,32 +492,46 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     await ui('#customersTableBody tr').filter({hasText:'Città nuova'}).waitFor();
     assert.equal(recent(customersApi+'/C3','PUT').body.id,'C3');
    });
-   await check('ticket filters and search, internal note, synthetic public reply and status change',async()=>{
-    await nav('tickets');await ui('[data-ticket-id="T1"]').waitFor();
-    await ui('#ticketFilter').selectOption('closed');await ui('[data-ticket-id="T2"]').waitFor();
-    assert.equal(await ui('[data-ticket-id="T1"]').count(),0);
-    await ui('#ticketFilter').selectOption('all');await ui('[data-ticket-id="T1"]').waitFor();
-    assert.equal(await ui('#ticketRows tr').count(),2);
-    await ui('#ticketSearch').fill('request 1');
-    await ui('[data-ticket-id="T2"]').waitFor({state:'detached'});
-    assert.equal(query(ticketsApi).q,'request 1');
-    await ui('[data-ticket-id="T1"]').click();await ui('#ticketModal.active').waitFor();
-    assert.match(await ui('#ticketDetails').textContent(),/Synthetic support request/);
-    assert.ok(await ui('#ticketInternal').isChecked());
-    await ui('#ticketReply').fill('Nota demo');await ui('#ticketReplySubmit').click();
-    await ui('#ticketComments .internal').filter({hasText:'Nota demo'}).waitFor();
-    assert.deepEqual(recent(ticketsApi+'/T1/comments','POST').body,{body:'Nota demo',internal:true});
-    await ui('#ticketInternal').uncheck();
-    assert.match(await ui('#ticketReplyHint').textContent(),/visibile al cliente/);
-    await ui('#ticketReply').fill('Risposta demo');await ui('#ticketReplySubmit').click();
-    await ui('#ticketComments article:not(.internal)').filter({hasText:'Risposta demo'}).waitFor();
-    assert.equal(recent(ticketsApi+'/T1/comments','POST').body.internal,false);
-    assert.ok(await ui('#ticketInternal').isChecked());
-    await ui('#ticketState').selectOption('resolved');
-    await onResponse(ticketsApi,()=>ui('#ticketSaveStatus').click());
-    assert.equal(recent(ticketsApi+'/T1','PATCH').body.status,'resolved');
-    await close('ticketModal');await ui('#ticketFilter').selectOption('open');
-    await ui('#ticketRows td[colspan="6"]').waitFor();
+   await check('workshop reports replace tickets, split days and hours, and keep remote billing in its own view',async()=>{
+    assert.equal(await ui('[data-view="tickets"]').count(),0);
+    assert.ok(!recent(ticketsApi));
+    await nav('reports');
+    await ui('#labPlot').waitFor();
+    assert.equal(await ui('#reportsView #reportForm').count(),0);
+    assert.equal(await ui('#remoteView #reportForm').count(),1);
+    assert.match(await ui('.lab-history').textContent(),/107/);
+    await ui('[data-lab-level="year"]').click();
+    await ui('#labPlot [data-lab-slot="11"]').waitFor();
+    await ui('#labPeriod').fill('2024');
+    await ui('#labPeriod').press('Tab');
+    await ui('.lab-chart h2').filter({hasText:'2024'}).waitFor();
+    assert.equal(await ui('#labPlot button').count(),12);
+    assert.match(await ui('.lab-categories').textContent(),/Tablet <QA>/);
+    assert.match(await ui('.lab-metrics').textContent(),/1 h 30 min/);
+    await ui('[data-lab-metric="value"]').click();
+    assert.equal(await ui('#labPlot i').count(),12);
+    await ui('[data-lab-metric="stay"]').click();
+    await ui('[data-lab-slot="1"]').click();
+    await ui('[data-lab-slot="28"]').waitFor();
+    assert.equal(query(reportApi+'/lab').period,'2024-02');
+    assert.equal(await ui('#labPlot button').count(),29);
+    await ui('[data-lab-slot="28"]').click();
+    await ui('#labPlot [data-lab-slot="23"]:disabled').waitFor();
+    assert.equal(query(reportApi+'/lab').period,'2024-02-29');
+    assert.equal(await ui('#labPlot button').count(),24);
+    await ui('[data-lab-step="1"]').click();
+    await ui('.lab-empty').filter({hasText:'Nessuna attività'}).waitFor();
+    assert.equal(query(reportApi+'/lab').period,'2024-03-01');
+    await ui('[data-lab-step="1"]').click();
+    await ui('[data-lab-metric="value"]').click();
+    await ui('.lab-empty').filter({hasText:'Nessuna consegna'}).waitFor();
+    await ui('#labToday').click();
+    await ui('[data-lab-level="month"]').click();await ui('#labPlot').waitFor();
+    await ui('[data-lab-metric="jobs"]').click();
+    if(process.env.BIRDESK_LAB_PREVIEW)await menus.screenshot({path:process.env.BIRDESK_LAB_PREVIEW,fullPage:true});
+    await menus.setViewportSize({width:390,height:844});
+    assert.ok(await ui('#reportsView').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    await menus.setViewportSize({width:1440,height:1000});
    });
    await check('customer hours, reporting period, picker, empty results and session assignment',async()=>{
     await nav('customers');await ui('[data-customer-report="C1"]').click();
@@ -507,7 +563,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
      assert.equal(new URL(file.url()).origin,base);
      assert.equal(await file.failure(),null);await file.delete();
     };
-    await nav('reports');await ui('[data-action="billing-edit"]').click();await ui('#billingModal.active').waitFor();
+    await nav('remote');await ui('[data-action="billing-edit"]').click();await ui('#billingModal.active').waitFor();
     assert.match(await ui('#billingSummary').textContent(),/Beta Demo.*00:30:00/);
     await ui('#billMinutes').fill('45');await ui('#billRate').fill('60.50');await ui('#billNote').fill('Diagnosi demo');
     await ui('#billingForm [type="submit"]').click();await ui('.report-detail .report-note').filter({hasText:'Diagnosi demo'}).waitFor();
@@ -527,6 +583,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     assert.equal(await ui('[data-billing-session]').count(),0);
    });
   }finally{session=priorSession;await menus.close();}
+  await require('./customer-devices-browser.cjs')({context,base,check});
   await require('./access-browser.cjs')({context,base,check});
   await require('./options-browser.cjs')({context,base,check});
   await check('duplicate intake submits create exactly one ticket and preserve drafts on language changes',async()=>{
@@ -535,11 +592,9 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
    await page.evaluate(()=>{const form=document.querySelector('#wizardForm');form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
    await page.locator('#doubleReceiptModal.active').waitFor();assert.equal(repairCreates,1);await page.keyboard.press('Escape');
   });
-  await check('inbox pages, server search and recovery-code regeneration',async()=>{
-   await page.locator('[data-view="tickets"]').click();await page.waitForFunction(()=>document.querySelectorAll('#ticketRows tr').length===50);
-   await page.locator('#ticketsNext').click();await page.waitForFunction(()=>document.querySelector('#ticketPageInfo').textContent.startsWith('51'));
-   await page.locator('#ticketSearch').fill('Fixture');await page.waitForFunction(()=>document.querySelector('#ticketPageInfo').textContent.startsWith('1–'));
-   assert.ok(requests.some(r=>r.path==='/birdesk/v1/tickets'&&r.query.includes('q=Fixture')&&r.query.includes('offset=0')));
+  await check('requests stay hidden and recovery-code regeneration remains available',async()=>{
+   assert.equal(await page.locator('[data-view="tickets"]').count(),0);
+   assert.ok(!requests.some(r=>r.path==='/birdesk/v1/tickets'));
    await page.locator('#securityButton').click();await page.locator('[data-opt-tab="account"]').click();
    await page.locator('#regenerateRecovery').waitFor();await page.locator('#disableMfaCode').fill('123456');await page.locator('#regenerateRecovery').click();await page.locator('#recoveryDone').waitFor();
    assert.equal(await page.locator('.recovery-codes code').count(),8);await page.locator('#recoveryDone').click();await page.waitForFunction(()=>!document.body.textContent.includes('TEST-RECOVERY-'));

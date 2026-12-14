@@ -21,6 +21,11 @@ let repairsQueryVersion = 0;
 let lastRepairFilterKey = '';
 let detailsVersion = 0;
 let customerListVersion = 0;
+let customerPage = 1;
+let customerPages = 1;
+let customerSearchTimer = null;
+let lastCustomerFilterKey = '';
+let customerFiltersBound = false;
 let receiptVersion = 0;
 let historyVersion = 0;
 
@@ -28,6 +33,7 @@ let langListenerBound = false;
 
 function suspendSmartAssist() {
   clearTimeout(debounceTimer); clearTimeout(checkCustomerTimer); clearTimeout(nameSearchTimer);
+  resetCustomerFilters(true);
   customerLookupVersion++; repairsQueryVersion++; detailsVersion++; customerListVersion++; receiptVersion++; historyVersion++;
   allRepairs = []; currentRepair = null; meta = { shop: {}, states: [], suggestions: {} };
   resetRepairsPagination();
@@ -53,6 +59,8 @@ async function initializeSmartAssist() {
   repairsPageSize = prefSize;
   const pageSizeEl = document.getElementById('pageSizeSelect');
   if (pageSizeEl) pageSizeEl.value = String(prefSize);
+  const custSize = document.getElementById('custPageSize');
+  if (custSize) custSize.value = String(prefSize);
   await loadMetadata();
   setupSearch();
   initSuggestionChips();
@@ -355,13 +363,7 @@ function setupSearch() {
     if (btn) btn.addEventListener('click', () => changeRepairsPage(delta));
   }
 
-  const cInput = document.getElementById('custSearchInput');
-  if (cInput) {
-    cInput.addEventListener('input', () => {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(loadCustomers, 200);
-    });
-  }
+  setupCustomerFilters();
 }
 
 function resetRepairsPagination() {
@@ -529,7 +531,7 @@ function renderRepairsTable(list) {
           ${r.mobile ? `<br><span style="font-family:monospace; font-size:0.78rem; color:#147447;">📞 ${escapeHtml(r.mobile)}</span>` : ''}
           ${r.phone ? `<br><span style="font-family:monospace; font-size:0.74rem; color:var(--text-secondary);">☎️ ${escapeHtml(r.phone)}</span>` : ''}
           ${r.email ? `<br><small style="color:var(--text-secondary); font-size:0.72rem;">✉️ ${escapeHtml(r.email)}</small>` : ''}
-          ${remoteShortcut(r.customer_id, r.customer_name, r)}
+          ${r.has_remote ? remoteShortcut(r.customer_id, r.customer_name, r) : ''}
         </td>
         <td>
           <span style="font-size:0.85rem;">${catIcon}</span> <strong style="color:var(--text-primary);">${escapeHtml(r.model || 'Dispositivo')}</strong>
@@ -947,6 +949,26 @@ async function openEditModal(id) {
     document.getElementById('edAdvance').value = (r.advance_amount || 0).toFixed(2);
 
     recalcDue();
+    const form = document.getElementById('editForm');
+    let remote = document.getElementById('repairRemote');
+    if (!remote) {
+      remote = document.createElement('button');
+      remote.id = 'repairRemote';
+      remote.type = 'button';
+      remote.className = 'btn btn-secondary btn-sm';
+      form.before(remote);
+    }
+    let edited = false;
+    form.oninput = () => { edited = true; };
+    const origin = {customerId:r.customer_id, customerName:r.customer_name,
+      repairId:r.id, repairNumber:r.number + '/' + r.year};
+    remote.hidden = !origin.customerId;
+    remote.textContent = saTr('nav_remote', 'Teleassistenza') + ' →';
+    remote.onclick = () => {
+      if (edited && !confirm(saIsEn() ? 'Leave without saving repair edits?' : 'Passare alla teleassistenza senza salvare le modifiche alla scheda?')) return;
+      BirdeskWorkspace.closeModal('editModal');
+      BirdeskWorkspace.fromRecord(origin);
+    };
     openModal('editModal');
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
@@ -1092,43 +1114,169 @@ async function openCustomerHistoryModal(customerId, customerName) {
 // =====================================================================
 // ANAGRAFICA CLIENTI
 // =====================================================================
-async function loadCustomers() {
-  const version = ++customerListVersion;
-  const q = document.getElementById('custSearchInput').value.trim();
-  try {
-    const res = await BirdeskAuth.fetch(`/smartassist/api/customers?q=${encodeURIComponent(q)}`);
-    const custs = await res.json();
-    if (version !== customerListVersion || q !== document.getElementById('custSearchInput').value.trim()) return;
-    document.getElementById('custCountLabel').textContent = saTr('cust_found_count', `${custs.length} clienti trovati`, { count: custs.length });
+const customerFields = {
+  q: 'custSearchInput', city: 'custCity', email: 'custEmail', phone: 'custPhone',
+  customer_type: 'custType', has_repairs: 'custRepairs', has_remote: 'custRemote',
+  duplicate_group: 'custDuplicateGroup', sort: 'custSort'
+};
+const custEl = id => document.getElementById(id);
 
-    const tbody = document.getElementById('customersTableBody');
-    if (!custs || custs.length === 0) {
+function setupCustomerFilters() {
+  if (customerFiltersBound) return;
+  customerFiltersBound = true;
+  custEl('custFiltersToggle').addEventListener('click', () => {
+    const filters = custEl('custFilters');
+    filters.hidden = !filters.hidden;
+    custEl('custFiltersToggle').setAttribute('aria-expanded', String(!filters.hidden));
+  });
+  custEl('custReset').addEventListener('click', () => {
+    resetCustomerFilters(false);
+    custEl('custSearchInput').focus();
+    loadCustomers();
+  });
+  for (const id of [...Object.values(customerFields), 'custPageSize']) {
+    const field = custEl(id);
+    const immediate = field.tagName === 'SELECT';
+    field.addEventListener(immediate ? 'change' : 'input', () => {
+      // Invalidate pending responses immediately, including during the debounce.
+      customerListVersion++;
+      customerPage = 1;
+      clearTimeout(customerSearchTimer);
+      if (immediate) loadCustomers();
+      else customerSearchTimer = setTimeout(loadCustomers, 230);
+    });
+  }
+  for (const side of ['Top', 'Bottom']) {
+    custEl('custPrev' + side).addEventListener('click', () => goToCustomerPage(customerPage - 1, side));
+    custEl('custNext' + side).addEventListener('click', () => goToCustomerPage(customerPage + 1, side));
+  }
+  custEl('custJumpForm').addEventListener('submit', event => {
+    event.preventDefault();
+    goToCustomerPage(Number(custEl('custJump').value), 'Top');
+  });
+}
+
+function resetCustomerFilters(suspend) {
+  clearTimeout(customerSearchTimer);
+  customerPage = customerPages = 1;
+  lastCustomerFilterKey = '';
+  for (const id of Object.values(customerFields)) custEl(id).value = '';
+  custEl('custActiveFilters').hidden = true;
+  if (suspend) {
+    custEl('custFilters').hidden = true;
+    custEl('custFiltersToggle').setAttribute('aria-expanded', 'false');
+    custEl('custCountBottom').textContent = custEl('custPageBottom').textContent = custEl('custPageTotal').textContent = '';
+    custEl('customersTableBody').setAttribute('aria-busy', 'false');
+  }
+}
+
+function goToCustomerPage(page, side) {
+  if (!Number.isInteger(page) || page < 1 || page > customerPages) return;
+  customerPage = page;
+  if (side === 'Bottom') custEl('custCountLabel').parentElement.scrollIntoView({ block: 'start' });
+  return loadCustomers();
+}
+
+function renderCustomerPage(total, limit, count, status = '') {
+  const format = n => new Intl.NumberFormat(saLocale()).format(n);
+  const start = (customerPage - 1) * limit;
+  const known = total !== null;
+  customerPages = known ? Math.max(1, Math.ceil(total / limit)) : customerPage + (count === limit ? 1 : 0);
+  const range = { from: format(start + 1), to: format(start + count), total: format(total) };
+  let summary = status;
+  if (!summary) {
+    if (!known) summary = saTr('cust_visible', `${count} clienti in questa pagina`, { count });
+    else if (!total) summary = saTr('no_customers_found', 'Nessun cliente trovato.');
+    else if (total === 1) summary = saTr('cust_one', '1 cliente');
+    else summary = saTr('cust_shown', `${range.from}–${range.to} di ${range.total} clienti`, range);
+  }
+  custEl('custCountLabel').textContent = custEl('custCountBottom').textContent = summary;
+  const jump = custEl('custJump');
+  jump.max = String(customerPages);
+  jump.value = String(customerPage);
+  jump.disabled = custEl('custGo').disabled = !!status || customerPages <= 1;
+  custEl('custPageTotal').textContent = known && !status ? saTr('cust_pages', `di ${customerPages}`, { pages: customerPages }) : '';
+  custEl('custPageBottom').textContent = status ? '' : known
+    ? saTr('page_of', `Pagina ${customerPage} di ${customerPages}`, {page: customerPage, total: customerPages})
+    : String(customerPage);
+  for (const side of ['Top', 'Bottom']) {
+    custEl('custPrev' + side).disabled = !!status || customerPage <= 1;
+    custEl('custNext' + side).disabled = !!status || customerPage >= customerPages;
+  }
+}
+
+async function loadCustomers() {
+  clearTimeout(customerSearchTimer);
+  const version = ++customerListVersion;
+  const fields = {};
+  for (const [key, id] of Object.entries(customerFields)) {
+    const value = custEl(id).value.trim();
+    if (value) fields[key] = value;
+  }
+  const active = Object.keys(fields).filter(key => key !== 'q').length;
+  custEl('custActiveFilters').textContent = String(active);
+  custEl('custActiveFilters').hidden = !active;
+  const size = Number(custEl('custPageSize').value);
+  const limit = [25, 50, 100].includes(size) ? size : 25;
+  const params = new URLSearchParams({ ...fields, limit: String(limit) });
+  if (lastCustomerFilterKey !== params.toString()) customerPage = 1;
+  lastCustomerFilterKey = params.toString();
+  params.set('offset', String((customerPage - 1) * limit));
+  const tbody = custEl('customersTableBody');
+  const invalidGroup = fields.duplicate_group && !/^(?:D\d{3}|\*)$/i.test(fields.duplicate_group);
+  const invalidPhone = fields.phone && (!/\d/.test(fields.phone) || /[^\d+ ().-]/.test(fields.phone));
+  if (invalidGroup || invalidPhone) {
+    const hint = invalidGroup
+      ? saTr('cust_group_error', 'Inserisci un codice come D001 oppure * per tutti i gruppi da verificare.')
+      : saTr('cust_phone_error', 'Inserisci le cifre del cellulare o del telefono fisso.');
+    renderCustomerPage(0, limit, 0, hint);
+    tbody.replaceChildren();
+    tbody.setAttribute('aria-busy', 'false');
+    return;
+  }
+  tbody.setAttribute('aria-busy', 'true');
+  renderCustomerPage(null, limit, 0, saTr('loading_customers', 'Caricamento clienti…'));
+  try {
+    const res = await BirdeskAuth.fetch('/smartassist/api/customers?' + params);
+    if (!res.ok) throw new Error('customer-list');
+    const custs = await res.json();
+    if (version !== customerListVersion) return;
+    if (!Array.isArray(custs)) throw new Error('customer-list');
+    const header = res.headers?.get?.('X-Total-Count');
+    const total = /^\d+$/.test(header) ? Number(header) : null;
+    const last = total === null ? customerPage - 1 : Math.max(1, Math.ceil(total / limit));
+    if (!custs.length && customerPage > 1 && last < customerPage) {
+      customerPage = last;
+      return loadCustomers();
+    }
+    renderCustomerPage(total, limit, custs.length);
+    if (!custs.length) {
       tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 2rem;">${escapeHtml(saTr('no_customers_found', 'Nessun cliente trovato.'))}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = custs.map(c => {
       const typeBadge = c.customer_type === 'Azienda'
-        ? `<span style="font-size:10px; background:#7c3aed; color:var(--text-primary); padding:1px 5px; border-radius:3px; margin-left:6px;">${escapeHtml(saTr('badge_biz', 'AZIENDA / BIZ'))}</span>`
-        : `<span style="font-size:10px; background:#334155; color:#94a3b8; padding:1px 5px; border-radius:3px; margin-left:6px;">${escapeHtml(saTr('badge_priv', 'PRIVATO'))}</span>`;
+        ? `<span class="customer-type company">${escapeHtml(saTr('badge_biz_short', 'AZIENDA'))}</span>`
+        : `<span class="customer-type">${escapeHtml(saTr('badge_priv', 'PRIVATO'))}</span>`;
 
       return `
         <tr>
-          <td style="font-family:monospace; color:var(--text-muted);">${escapeHtml(c.id)}</td>
+          <td style="font-family:monospace; color:var(--text-muted);">${escapeHtml(c.id)}
+            ${c.duplicate_group ? `<span class="customer-group">${escapeHtml(saTr('cust_group_badge', 'Da verificare · ' + c.duplicate_group, { group: c.duplicate_group }))}</span>` : ''}
+          </td>
           <td>
             <strong style="color:var(--text-primary);">${escapeHtml(c.name)}</strong> ${typeBadge}
             ${c.email ? `<br><small style="color:var(--text-secondary);">✉️ ${escapeHtml(c.email)}</small>` : ''}
-            ${remoteShortcut(c.id, c.name)}
+            ${c.has_remote ? remoteShortcut(c.id, c.name) : ''}
           </td>
           <td>
-            <span style="font-family:monospace; color:#147447; font-weight:bold;">📞 ${escapeHtml(c.mobile)}</span>
-            ${c.phone ? `<br><small style="color:var(--text-secondary);">${escapeHtml(saTr('cust_fixed', 'Fisso:'))} ${escapeHtml(c.phone)}</small>` : ''}
+            ${c.mobile ? `<span class="customer-phone">${escapeHtml(c.mobile)}</span>` : c.phone ? '' : '—'}
+            ${c.phone ? `${c.mobile ? '<br>' : ''}<small style="color:var(--text-secondary);">${escapeHtml(saTr('cust_fixed', 'Fisso:'))} ${escapeHtml(c.phone)}</small>` : ''}
           </td>
           <td>${escapeHtml(c.city || '—')}</td>
           <td>
-            <span class="badge" style="background:rgba(37,99,235,0.2); color:#2358a5;">
-              ${escapeHtml(saTr('cust_devices_count', `${c.total_repairs} apparati`, { count: c.total_repairs }))}
-            </span>
+            <span class="customer-repairs">${escapeHtml(String(c.total_repairs ?? 0))}</span>
           </td>
           <td style="text-align: right;">
             <div class="table-actions"><button class="btn btn-secondary btn-sm" data-customer-edit="${escapeHtml(c.id)}">${escapeHtml(saTr('btn_edit', 'Modifica'))}</button><button class="btn btn-secondary btn-sm" data-customer-report="${escapeHtml(c.id)}" data-customer-name="${escapeHtml(c.name)}">${escapeHtml(saTr('btn_hours', 'Ore assistenza'))}</button><button class="btn btn-secondary btn-sm" data-action="history" data-customer-id="${escapeHtml(c.id)}" data-name="${escapeHtml(c.name)}">${escapeHtml(saTr('btn_history', 'Storico apparati'))}</button></div>
@@ -1136,8 +1284,12 @@ async function loadCustomers() {
         </tr>
       `;
     }).join('');
-  } catch (e) {
-    console.warn('SmartAssist request failed:', e.message);
+  } catch {
+    if (version !== customerListVersion) return;
+    tbody.replaceChildren();
+    renderCustomerPage(null, limit, 0, saTr('cust_load_error', 'Impossibile caricare i clienti. Premi Aggiorna per riprovare.'));
+  } finally {
+    if (version === customerListVersion) tbody.setAttribute('aria-busy', 'false');
   }
 }
 

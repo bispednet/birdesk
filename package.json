@@ -1,6 +1,6 @@
 {
   "name": "birdesk-monorepo",
-  "version": "2.0.0-rc.11",
+  "version": "2.0.0-rc.12",
   "private": true,
   "description": "birdesk — bisped remote desktop & smartassist",
   "scripts": {

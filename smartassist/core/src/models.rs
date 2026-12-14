@@ -35,6 +35,10 @@ pub struct Customer {
     pub merged_ids: String,
     pub created_at: String,
     pub total_repairs: i64,
+    #[serde(skip_deserializing)]
+    pub has_remote: bool,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub duplicate_group: Option<String>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -60,6 +64,8 @@ pub struct Repair {
     pub accessories: String,
     pub pin: String,
     pub pin_present: bool,
+    #[serde(skip_deserializing)]
+    pub has_remote: bool,
     pub defect: String,
     pub backup_data: String,
     pub resolution: String,
@@ -78,6 +84,21 @@ pub struct Repair {
     pub fiscal_code: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub vat_no: String,
+}
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct CustomerFilter {
+    pub q: String,
+    pub customer_type: String,
+    pub city: String,
+    pub phone: String,
+    pub email: String,
+    pub has_repairs: Option<bool>,
+    pub has_remote: Option<bool>,
+    pub duplicate_group: String,
+    pub sort: String,
+    pub limit: Option<i64>,
+    pub offset: i64,
 }
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -136,6 +157,10 @@ pub fn valid_state(id: i64) -> bool {
     [100, 200, 300, 400, 500, 600, 700, 900].contains(&id)
 }
 
+/// Only the Store host can opt in to adding a directory entry without native registration.
+#[derive(Clone, Copy)]
+pub struct LocalDeviceDirectory;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Device {
     pub id: String,
@@ -148,6 +173,8 @@ pub struct Device {
     pub last_seen_at: String,
     pub notes: String,
     pub online: bool,
+    #[serde(default)]
+    pub revision: i64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RemoteSession {

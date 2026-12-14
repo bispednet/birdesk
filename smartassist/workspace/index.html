@@ -20,9 +20,8 @@
     <nav class="workspace-nav" data-i18n-aria="nav_label" aria-label="Area di lavoro">
       <button type="button" data-view="repairs" class="nav-tab-btn active" data-i18n="nav_repairs">Interventi</button>
       <button type="button" data-view="customers" class="nav-tab-btn" data-i18n="nav_customers">Clienti</button>
-      <button type="button" data-view="tickets" class="nav-tab-btn"><span data-i18n="nav_tickets">Richieste</span> <span id="ticketCount" class="nav-count" hidden>0</span></button>
-      <button type="button" data-view="reports" class="nav-tab-btn" data-i18n="nav_reports">Report e ore</button>
       <button type="button" data-view="remote" class="nav-tab-btn"><span data-i18n="nav_remote">Teleassistenza</span> <span id="newDeviceBadge" class="nav-count" hidden>0</span></button>
+      <button type="button" data-view="reports" class="nav-tab-btn" data-i18n="nav_reports">Report laboratorio</button>
     </nav>
     <div class="workspace-account">
       <button type="button" data-lang-toggle class="lang-toggle-sa" title="Passa a Inglese (English)" aria-label="Passa a Inglese (English)">
@@ -42,7 +41,6 @@
     <div class="workspace-heading"><div><p class="eyebrow" id="sectionEyebrow" data-i18n="vw_repairs_eyebrow">SMARTASSIST · INTERVENTI</p><h1 id="sectionTitle" data-i18n="vw_repairs_title">Elenco assistenze.</h1><p id="sectionDescription" data-i18n="vw_repairs_desc">Dalla più recente alle precedenti. Cerca per nome, telefono, dispositivo o stato.</p></div><div class="heading-actions"><button type="button" class="btn btn-secondary" id="refreshWorkspace" data-i18n-title="btn_refresh_title" title="Aggiorna dati" data-i18n="btn_refresh">↻ Aggiorna</button><button type="button" class="btn btn-primary" data-bind-click="0" data-i18n="btn_new_intake">＋ Ingresso apparato</button></div></div>
     <div id="globalNotice" role="status" aria-live="polite" hidden></div>
     <section id="remoteView" class="view-panel" style="display:none"></section>
-    <section id="ticketsView" class="view-panel" style="display:none"></section>
     <section id="reportsView" class="view-panel" style="display:none"></section>
     <section id="securityView" class="view-panel" style="display:none"></section>
 
@@ -197,9 +195,79 @@
     <!-- VIEW: CUSTOMERS TABLE -->
     <section id="customersView" class="view-panel" style="display: none;">
       <div class="table-card">
-        <div style="padding: 0.85rem 1rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
-          <input type="text" id="custSearchInput" class="search-input" style="max-width: 380px;" data-i18n-ph="cust_search_ph" placeholder="Cerca cliente per nominativo, cellulare, città...">
-          <span style="font-size: 0.8rem; color: var(--text-secondary);" id="custCountLabel"></span>
+        <div class="customer-toolbar">
+          <input type="search" id="custSearchInput" maxlength="250" class="search-input" data-i18n-ph="cust_search_ph" data-i18n-aria="cust_search_label" aria-label="Cerca clienti" placeholder="Nome, codice, telefono, email, città, codice fiscale o partita IVA">
+          <button type="button" class="btn btn-secondary btn-sm" id="custFiltersToggle" aria-controls="custFilters" aria-expanded="false"><span data-i18n="cust_filters">Filtri avanzati</span><span id="custActiveFilters" hidden></span></button>
+          <button type="button" class="btn btn-secondary btn-sm" id="custReset" data-i18n="btn_reset">↺ Reset</button>
+        </div>
+        <div class="customer-filters" id="custFilters" hidden>
+          <div class="filter-field">
+            <label for="custType" data-i18n="cm_type">Tipo cliente</label>
+            <select id="custType" class="select-filter">
+              <option value="" data-i18n="cust_all">Tutti</option>
+              <option value="Privato" data-i18n="type_privato">Privato</option>
+              <option value="Azienda" data-i18n="badge_biz_short">Azienda</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="custCity" data-i18n="cm_city">Città</label>
+            <input id="custCity" class="filter-input" type="search" maxlength="250">
+          </div>
+          <div class="filter-field">
+            <label for="custPhone" data-i18n="cust_phone">Cellulare o fisso</label>
+            <input id="custPhone" class="filter-input" type="tel" maxlength="50">
+          </div>
+          <div class="filter-field">
+            <label for="custEmail" data-i18n="cm_email">Email</label>
+            <input id="custEmail" class="filter-input" type="search" maxlength="250">
+          </div>
+          <div class="filter-field">
+            <label for="custRepairs" data-i18n="cust_repairs">Storico laboratorio</label>
+            <select id="custRepairs" class="select-filter">
+              <option value="" data-i18n="cust_all">Tutti</option>
+              <option value="true" data-i18n="cust_has_repairs">Con interventi</option>
+              <option value="false" data-i18n="cust_no_repairs">Senza interventi</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="custRemote" data-i18n="cust_remote">ID Birdesk</label>
+            <select id="custRemote" class="select-filter">
+              <option value="" data-i18n="cust_all">Tutti</option>
+              <option value="true" data-i18n="cust_has_remote">Con ID associato</option>
+              <option value="false" data-i18n="cust_no_remote">Senza ID associato</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="custDuplicateGroup" data-i18n="cust_group">Gruppo da verificare</label>
+            <input id="custDuplicateGroup" class="filter-input" type="search" maxlength="4" autocomplete="off" data-i18n-ph="cust_group_ph" placeholder="D001 oppure * per tutti">
+          </div>
+          <div class="filter-field">
+            <label for="custSort" data-i18n="cust_sort">Ordina per</label>
+            <select id="custSort" class="select-filter">
+              <option value="" data-i18n="cust_sort_default">Rilevanza e nome</option>
+              <option value="name" data-i18n="cust_sort_name">Nome A–Z</option>
+              <option value="recent" data-i18n="cust_sort_recent">Più recenti</option>
+              <option value="repairs" data-i18n="cust_sort_repairs">Più interventi</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-pagination table-pagination-top">
+          <span class="pagination-summary" id="custCountLabel" role="status" aria-live="polite"></span>
+          <div class="pagination-controls">
+            <select id="custPageSize" class="select-filter select-page-size" data-i18n-aria="cust_size" aria-label="Clienti per pagina">
+              <option value="25" data-i18n="page_size_25">25 per pagina</option>
+              <option value="50" data-i18n="page_size_50">50 per pagina</option>
+              <option value="100" data-i18n="page_size_100">100 per pagina</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="custPrevTop" disabled data-i18n="btn_prev">← Precedente</button>
+            <form id="custJumpForm" class="customer-jump">
+              <label for="custJump" data-i18n="cust_page">Pagina</label>
+              <input id="custJump" type="number" min="1" max="1" value="1" inputmode="numeric" required disabled>
+              <span id="custPageTotal"></span>
+              <button type="submit" class="btn btn-secondary btn-sm" id="custGo" disabled data-i18n="cust_go">Vai</button>
+            </form>
+            <button type="button" class="btn btn-secondary btn-sm" id="custNextTop" disabled data-i18n="btn_next">Successiva →</button>
+          </div>
         </div>
         <div class="table-responsive">
           <table>
@@ -207,9 +275,9 @@
               <tr>
                 <th data-i18n="th_cust_code">Cod. Cliente</th>
                 <th data-i18n="th_cust_name">Nominativo / Ragione Sociale</th>
-                <th data-i18n="th_cust_mobile">Cellulare Diretto</th>
+                <th data-i18n="th_cust_mobile">Recapiti</th>
                 <th data-i18n="th_cust_city">Città</th>
-                <th data-i18n="th_cust_devices">Apparati Portati</th>
+                <th data-i18n="th_cust_devices">Interventi</th>
                 <th style="text-align: right;" data-i18n="th_actions">Azioni</th>
               </tr>
             </thead>
@@ -219,6 +287,14 @@
               </tr>
             </tbody>
           </table>
+        </div>
+        <div class="table-pagination table-pagination-bottom">
+          <span class="pagination-summary" id="custCountBottom"></span>
+          <div class="pagination-controls">
+            <button type="button" class="btn btn-secondary btn-sm" id="custPrevBottom" disabled data-i18n="btn_prev">← Precedente</button>
+            <span class="pagination-page-label" id="custPageBottom"></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="custNextBottom" disabled data-i18n="btn_next">Successiva →</button>
+          </div>
         </div>
       </div>
     </section>
@@ -669,7 +745,6 @@
   <script src="/smartassist/app.js" defer></script>
   <script src="/smartassist/admin.js" defer></script>
   <script src="/smartassist/customers.js" defer></script>
-  <script src="/smartassist/inbox.js" defer></script>
   <script src="/smartassist/workspace.js" defer></script>
   <script src="/smartassist/bindings.js" defer></script>
 </body>

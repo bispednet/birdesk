@@ -124,9 +124,14 @@ window.BirdeskWorkspace = (function () {
         <h2>${en ? 'Connect to a customer’s PC' : 'Collegati al PC del cliente'}</h2>
         <p>${en ? 'Ask the customer to open Birdesk Lite and read out their ID.' : 'Chiedi al cliente di aprire Birdesk Lite e di leggerti il suo ID.'}</p>
         <form id="connectionForm">
-          <div class="remote-origin" id="remoteOrigin" hidden>
-            <strong id="remoteOriginLabel"></strong>
-            <button type="button" class="text-button" data-action="return-source" id="returnSource"></button>
+          <div class="connection-customer customer-choice">
+            <div id="remoteOrigin" hidden>
+              <strong id="remoteOriginLabel"></strong>
+              <button type="button" class="text-button" data-action="return-source" id="returnSource"></button>
+            </div>
+            <div id="customerChoiceLabel"><label>${en ? 'Customer' : 'Cliente'}</label><span id="connectionCustomer"></span></div>
+            <button type="button" class="text-button" data-action="choose-launch-customer">${en ? 'Select customer' : 'Scegli cliente'}</button>
+            <button class="text-button" type="button" id="clearLaunchCustomer" hidden>${en ? 'Clear selection' : 'Rimuovi selezione'}</button>
           </div>
           <label for="remoteId">${en ? 'PC’s Birdesk ID' : 'ID Birdesk del PC'}</label>
           <div class="connection-input">
@@ -138,15 +143,8 @@ window.BirdeskWorkspace = (function () {
             <p id="launchStatus" role="status" aria-live="polite"></p>
             <button type="button" class="text-button" data-action="reset-launch" id="resetLaunch">${en ? 'New connection' : 'Nuovo collegamento'}</button>
           </div>
-          ${local ? '' : `<div class="connection-customer">
-            <div><label>${en ? 'Link intervention' : 'Associa l’intervento'}</label><span id="connectionCustomer"></span></div>
-            <button type="button" class="text-button" data-action="choose-launch-customer">${en ? 'Select customer' : 'Scegli cliente'}</button>
-          </div>
-          <div class="connection-options">
-            <label class="check-label"><input type="checkbox" id="rememberCustomer" disabled>${en ? 'Remember customer link in directory' : 'Ricorda l’associazione in rubrica'}</label>
-            <button class="text-button" type="button" id="clearLaunchCustomer" hidden>${en ? 'Unassigned' : 'Senza anagrafica'}</button>
-          </div>
-          <label class="sr-only" for="connectionNote">${en ? 'Session reason' : 'Motivo dell’intervento'}</label>
+          <section id="launchDeviceLinks" hidden></section>
+          ${local ? '' : `<label class="sr-only" for="connectionNote">${en ? 'Session reason' : 'Motivo dell’intervento'}</label>
           <input id="connectionNote" class="connection-note" maxlength="2000" placeholder="${en ? 'Reason for support (optional)' : 'Motivo dell’intervento (facoltativo)'}">`}
         </form>
       </section>`;
@@ -165,10 +163,13 @@ window.BirdeskWorkspace = (function () {
 
   function renderRemoteShell() {
     const en = isEn(), local = isShop();
+    const hours = byId('remoteHours') || document.createElement('section');
+    hours.id = 'remoteHours';
+    hours.className = 'workspace-section';
+    hours.setAttribute('aria-labelledby', 'hoursHeading');
     const prevQ = byId('deviceSearch')?.value || '';
     const prevRemoteId = byId('remoteId')?.value || '';
     const prevNote = byId('connectionNote')?.value || '';
-    const remember = byId('rememberCustomer')?.checked;
     byId('remoteView').innerHTML = local
       ? `<div class="remote-top local-support">${launchForm(true, en)}${integrated() ? technicianCard(en) : shopGuide(en)}</div>`
       : `<div class="remote-top">
@@ -177,12 +178,13 @@ window.BirdeskWorkspace = (function () {
       </div>
       <section class="workspace-section"><div class="section-heading"><h2>${en ? 'Your remote sessions' : 'Le tue connessioni'} <span class="muted-count" id="sessionCount">0</span></h2><span class="field-help">${en ? 'Device-verified time · refreshes every 20s' : 'Tempo verificato dal dispositivo · aggiornamento ogni 20 s'}</span></div><div id="sessionCards" class="session-grid">${empty(en ? 'Loading sessions' : 'Caricamento connessioni', en ? 'Fetching active sessions from server.' : 'Recupero delle sessioni dal server.')}</div></section>
       <section class="workspace-section panel directory"><div class="section-heading"><div><h2>${en ? 'Device Directory' : 'Rubrica dispositivi'}</h2><p>${en ? 'Find customer endpoints or assign newly registered IDs.' : 'Ritrova le postazioni dei clienti o associa quelle appena arrivate.'}</p></div><div class="directory-search">${icon('search', 18)}<input id="deviceSearch" type="search" placeholder="${en ? 'ID, alias or customer…' : 'ID, nome o cliente…'}" aria-label="${en ? 'Search device directory' : 'Cerca nella rubrica dispositivi'}"></div></div><div id="newDevicesNotice" class="device-notice" hidden></div><div class="table-responsive"><table><thead><tr><th>${en ? 'Device / ID' : 'Dispositivo / ID'}</th><th>${en ? 'Customer' : 'Cliente'}</th><th>${en ? 'Last seen' : 'Ultima attività'}</th><th>${en ? 'Presence' : 'Presenza'}</th><th class="text-right">${en ? 'Actions' : 'Azioni'}</th></tr></thead><tbody id="devicesBody"><tr><td colspan="5">${en ? 'Loading directory…' : 'Caricamento rubrica…'}</td></tr></tbody></table></div><p class="table-footnote">${en ? 'Presence shows recent server check-in activity. You can still connect even if status is stale.' : 'La presenza indica un’attività rilevata di recente. Se manca un dato aggiornato, puoi comunque provare a collegarti.'}</p></section>`;
+    byId('remoteView').querySelector('.remote-top').after(hours);
     const input = byId('remoteId');
     input.value = prevRemoteId;
     input.addEventListener('input', () => {
+      byId('launchDeviceLinks').querySelector('.device-links-status')?.replaceChildren();
       if (lastLaunch && input.value !== lastLaunch.id) {
         if (byId('connectionNote')) byId('connectionNote').value = '';
-        if (byId('rememberCustomer')) byId('rememberCustomer').checked = false;
       }
       clearLaunchStatus();
     });
@@ -202,10 +204,9 @@ window.BirdeskWorkspace = (function () {
     if (!local) {
       byId('deviceSearch').value = prevQ;
       byId('connectionNote').value = prevNote;
-      byId('rememberCustomer').checked = Boolean(remember && selectedCustomer);
-      byId('clearLaunchCustomer').addEventListener('click', () => setLaunchCustomer(null));
       byId('deviceSearch').addEventListener('input', renderDevices);
     }
+    byId('clearLaunchCustomer').addEventListener('click', () => setLaunchCustomer(null));
     byId('connectionForm').addEventListener('submit', singleSubmission(launchConnection));
     setLaunchCustomer(selectedCustomer);
     showSource();
@@ -218,16 +219,202 @@ window.BirdeskWorkspace = (function () {
     }
   }
 
+  // Periods and repair timestamps use the workshop's calendar in Rome.
+  let labVersion = 0, labDate = '', labLevel = 'month', labMetric = 'jobs';
+  const romeToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
+  const labPeriod = () => labDate.slice(0, { year:4, month:7, day:10 }[labLevel]);
+  const labCount = n => Number(n).toLocaleString(locale());
+  const labPad = n => String(n).padStart(2, '0');
+
+  function labStay(row) {
+    if (!row.measured) return '—';
+    const minutes = Math.round(row.stay_seconds / row.measured / 60);
+    if (minutes < 60) return minutes + ' min';
+    if (minutes < 1440) return Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min';
+    return labCount(Math.floor(minutes / 1440)) + (isEn() ? ' d ' : ' g ') + Math.floor(minutes % 1440 / 60) + ' h';
+  }
+
+  function renderLabControls() {
+    const en = isEn();
+    labDate ||= romeToday();
+    const names = {year:en?'Year':'Anno', month:en?'Month':'Mese', day:en?'Day':'Giorno'};
+    const type = {year:'number', month:'month', day:'date'}[labLevel];
+    const range = {year:'min="1900" max="9998"', month:'min="1900-01" max="9998-12"', day:'min="1900-01-01" max="9998-12-31"'}[labLevel];
+    byId('reportsView').innerHTML = `
+      <div class="lab-controls">
+        <div class="lab-toggle" role="group" aria-label="${en?'Time scale':'Periodo'}">${Object.entries(names).map(([k, label])=>
+          `<button type="button" data-lab-level="${k}" aria-pressed="${k===labLevel}">${label}</button>`).join('')}</div>
+        <div class="lab-stepper">
+          <button type="button" class="btn btn-secondary" data-lab-step="-1" aria-label="${en?'Previous period':'Periodo precedente'}">←</button>
+          <input id="labPeriod" type="${type}" ${range} required value="${labPeriod()}" aria-label="${names[labLevel]}">
+          <button type="button" class="btn btn-secondary" data-lab-step="1" aria-label="${en?'Next period':'Periodo successivo'}">→</button>
+        </div>
+        <button type="button" class="text-button" id="labToday">${en?'Current period':'Periodo corrente'}</button>
+      </div>
+      <div id="labResults" aria-busy="false"></div>`;
+    function change(nextDate, level, focus) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate) || nextDate.slice(0,4) < '1900' || nextDate.slice(0,4) > '9998') return;
+      labDate = nextDate;
+      labLevel = level;
+      renderLabControls();
+      byId('reportsView').querySelector(focus)?.focus({ preventScroll:true });
+      loadLabReport();
+    }
+    byId('reportsView').querySelectorAll('[data-lab-level]').forEach(button => button.onclick = () => {
+      change(labDate, button.dataset.labLevel, '[data-lab-level="' + button.dataset.labLevel + '"]');
+    });
+    byId('reportsView').querySelectorAll('[data-lab-step]').forEach(button => button.onclick = () => {
+      const dt = new Date(labDate + 'T12:00:00Z'), step = Number(button.dataset.labStep);
+      if (labLevel === 'year') dt.setUTCFullYear(dt.getUTCFullYear()+step, 0, 1);
+      else if (labLevel === 'month') dt.setUTCMonth(dt.getUTCMonth()+step, 1);
+      else dt.setUTCDate(dt.getUTCDate()+step);
+      change(dt.toISOString().slice(0,10), labLevel, '[data-lab-step="' + step + '"]');
+    });
+    byId('labToday').onclick = () => change(romeToday(), labLevel, '#labToday');
+    byId('labPeriod').onchange = e => {
+      const input = e.target;
+      if (!input.reportValidity() || (labLevel === 'year' && !/^\d{4}$/.test(input.value))) {
+        input.value = labPeriod(); return;
+      }
+      labDate = input.value + {year:'-01-01', month:'-01', day:''}[labLevel];
+      loadLabReport();
+    };
+  }
+
+  function labLabels() {
+    const en = isEn();
+    return {
+      jobs:en?'Jobs':'Schede', value:en?'Value':'Valore', stay:en?'Average stay':'Permanenza media',
+      opened:en?'Intakes':'Ingressi', delivered:en?'Delivered':'Consegne',
+      scale:labLevel === 'year' ? (en?'Month':'Mese') : labLevel === 'month' ? (en?'Day':'Giorno') : (en?'Hour':'Ora')
+    };
+  }
+
+  async function loadLabReport() {
+    const request = ++labVersion, period = labPeriod(), node = byId('labResults');
+    if (!node || !BirdeskAuth.authenticated || view !== 'reports') return;
+    node.setAttribute('aria-busy','true');
+    node.textContent = isEn() ? 'Loading workshop data…' : 'Caricamento dei dati di laboratorio…';
+    try {
+      const report = await api('/reports/lab?period=' + encodeURIComponent(period));
+      if (request !== labVersion || !BirdeskAuth.authenticated || view !== 'reports') return;
+      if (report.period !== period || !report.summary || !Array.isArray(report.timeline)) throw new Error();
+      renderLabReport(report, node);
+    } catch {
+      if (request === labVersion && BirdeskAuth.authenticated) {
+        node.innerHTML = `<p class="form-error" role="alert">${isEn()?'Workshop data unavailable. Try Refresh.':'Dati del laboratorio non disponibili. Riprova con Aggiorna.'}</p>`;
+      }
+    } finally { if (request === labVersion) node.setAttribute('aria-busy','false'); }
+  }
+
+  function renderLabReport(data, node) {
+    const en = isEn(), t = labLabels(), s = data.summary;
+    const metric = (label,value,info) => `<div class="metric panel"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(info)}</small></div>`;
+    const headers = [t.opened,t.delivered,t.value,t.stay].map(k=>`<th scope="col">${k}</th>`).join('');
+    const cells = r => `<td>${labCount(r.opened)}</td><td>${labCount(r.delivered)}</td><td>${C.money(r.value_cents)}</td><td>${labStay(r)}</td>`;
+    const categories = Object.entries(data.by_category || {}).sort(([,a],[,b])=>b.opened-a.opened || b.delivered-a.delivered);
+    const maxCount = Math.max(1,...categories.map(([,r])=>r.opened+r.delivered));
+    const label = i => labLevel === 'year' ? new Intl.DateTimeFormat(locale(), {month:'short',timeZone:'UTC'}).format(new Date(Date.UTC(2020,i,1))) :
+      labLevel === 'month' ? labPad(i+1) : labPad(i)+':00';
+    const fullDate = new Intl.DateTimeFormat(locale(), {timeZone:'UTC',year:'numeric',
+      ...(labLevel!=='year'?{month:'long'}:{}), ...(labLevel==='day'?{day:'numeric'}:{})}).format(new Date(labDate+'T12:00:00Z'));
+    const overview = en ? 'Activity for ' + fullDate : 'Attività · ' + fullDate;
+    const avg = s.delivered ? C.money(Math.round(s.value_cents/s.delivered)) : '—';
+    const note = en ? 'Delivery value uses the total amount on each delivered job, including deposits. Stay is measured from intake to delivery in local time.' :
+      'Il valore somma gli importi finali delle schede consegnate, acconti inclusi. La permanenza va dalla presa in carico alla consegna, in ora locale.';
+    node.innerHTML = `
+      <div class="report-metrics lab-metrics" role="status">
+        ${metric(t.opened, labCount(s.opened), en?'New and reopened jobs':'Nuove schede e riaperture dallo storico')}
+        ${metric(t.delivered, labCount(s.delivered), en?'By delivery date':'Per data di consegna')}
+        ${metric(en?'Delivery value':'Valore consegnato', C.money(s.value_cents), (en?'Average per delivery · ':'Media per consegna · ')+avg)}
+        ${metric(t.stay, labStay(s), (en?'Valid intervals · ':'Tempi misurabili · ')+labCount(s.measured)+' / '+labCount(s.delivered))}
+      </div>
+      ${data.excluded_history ? `<p class="lab-history">${en?'Historical jobs excluded':'Schede storiche escluse'} · <strong>${labCount(data.excluded_history)}</strong>. ${en?'An archived job counts again when reopened.':'Una scheda storica torna nel conteggio quando viene riaperta.'}</p>` : ''}
+      <section class="panel lab-chart">
+        <div class="section-heading"><h2>${esc(overview)}</h2>
+          <div class="lab-toggle" role="group" aria-label="${en?'Chart metric':'Dato nel grafico'}">${['jobs','value','stay'].map(key=>
+            `<button type="button" data-lab-metric="${key}" aria-pressed="${key===labMetric}">${t[key]}</button>`).join('')}</div>
+        </div>
+        <div id="labPlot"></div>
+        <details class="lab-table"><summary>${en?'Data table':'Dati del grafico'}</summary>
+          <div class="table-responsive"><table><thead><tr><th scope="col">${t.scale}</th>${headers}</tr></thead><tbody>
+            ${data.timeline.map((r,i)=>`<tr><th scope="row">${esc(label(i))}</th>${cells(r)}</tr>`).join('')}
+          </tbody></table></div>
+        </details>
+      </section>
+      <section class="panel lab-categories lab-table">
+        <div class="section-heading"><h2>${en?'By device type':'Per tipo di apparato'}</h2></div>
+        ${!categories.length ? `<p>${en?'No devices in this period.':'Nessun apparato nel periodo.'}</p>` :
+          `<div class="table-responsive"><table><thead><tr><th scope="col">${en?'Device':'Apparato'}</th>${headers}</tr></thead>
+          <tbody>${categories.map(([name,r])=>`<tr><th scope="row">${esc(name || (en?'Unspecified':'Non specificato'))}
+          <span class="lab-split" aria-hidden="true"><i style="width:${100*r.opened/maxCount}%"></i><i style="width:${100*r.delivered/maxCount}%"></i></span></th>${cells(r)}</tr>`).join('')}</tbody></table></div>`}
+      </section><p class="lab-footnote">${note}</p>`;
+    function plot() {
+      const jobs = labMetric==='jobs', cash = labMetric==='value';
+      const buckets = data.timeline.map((r,i) => {
+        const a = jobs ? r.opened : cash ? r.value_cents : r.measured ? r.stay_seconds/r.measured : 0;
+        const b = jobs ? r.delivered : 0;
+        const amount = jobs ? t.opened+' '+labCount(a)+' · '+t.delivered+' '+labCount(b) : cash ? C.money(a) : labStay(r);
+        return { a,b,tag:label(i),description: t.scale+' '+label(i)+' · '+amount };
+      });
+      const maximum = Math.max(0,...buckets.flatMap(r=>[r.a,r.b]));
+      const peak = jobs ? Math.max(4, Math.ceil(maximum/4)*4) : Math.max(1,maximum);
+      const ticks = maximum ? [4,3,2,1,0].map(n => {
+        const height = peak*n/4;
+        const title = jobs ? labCount(height) : cash ? C.money(Math.round(height)) :
+          labStay({measured:1,stay_seconds:height});
+        return `<span>${esc(title)}</span>`;
+      }).join('') : '';
+      const bar = value => `<i style="height:${value ? Math.max(2,100*value/peak) : 0}%"></i>`;
+      const legend = jobs ? `<span>${t.opened}</span><span>${t.delivered}</span>` : `<span>${cash?t.value:t.stay}</span>`;
+      const hint = labLevel === 'day' ? '' : en?'Select a column for detail.':'Seleziona una colonna per il dettaglio.';
+      const empty = !s.opened && !s.delivered ? (en?'No activity in this period.':'Nessuna attività nel periodo.')
+        : !jobs && !s.delivered ? (en?'No deliveries in this period.':'Nessuna consegna nel periodo.')
+        : cash && !maximum ? (en?'No amounts entered on the delivered jobs.':'Le schede consegnate hanno importo pari a zero.')
+        : !jobs && !cash && !s.measured ? (en?'No measurable stays.':'Nessun tempo di permanenza misurabile.')
+        : !jobs && !cash && !maximum ? (en?'Recorded stays are shorter than a second.':'Le permanenze registrate sono inferiori a un secondo.') : '';
+      byId('labPlot').innerHTML = `<div class="lab-legend">${legend}<output id="labHint">${empty ? '' : hint}</output></div>
+        ${empty ? `<p class="lab-empty" role="status">${empty}</p>` : ''}
+        <div class="lab-graph"><div class="lab-axis" aria-hidden="true">${ticks}</div>
+        <div class="lab-scroll"><div class="lab-bars" style="min-width:${buckets.length*32}px">${buckets.map((r,i)=>
+          `<button type="button" title="${esc(r.description)}" aria-label="${esc(r.description)}" data-lab-slot="${i}" ${labLevel==='day'?'disabled':''}>
+             <span>${bar(r.a)}${jobs?bar(r.b):''}</span><small>${esc(r.tag)}</small></button>`).join('')}</div></div></div>`;
+      byId('labPlot').querySelectorAll('[data-lab-slot]').forEach((btn,idx)=>{
+        const hintNode = byId('labHint');
+        btn.onmouseenter = btn.onfocus = () => { hintNode.textContent=buckets[idx].description; };
+        btn.onmouseleave = btn.onblur = () => { hintNode.textContent=empty?'':hint; };
+        btn.onclick = () => {
+          if (labLevel==='day') return;
+          labDate = labPeriod()+'-'+labPad(idx+1)+(labLevel==='year'?'-01':'');
+          labLevel = labLevel==='year'?'month':'day';
+          renderLabControls();
+          byId('labPeriod').focus();
+          loadLabReport();
+        };
+      });
+    }
+    node.querySelectorAll('[data-lab-metric]').forEach(button => button.onclick = () => {
+      labMetric = button.dataset.labMetric;
+      node.querySelectorAll('[data-lab-metric]').forEach(el => el.setAttribute('aria-pressed',String(el===button)));
+      plot();
+    });
+    plot();
+  }
+
   function renderReportsShell() {
     const en = isEn();
     const prevFrom = byId('reportFrom')?.value;
     const prevTo = byId('reportTo')?.value;
-    byId('reportsView').innerHTML = `
+    const customer = reportFilters.customer_id && byId('reportCustomerButton')?.textContent;
+    byId('remoteHours').innerHTML = `
+      <div class="section-heading"><h2 tabindex="-1" id="hoursHeading">${en ? 'Remote support hours' : 'Ore di teleassistenza'}</h2></div>
+      ${isShop() ? `<p class="field-help local-hours">${en ? 'This workstation displays sessions recorded by the server. Launching Technician locally does not start a timer.' : 'Il report mostra le sessioni registrate dal server. L’apertura di Technician in locale o in LAN non avvia il conteggio automatico.'}</p>` : ''}
       <section class="panel report-controls"><form id="reportForm"><div class="form-group"><label for="reportFrom">${en ? 'From' : 'Dal'}</label><input type="date" id="reportFrom" required></div><div class="form-group"><label for="reportTo">${en ? 'To' : 'Al'}</label><input type="date" id="reportTo" required></div><div class="form-group report-customer"><label>${en ? 'Customer' : 'Cliente'}</label><button type="button" class="select-like" id="reportCustomerButton" data-action="choose-report-customer">${en ? 'All customers' : 'Tutti i clienti'}</button></div><button class="btn btn-primary" type="submit">${en ? 'Update report' : 'Aggiorna report'}</button><button type="button" class="btn btn-secondary" id="exportReport">${en ? 'Billing CSV' : 'CSV addebiti'}</button><button type="button" class="btn btn-secondary" data-admin-only data-admin-action="danea-export">Danea Easyfatt</button></form><p id="reportScope" class="field-help"></p></section>
       <div id="reportContent">${empty(en ? 'Pick a date range' : 'Scegli il periodo', en ? 'Statistics include only server-verified sessions.' : 'Le statistiche leggono solo sessioni registrate dal server.', 'clock')}</div>`;
-    const today = new Date();
-    byId('reportFrom').value = prevFrom || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`;
-    byId('reportTo').value = prevTo || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(today);
+    const today = romeToday();
+    byId('reportFrom').value = prevFrom || today.slice(0,7) + '-01';
+    byId('reportTo').value = prevTo || today;
+    if (customer) byId('reportCustomerButton').textContent = customer;
     byId('reportForm').addEventListener('submit', e => { e.preventDefault(); loadReport(); });
     byId('exportReport').addEventListener('click', exportReport);
     if (user) {
@@ -258,13 +445,12 @@ window.BirdeskWorkspace = (function () {
   function initShell() {
     renderRemoteShell();
     renderReportsShell();
+    renderLabControls();
     renderSharedModals();
     BirdeskAdmin.init();
     BirdeskAuth.bindPasswordToggle('resetToggleConfirm', 'resetPwConfirm');
-    BirdeskInbox.init();
     BirdeskCustomers.init();
-    document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () =>
-      button.dataset.view === 'remote' ? openRemote() : switchView(button.dataset.view)));
+    document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => switchView(button.dataset.view)));
     byId('securityButton').addEventListener('click', () => switchView('security'));
     byId('optionsButton')?.addEventListener('click', () => switchView('security'));
     byId('logoutButton').addEventListener('click', () => BirdeskAuth.logout());
@@ -275,7 +461,7 @@ window.BirdeskWorkspace = (function () {
     window.addEventListener('focus', () => { if (BirdeskAuth.authenticated && view === 'remote' && !isShop()) refreshRemote(); });
     window.addEventListener('hashchange', () => {
       const requested = location.hash.slice(1);
-      if (BirdeskAuth.authenticated && ['remote', 'tickets', 'repairs', 'customers', 'reports', 'security'].includes(requested)) switchView(requested);
+      if (BirdeskAuth.authenticated && ['remote', 'repairs', 'customers', 'reports', 'security'].includes(requested)) switchView(requested);
     });
   }
 
@@ -287,7 +473,7 @@ window.BirdeskWorkspace = (function () {
     renderRemoteShell();
     renderReportsShell();
     renderSharedModals();
-    BirdeskInbox.refreshLanguage();
+    renderLabControls();
     switchView(view);
   }
 
@@ -295,7 +481,7 @@ window.BirdeskWorkspace = (function () {
     user = account;
     const epoch = generation;
     if (!initialized) { initShell(); initialized = true; }
-    else renderRemoteShell();
+    else { renderRemoteShell(); renderReportsShell(); renderLabControls(); }
     document.querySelectorAll('[data-view], [data-bind-click="0"]').forEach(button => { button.disabled = enrollmentRequired(); });
     if (!enrollmentRequired()) {
       if (!smartAssistInitialized) { await initializeSmartAssist(); smartAssistInitialized = true; }
@@ -311,10 +497,9 @@ window.BirdeskWorkspace = (function () {
     document.querySelectorAll('[data-admin-only]').forEach(n => n.hidden = !C.isAdmin(user));
     if (enrollmentRequired()) { requireMfa(); return; }
     const desired = location.hash.slice(1);
-    const initial = ['repairs','customers','tickets','reports','remote','security'].includes(desired) ? desired : 'repairs';
+    const initial = ['repairs','customers','remote','reports','security'].includes(desired) ? desired : 'repairs';
     switchView(initial);
     if (!isShop() && initial !== 'remote') refreshRemote().catch(() => {});
-    if (initial !== 'tickets') BirdeskInbox.load().catch(() => {});
     clearInterval(poller);
     if (!isShop()) poller = setInterval(() => { if (!document.hidden && view !== 'security') refreshRemote(); }, 20000);
   }
@@ -324,12 +509,14 @@ window.BirdeskWorkspace = (function () {
     generation++; reportVersion++; securityVersion++; knownDeviceIds = null; clearInterval(poller); poller = null; user = null;
     recoveryMustAcknowledge = false;
     clearTimeout(customerDebounce); clearTimeout(toastTimer); modalFocus.clear(); refreshing = false;
-    BirdeskInbox?.suspend?.(); BirdeskCustomers?.suspend?.(); BirdeskAdmin?.suspend?.();
+    BirdeskCustomers?.suspend?.(); BirdeskAdmin?.suspend?.();
+    labVersion++; labDate = ''; labLevel = 'month'; labMetric = 'jobs';
+    byId('reportsView')?.replaceChildren();
     if (typeof suspendSmartAssist === 'function') suspendSmartAssist();
     sessions = []; devices = []; report = null; selectedBilling = null; selectedCustomer = null;
     reportFilters = {}; customerTarget = null;
     launchSource = null; lastLaunch = null; launching = false;
-    for (const id of ['remoteOriginLabel','launchStatus']) byId(id)?.replaceChildren();
+    for (const id of ['remoteOriginLabel','launchStatus','launchDeviceLinks']) byId(id)?.replaceChildren();
     if (byId('launchResult')) byId('launchResult').hidden = true;
     if (byId('reportCustomerButton')) byId('reportCustomerButton').textContent = isEn() ? 'All customers' : 'Tutti i clienti';
     for (const id of ['devicesBody', 'sessionCards', 'reportContent', 'repairsTableBody', 'customersTableBody', 'doubleReceiptContent', 'custHistoryContent', 'securityView', 'wzNameDropdown', 'wzExistingText', 'wzHistoryList', 'customerPickerResults', 'ticketRows', 'ticketDetails', 'ticketComments', 'ticketTitle', 'editTitle', 'custHistoryTitle', 'customerEditTitle', 'daneaSummary', 'billingSummary', 'connectionCustomer', 'newDevicesNotice', 'toast']) byId(id)?.replaceChildren();
@@ -352,7 +539,7 @@ window.BirdeskWorkspace = (function () {
     if (!BirdeskAuth.authenticated) return;
     if (recoveryMustAcknowledge) { notify(isEn() ? 'Save the recovery codes and confirm before continuing.' : 'Salva i codici di recupero e conferma prima di proseguire.'); return; }
     if (enrollmentRequired()) next = 'security';
-    if (!['repairs', 'customers', 'tickets', 'reports', 'remote', 'security'].includes(next)) return;
+    if (!['repairs', 'customers', 'reports', 'remote', 'security'].includes(next)) return;
     if (view === 'security' && next !== 'security') BirdeskAuth.maskFields(byId('securityView'));
     if (next !== 'remote') releaseTechnician();
     view = next;
@@ -363,11 +550,10 @@ window.BirdeskWorkspace = (function () {
     byId('workspaceMain').querySelector('.heading-actions').hidden = next === 'remote' && isShop();
     byId('filtersSection').style.display = next === 'repairs' ? 'flex' : 'none';
     const titles = {
-      tickets: [tr('vw_tickets_eyebrow', 'RICHIESTE DAL PORTALE'), tr('vw_tickets_title', 'Ogni richiesta, al posto giusto.'), tr('vw_tickets_desc', 'Segui le richieste dei clienti e condividi gli aggiornamenti con la squadra.')],
       remote: [tr('vw_remote_eyebrow', 'BISPED REMOTE DESKTOP'), tr('vw_remote_title', 'Teleassistenza.'), tr('vw_remote_desc', 'Connettiti alle postazioni dei clienti e controlla le sessioni remote.')],
       repairs: [tr('vw_repairs_eyebrow', 'SMARTASSIST · INTERVENTI'), tr('vw_repairs_title', 'Elenco assistenze.'), tr('vw_repairs_desc', 'Dalla più recente alle precedenti. Cerca per nome, telefono, dispositivo o stato.')],
       customers: [tr('vw_customers_eyebrow', 'SMARTASSIST · ANAGRAFICHE'), tr('vw_customers_title', 'I clienti, con la loro storia.'), tr('vw_customers_desc', 'Gli stessi clienti per laboratorio e teleassistenza, senza doppie anagrafiche.')],
-      reports: [tr('vw_reports_eyebrow', 'ATTIVITÀ E FATTURAZIONE'), tr('vw_reports_title', 'Il tempo diventa chiaro.'), tr('vw_reports_desc', 'Ore misurate, clienti e tecnici. Addebiti verificabili prima della fatturazione.')],
+      reports: [tr('vw_reports_eyebrow', 'SMARTASSIST · LABORATORIO'), tr('vw_reports_title', 'Andamento del laboratorio'), tr('vw_reports_desc', 'Ingressi, consegne e valore per periodo e tipo di apparato.')],
       security: [tr('vw_security_eyebrow', 'OPZIONI, ACCOUNT E ARCHIVIO'), tr('vw_security_title', 'Opzioni e impostazioni.'), tr('vw_security_desc', 'Lingua, tema, preferenze del gestionale, archivio del negozio (.bsa) e sicurezza.')]
     };
     [byId('sectionEyebrow').textContent, byId('sectionTitle').textContent, byId('sectionDescription').textContent] = titles[next];
@@ -380,11 +566,10 @@ window.BirdeskWorkspace = (function () {
 
   async function refreshCurrent() {
     if (!BirdeskAuth.authenticated || recoveryMustAcknowledge) return;
-    if (view === 'remote') await refreshRemote();
-    else if (view === 'tickets') await BirdeskInbox.load();
+    if (view === 'remote') await Promise.all([refreshRemote(), loadReport()]);
     else if (view === 'repairs') await Promise.all([loadRepairs(), loadStats()]);
     else if (view === 'customers') await loadCustomers();
-    else if (view === 'reports') await loadReport();
+    else if (view === 'reports') await loadLabReport();
     else if (view === 'security') await loadSecurity();
   }
 
@@ -437,25 +622,34 @@ window.BirdeskWorkspace = (function () {
     byId('sessionCards').innerHTML = active.length ? active.map(s => `<article class="session-card"><div class="session-top"><span class="status-pill ${s.state === 'active' ? 'online' : 'pending'}"><i></i>${esc(C.sessionLabel(s))}</span><span class="mono session-id">${esc(s.device_id)}</span></div><h3>${esc(s.customer_name || (en ? 'Unassigned session' : 'Intervento senza anagrafica'))}</h3><p>${esc(s.note || (en ? 'Remote assistance' : 'Assistenza remota'))}</p><div class="session-time"><strong>${C.duration(C.measuredSeconds(s))}</strong><span>${s.state === 'active' ? (en ? 'verified duration' : 'tempo verificato') : (en ? 'awaiting connection' : 'in attesa di connessione')}</span></div><div class="session-meta"><span>${esc(s.technician_name || (en ? 'Technician' : 'Tecnico'))}</span><button class="text-button" data-action="session-customer" data-id="${esc(s.id)}">${s.customer_id ? (en ? 'Change customer' : 'Cambia cliente') : (en ? 'Assign customer' : 'Associa cliente')}</button></div><div class="session-footer"><button type="button" class="btn btn-secondary btn-sm" data-action="session-reopen" data-id="${esc(s.id)}">${en ? 'Reopen Technician' : 'Riapri Technician'}</button><button type="button" class="text-button" data-action="session-stop" data-id="${esc(s.id)}">${en ? 'Stop recording' : 'Chiudi registrazione'}</button></div></article>`).join('') : empty(en ? 'Ready for next remote session' : 'Pronto per la prossima assistenza', en ? 'Active remote sessions and timers appear here.' : 'Le connessioni aperte compariranno qui, ognuna con il proprio tempo.');
   }
 
-  function setLaunchCustomer(customer) {
+  function setLaunchCustomer(customer, prefill = false) {
     if (launchSource && launchSource.customerId !== customer?.id) {
       launchSource = null;
       showSource();
     }
-    if (customer?.id !== selectedCustomer?.id && byId('rememberCustomer')) byId('rememberCustomer').checked = false;
+    if (selectedCustomer && selectedCustomer.id !== customer?.id) {
+      byId('remoteId').value = '';
+      clearLaunchStatus();
+    }
     selectedCustomer = customer;
     const node = byId('connectionCustomer');
     if (node) node.textContent = customer ? `${customer.name} · ${customer.id}` : (isEn() ? 'Unassigned · ad-hoc intervention' : 'Nessuna anagrafica · intervento occasionale');
     if (byId('clearLaunchCustomer')) byId('clearLaunchCustomer').hidden = !customer;
-    if (byId('rememberCustomer')) {
-      byId('rememberCustomer').disabled = !customer;
-      if (!customer) byId('rememberCustomer').checked = false;
-    }
+    BirdeskCustomers.directory(byId('launchDeviceLinks'), customer, {
+      input: byId('remoteId'), prefill, refresh: refreshRemote,
+      use(deviceId) {
+        if (launching) return;
+        clearLaunchStatus();
+        byId('remoteId').value = deviceId;
+        byId('connectSubmit').focus();
+      }
+    });
   }
 
   function showSource() {
     const source = launchSource, en = isEn();
     byId('remoteOrigin').hidden = !source;
+    byId('customerChoiceLabel').hidden = Boolean(source);
     byId('remoteOriginLabel').textContent = source
       ? [source.customerName, source.repairNumber && '#' + source.repairNumber].filter(Boolean).join(' · ') : '';
     byId('returnSource').textContent = source?.view === 'repairs'
@@ -498,7 +692,8 @@ window.BirdeskWorkspace = (function () {
     resetConnection();
     launchSource = { view: origin, customerId: d.customerId, customerName: d.customerName,
       repairId: d.repairId, repairNumber: d.repairNumber };
-    setLaunchCustomer(d.customerId ? { id: d.customerId, name: d.customerName } : null);
+    if (d.deviceId) byId('remoteId').value = d.deviceId;
+    setLaunchCustomer(d.customerId ? { id: d.customerId, name: d.customerName } : null, !d.deviceId);
     showSource();
     byId('remoteId').focus();
   }
@@ -509,10 +704,12 @@ window.BirdeskWorkspace = (function () {
     resetConnection();
     await switchView(source.view);
     if (generation !== epoch || view !== source.view) return;
-    const buttons = byId(source.view + 'View').querySelectorAll('[data-action="open-remote"]');
-    const target = Array.from(buttons).find(({dataset}) => source.repairId
-      ? dataset.repairId === source.repairId : dataset.customerId === source.customerId);
-    (target || byId('workspaceMain')).focus();
+    const panel = byId(source.view + 'View');
+    const target = Array.from(panel.querySelectorAll('[data-action="open-remote"]')).find(({dataset}) =>
+      source.repairId ? dataset.repairId === source.repairId : dataset.customerId === source.customerId);
+    const edit = Array.from(panel.querySelectorAll('[data-customer-edit],[data-action="edit"]')).find(({dataset}) =>
+      source.repairId ? dataset.id === source.repairId : dataset.customerEdit === source.customerId);
+    (target || edit || byId('workspaceMain')).focus();
   }
 
   function showHandoff() {
@@ -579,7 +776,7 @@ window.BirdeskWorkspace = (function () {
     }
     const customer_id = selectedCustomer?.id || null;
     const repair_id = launchSource && launchSource.customerId === customer_id ? launchSource.repairId || null : null;
-    const note = byId('connectionNote').value.trim(), remember = byId('rememberCustomer').checked;
+    const note = byId('connectionNote').value.trim();
     const controls = Array.from(form.querySelectorAll('input,button')).filter(el => !el.disabled);
     launching = true;
     controls.forEach(el => { el.disabled = true; });
@@ -598,7 +795,7 @@ window.BirdeskWorkspace = (function () {
       const previous = C.openRequest(Array.isArray(rows) ? rows : rows.items || [], user?.id, device_id);
       if (previous) {
         if ((customer_id && customer_id !== previous.customer_id) || (repair_id && repair_id !== previous.repair_id) ||
-            (note && note !== previous.note) || (remember && !lastLaunch)) {
+            (note && note !== previous.note)) {
           notify(en ? 'This PC already has an open request. Check the customer and notes on its card before continuing.' : 'C’è già una richiesta per questo PC. Controlla il cliente e la nota nella scheda della connessione prima di proseguire.', 'error');
           return;
         }
@@ -608,13 +805,7 @@ window.BirdeskWorkspace = (function () {
       }
       await api('/sessions', 'POST', { device_id, customer_id, repair_id, note });
       if (!current()) return;
-      let warning = '';
-      if (customer_id && remember) {
-        try { await api('/devices/' + encodeURIComponent(device_id) + '/customer', 'PUT', { customer_id }); }
-        catch { warning = en ? 'Directory link was not saved.' : 'Associazione in rubrica non salvata.'; }
-      }
-      if (!current()) return;
-      openViewer(device_id, { recorded: true, warning });
+      openViewer(device_id, { recorded: true });
       await refreshRemote();
     } catch (error) {
       if (current()) notify(error.message, 'error');
@@ -649,10 +840,15 @@ window.BirdeskWorkspace = (function () {
     const en = isEn();
     const target = customerTarget;
     try {
-      if (target.type === 'launch') setLaunchCustomer(customer);
+      if (target.type === 'launch') setLaunchCustomer(customer, true);
       else if (target.type === 'report') { reportFilters.customer_id = customer?.id || ''; byId('reportCustomerButton').textContent = customer?.name || (en ? 'All customers' : 'Tutti i clienti'); }
-      else await api('/' + (target.type === 'device' ? 'devices' : 'sessions') + '/' + encodeURIComponent(target.id) + '/customer', 'PUT', { customer_id: customer?.id || null });
+      else if (target.type === 'device') {
+        const current = () => customerTarget === target && BirdeskAuth.authenticated;
+        if (!await BirdeskCustomers.changeLink(target.id, customer, devices.find(d => d.id === target.id), current) || !current()) return;
+        if (selectedCustomer) setLaunchCustomer(selectedCustomer);
+      } else await api('/sessions/' + encodeURIComponent(target.id) + '/customer', 'PUT', { customer_id: customer?.id || null });
       closeModal('remoteCustomerModal'); customerTarget = null;
+      if (target.type === 'report' || target.type === 'session') await loadReport();
       if (['device', 'session'].includes(target.type)) {
         notify(customer ? (en ? 'Customer assigned.' : 'Cliente associato.') : (en ? 'Link removed.' : 'Associazione rimossa.'));
         await refreshRemote();
@@ -668,8 +864,21 @@ window.BirdeskWorkspace = (function () {
 
   async function loadReport() {
     const version = ++reportVersion;
-    try { const data = await api('/reports?' + currentReportQuery()); if (version !== reportVersion || !BirdeskAuth.authenticated) return; report = data; renderReport(); }
-    catch (e) { if (version === reportVersion && BirdeskAuth.authenticated) notify(e.message, 'error'); }
+    const node = byId('reportContent');
+    report = null;
+    node.setAttribute('aria-busy','true');
+    node.textContent = isEn() ? 'Loading support hours…' : 'Caricamento delle ore di teleassistenza…';
+    try {
+      const data = await api('/reports?' + currentReportQuery());
+      if (version !== reportVersion || !BirdeskAuth.authenticated) return;
+      report = data;
+      renderReport();
+    } catch (e) {
+      if (version === reportVersion && BirdeskAuth.authenticated) {
+        node.textContent = isEn() ? 'Hours unavailable. Check the date range and try again.' : 'Ore non disponibili. Verifica il periodo e riprova.';
+        notify(e.message, 'error');
+      }
+    } finally { if (version === reportVersion) node.setAttribute('aria-busy','false'); }
   }
 
   function renderReport() {
@@ -1243,8 +1452,8 @@ window.BirdeskWorkspace = (function () {
         case 'choose-report-customer': await pickCustomer({ type: 'report' }); break;
         case 'device-customer': await pickCustomer({ type: 'device', id: d.id }); break;
         case 'session-customer': await pickCustomer({ type: 'session', id: d.id }); break;
-        case 'choose-customer': await applyCustomer(JSON.parse(d.customer)); if (view === 'reports') await loadReport(); break;
-        case 'unassociated': await applyCustomer(null); if (view === 'reports') await loadReport(); break;
+        case 'choose-customer': await applyCustomer(JSON.parse(d.customer)); break;
+        case 'unassociated': await applyCustomer(null); break;
         case 'open-remote': fromRecord(d); break;
         case 'return-source': await returnToRecord(); break;
         case 'reset-launch': resetConnection(); break;
@@ -1266,7 +1475,6 @@ window.BirdeskWorkspace = (function () {
           const sameCustomer = device.customer_id && device.customer_id === selectedCustomer?.id;
           if (sameCustomer && !lastLaunch) {
             clearLaunchStatus();
-            byId('rememberCustomer').checked = false;
           } else {
             const draft = launchSource || selectedCustomer || byId('connectionNote').value.trim();
             if (draft && !lastLaunch && !confirm(en
@@ -1303,7 +1511,6 @@ window.BirdeskWorkspace = (function () {
       byId('resetPwConfirm').value = '';
     }
     if (id === 'userModal') byId('userEditPassword').value = '';
-    if (id === 'ticketModal') BirdeskInbox.dismiss();
     if (id === 'customerEditModal') BirdeskCustomers.suspend();
     if (id === 'editModal' || id === 'wizardModal') {
       const pin = byId(id === 'editModal' ? 'edPin' : 'wzPin'); pin.type = 'password'; pin.value = '';
@@ -1332,7 +1539,13 @@ window.BirdeskWorkspace = (function () {
     if (e.key === 'Enter' && e.target.matches('[role="button"][data-action]')) e.target.click();
   }
 
-  function openCustomerReport(customer) { reportFilters.customer_id = customer.id; byId('reportCustomerButton').textContent = customer.name; switchView('reports'); }
+  function openHours() {
+    switchView('remote');
+    if (view !== 'remote') return;
+    byId('hoursHeading').focus({preventScroll:true});
+    byId('remoteHours').scrollIntoView({block:'start'});
+  }
+  function openCustomerReport(customer) { reportFilters.customer_id = customer.id; byId('reportCustomerButton').textContent = customer.name; openHours(); }
   document.addEventListener('DOMContentLoaded', () => BirdeskAuth.boot());
-  return { start, suspend, switchView, openRemote, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, download };
+  return { start, suspend, switchView, openRemote, openHours, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, fromRecord, download };
 })();

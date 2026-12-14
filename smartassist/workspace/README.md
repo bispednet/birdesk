@@ -2,7 +2,7 @@
 
 This directory contains the Italian and English operator interface served at `/smartassist/`. It runs in a browser and in the Windows SmartAssist desktop host. Birdesk Technician can also display the management page. The customer repair tracker lives at `/smartassist/track.html`.
 
-The coordinated **2.0.0-rc.10** Windows build includes the exact portable Technician artifact in the Store installer. The native host opens the real Flutter home on explicit navigation to Remote Support. Browser clients keep their local protocol handler. Updating the download page alone cannot update an existing Store service.
+The **2.0.0-rc.12** Windows Store installer includes Technician 2.0.0-rc.10. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
 
 For operational procedures see the [Italian shop manual](../../docs/MANUALE.md). The [API guide](../../docs/API.md), [build guide](../../docs/BUILD.md) and [acceptance plan](../../docs/COLLAUDO.md) cover the corresponding service contracts and deployment checks.
 
@@ -17,7 +17,7 @@ For operational procedures see the [Italian shop manual](../../docs/MANUALE.md).
 | Layout | [style.css](style.css), [workspace.css](workspace.css), [assets](assets/) | Shared styles, workspace layouts, print rules, fonts and product assets. |
 | First run and sign-in | [auth.js](auth.js) | Store setup, login, second-factor challenges, session changes, desktop integration and sign-out. |
 | Repairs and customers | [app.js](app.js), [customers.js](customers.js) | Search, intake, repair updates, history, customer records, dual A4 receipt, WhatsApp preview and entry points for remote support. |
-| Requests | [inbox.js](inbox.js) | Server-side search and paging, ticket state, internal notes and customer replies. |
+| Workshop reports | [workspace.js](workspace.js), [lab.rs](../core/src/lab.rs) | Time buckets, delivery value, turnaround and device categories. Historical entries stay outside the totals until reopened. The requests tab is hidden in this release. |
 | Remote support and time | [workspace.js](workspace.js), [core.js](core.js) | Store launch, managed device directory, session status, report filters, measured time and billing drafts. |
 | Administration | [admin.js](admin.js), [workspace.js](workspace.js) | Technician accounts, store preferences, second factors, archive transfer, service actions, activity log and Easyfatt export. |
 | Customer tracking | [track.html](track.html), [track.js](track.js), [track.css](track.css) | Receipt lookup, repair progress and clearing the displayed result. |

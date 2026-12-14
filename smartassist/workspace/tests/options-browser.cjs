@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const views = ['repairs', 'customers', 'tickets', 'reports', 'remote'];
+const views = ['repairs', 'customers', 'remote', 'reports'];
 const tabs = ['general', 'users', 'account', 'archive', 'audit'];
 const native = file => fs.readFileSync(path.resolve(__dirname, '../../desktop-win', file), 'utf8');
 const source = native('main.cpp');
@@ -163,6 +163,9 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       const actions = () => page.evaluate(() => window.technicianActions);
       assert.deepEqual(await actions(),[]);
       await click('[data-view="remote"]');
+      assert.deepEqual(await actions(),[]);
+      await el('#remoteHours #reportForm').waitFor();
+      await page.keyboard.press('Alt+r');
       assert.deepEqual(await actions(),[{type:'technician',action:'open',language:'it'}]);
       await state('opening');
       assert.ok(await field('technicianHome').isDisabled());

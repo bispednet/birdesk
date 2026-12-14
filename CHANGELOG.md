@@ -1,5 +1,13 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.12 — 2026-12-14
+
+- Clienti mostra il totale dei risultati, la pagina corrente, la ricerca e i filtri combinabili. I gruppi segnalati in una revisione si possono consultare per codice.
+- Nella scheda cliente e in Teleassistenza puoi associare più ID Birdesk, scegliere il PC, scollegarlo o confermare un cambio di cliente. L’elenco mostra il collegamento rapido solo per clienti con ID.
+- Le ore di assistenza remota si trovano sotto il modulo di collegamento. La scheda Richieste è nascosta.
+- Report laboratorio confronta ingressi, consegne, valore e permanenza per periodo e per tipo di apparato. Le schede identificate come storico restano fuori dai conteggi fino alla riapertura.
+- Il setup conserva gli archivi esistenti. Non unisce clienti e non chiude interventi in automatico. Technician integrato, Technician autonomo e Lite rimangono alla rc.10.
+
 ## SmartAssist 2.0.0-rc.11 — 2026-12-14
 
 - Il setup interattivo su postazione singola avvia il servizio dopo la configurazione e verifica che il gestionale risponda. Se il controllo fallisce, mostra un errore e lascia disponibili gli strumenti di ripristino.

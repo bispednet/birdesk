@@ -24,6 +24,11 @@ CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name);
 CREATE INDEX IF NOT EXISTS idx_customers_mobile ON customers(mobile);
 CREATE INDEX IF NOT EXISTS idx_customers_email ON customers(email);
 CREATE INDEX IF NOT EXISTS idx_customers_cf ON customers(fiscal_code);
+CREATE TABLE IF NOT EXISTS customer_duplicate_review (
+ customer_id TEXT PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+ group_code TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_customer_duplicate_group ON customer_duplicate_review(group_code);
 CREATE INDEX IF NOT EXISTS idx_repairs_customer ON repairs(customer_id);
 CREATE INDEX IF NOT EXISTS idx_repairs_year_number ON repairs(year,number);
 CREATE INDEX IF NOT EXISTS idx_repairs_recent ON repairs(created_at DESC,year DESC,number DESC);
@@ -92,5 +97,16 @@ CREATE TABLE IF NOT EXISTS repair_lifecycle (
  closed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_repair_lifecycle_closed ON repair_lifecycle(closed_at);
+-- Keep administrative closures out of operational reports. A later real
+-- reopening starts a measured lab stay without changing the original intake.
+CREATE TABLE IF NOT EXISTS repair_history_baseline (
+ repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,
+ marked_at TEXT NOT NULL, previous_state_id INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS repair_history_reopens (
+ repair_id TEXT PRIMARY KEY REFERENCES repair_history_baseline(repair_id) ON DELETE CASCADE,
+ reopened_at TEXT NOT NULL
+);
 INSERT OR IGNORE INTO repair_lifecycle(repair_id,closed_at)
- SELECT id,COALESCE(updated_at,created_at) FROM repairs WHERE state_id=700;
+ SELECT id,COALESCE(updated_at,created_at) FROM repairs WHERE state_id=700
+ AND NOT EXISTS (SELECT 1 FROM repair_history_baseline b WHERE b.repair_id=repairs.id);
