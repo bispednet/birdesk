@@ -76,9 +76,11 @@ test('only the workshop keeps a customer signature and each copy has the complet
    assert.equal((lab.match(/class="doc-signature"/g)||[]).length,1);
    assert.ok(lab.includes(lang==='it'?'Firma del cliente per accettazione':'Customer signature for acceptance'));
    assert.doesNotMatch(customer,/firma|signature/i);
-   assert.equal(customer.match(/class="doc-terms">([^<]+)</)?.[1],lang==='it'
-     ? 'Ritiro entro 90 giorni dall’avviso di fine intervento.'
-     : 'Collect within 90 days of receiving the completion notice.');
+   const terms=customer.match(/class="doc-terms">(.+?)<\/div>/)?.[1];
+   assert.match(terms,lang==='it'
+     ? /<strong>120 giorni<\/strong>.*90° giorno.*<strong>non riparati e non ritirati<\/strong>.*Smaltimento solo con autorizzazione del proprietario o altro titolo di legge/
+     : /<strong>120 days<\/strong>.*day 90.*<strong>unrepaired and uncollected<\/strong>.*Disposal requires the owner’s authorisation or another legal basis/);
+   assert.match(terms,/href="https:\/\/bisped\.net\/ritiro".*>bisped\.net\/ritiro<\/a>/);
  }
 });
 test('earlier case-sensitive tracking codes preserve lower case and include Code 128-B start, checksum and stop',()=>{

@@ -97,7 +97,9 @@ async function run() {
         assert.equal((await copy.textContent()).includes('pin-demo!49'),!hide);
       }
       assert.match(await lab.textContent(),/127[,.]50/);
-      assert.equal(await client.locator('.doc-terms').textContent(),'Ritiro entro 90 giorni dall’avviso di fine intervento.');
+      assert.match(await client.locator('.doc-terms').textContent(),/120 giorni.*90° giorno.*non riparati e non ritirati.*autorizzazione del proprietario o altro titolo di legge.*bisped\.net\/ritiro/);
+      assert.deepEqual(await client.locator('.doc-terms strong').allTextContents(),['120 giorni','non riparati e non ritirati']);
+      assert.equal(await client.locator('.doc-terms a').getAttribute('href'),'https://bisped.net/ritiro');
       assert.doesNotMatch(await client.textContent(),/RAEE|firma/i);
       assert.equal(await lab.locator('.doc-signature').textContent(),'Firma del cliente per accettazione');
       assert.doesNotMatch(await lab.textContent(),/Firma del laboratorio/i);

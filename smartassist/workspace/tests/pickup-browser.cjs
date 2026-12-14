@@ -129,6 +129,8 @@ module.exports = async function pickupBrowser({context, base, check}) {
       assert.equal(await el('#repairsTableBody tr').count(),1);
       assert.match(await el(wa('R3')).textContent(),/sollecito/i);
       await click(wa('R3'));
+      await el('#waModal.active').waitFor();
+      assert.match(await el('#waNotice').textContent(),/90 e 120 giorni decorrono dal primo avviso/);
       await openDraft();
       await click('#waConfirm');
       await el('#repairsTableBody .pickup-last[datetime="'+now+'"]').waitFor();
@@ -163,6 +165,44 @@ module.exports = async function pickupBrowser({context, base, check}) {
       await click('[data-bind-click="2"]');
       await el(wa('R1')).waitFor();
       assert.deepEqual(queries.at(-1),{limit:'25',offset:'0'});
+      assert.deepEqual(errors,[]);
+    });
+    await check('Rome calendar days 90 and 120 guide manual pickup follow-up without sending or changing the filter', async()=>{
+      const before = await page.evaluate(()=>window.drafts.length);
+      const info = (at, last=old, first=old) => page.evaluate(({at,last,first})=>{
+        const now = Date.now;
+        try {
+          Date.now = () => Date.parse(at);
+          return pickupInfo({pickup_notified_at:first,pickup_last_notified_at:last,pickup_overdue:false});
+        } finally { Date.now = now; }
+      }, {at,last,first});
+      // 1 March in Rome, then midnight at the start of 30 May and 29 June (CEST).
+      const early = '2026-05-29T21:59:59.999Z', day90 = '2026-05-29T22:00:00Z';
+      const day120 = '2026-06-28T22:00:00Z';
+      assert.doesNotMatch(await info(early),/da inviare|Verifica pratica/);
+      assert.match(await info(day90),/Ultimo sollecito da inviare/);
+      assert.match(await info(day90,day90),/Ultimo sollecito registrato/);
+      assert.doesNotMatch(await info('2026-06-28T21:59:59.999Z',day90),/Verifica pratica/);
+      for (const last of [old,early]) {
+        const pending = await info(day120,last);
+        assert.match(pending,/Ultimo sollecito da inviare/);
+        assert.doesNotMatch(pending,/Verifica pratica/);
+      }
+      assert.match(await info(day120,day90),/Verifica pratica.*non sia stato riparato.*autorizzazioni/);
+      await page.evaluate(()=>BirdeskI18n.set('en',false));
+      try {
+        // 2 August in Rome, crossing back into standard time (CET).
+        const start = '2026-08-01T22:30:00Z', reminder = '2026-10-30T23:00:00Z';
+        assert.doesNotMatch(await info('2026-10-30T22:59:59Z',start,start),/Final reminder due/);
+        assert.match(await info(reminder,start,start),/Final reminder due/);
+        assert.match(await info('2026-11-29T23:00:00Z',reminder,start),/Review case.*unrepaired.*authorisations/);
+        await click(wa('R3'));
+        await el('#waModal.active').waitFor();
+        assert.match(await el('#waNotice').textContent(),/90 and 120 days from the first notice/);
+        await cancel();
+      } finally { await page.evaluate(()=>BirdeskI18n.set('it',false)); }
+      assert.equal(await page.evaluate(()=>window.drafts.length),before);
+      assert.equal(notices.length,3);
       assert.deepEqual(errors,[]);
     });
     await check('Windows sends one editable pickup draft directly to the host and never assumes it was sent',async()=>{

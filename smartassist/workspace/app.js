@@ -507,14 +507,35 @@ function remoteShortcut(customerId, customerName, repair = null) {
   return `<div class="subline"><button type="button" class="text-button" data-action="open-remote" data-customer-id="${escapeHtml(customerId)}" data-customer-name="${escapeHtml(customerName)}"${repairAttrs} aria-label="${escapeHtml(target ? label + ' · ' + target : label)}">${escapeHtml(label)}</button></div>`;
 }
 
+// Compare calendar dates in Rome, including across daylight saving changes.
+// The separate "over 90 days" search still uses the server's elapsed-time filter.
+const pickupCalendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' });
+function pickupDay(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? NaN : Date.parse(pickupCalendar.format(date)) / 86400000;
+}
+
 function pickupInfo(r) {
   const en = saIsEn();
   const first = r.pickup_notified_at, last = r.pickup_last_notified_at;
   if (!first) return en ? 'Waiting for first notice' : 'Da avvisare';
+  const now = Date.now(), firstDay = pickupDay(first);
+  const days = pickupDay(now) - firstDay;
+  const finalReminder = last && Date.parse(last) <= now && pickupDay(last) - firstDay >= 90;
   const time = (when, name) => `<time class="${name}" datetime="${escapeHtml(when)}">${escapeHtml(BirdeskCore.dateTime(when))}</time>`;
   const lines = [`${en ? 'First notice' : 'Primo avviso'} ${time(first, 'pickup-first')}`];
-  if (last && last !== first) lines.push(`${en ? 'Last reminder' : 'Ultimo sollecito'} ${time(last, 'pickup-last')}`);
-  if (r.pickup_overdue) lines.push(`<strong class="pickup-overdue">${en ? 'Uncollected for over 90 days' : 'Oltre 90 giorni dal primo avviso'}</strong>`);
+  if (last && last !== first) {
+    const label = finalReminder ? (en ? 'Final reminder recorded' : 'Ultimo sollecito registrato') : (en ? 'Reminder' : 'Sollecito');
+    lines.push(`${label} ${time(last, 'pickup-last')}`);
+  }
+  if (days >= 90 && !finalReminder) {
+    lines.push(`<strong class="pickup-overdue">${en ? 'Final reminder due' : 'Ultimo sollecito da inviare'}</strong>`);
+  } else if (days >= 120 && finalReminder) {
+    lines.push(`<strong class="pickup-overdue">${en ? 'Review case' : 'Verifica pratica'}</strong>`);
+    lines.push(en
+      ? 'Before acting, check that the item is unrepaired and verify the required authorisations.'
+      : 'Prima di procedere, verifica che il bene non sia stato riparato e controlla le autorizzazioni.');
+  }
   return lines.join('<br>');
 }
 
@@ -838,8 +859,9 @@ async function openDoubleReceipt(repairId) {
     const money = n => BirdeskCore.money(Math.round(Number(n || 0) * 100));
     const due = Math.round(Number(r.total_amount || 0) * 100) - Math.round(Number(r.advance_amount || 0) * 100);
     const terms = en
-      ? 'Collect within 90 days of receiving the completion notice.'
-      : 'Ritiro entro 90 giorni dall’avviso di fine intervento.';
+      ? '<strong>120 days</strong> after the ready-for-collection notice and following a final reminder on day 90, the workshop will begin the procedures permitted by law for the disposal of <strong>unrepaired and uncollected</strong> items. Disposal requires the owner’s authorisation or another legal basis. Agreed charges remain payable. Terms at'
+      : 'Trascorsi <strong>120 giorni</strong> dalla comunicazione di disponibilità al ritiro, previo ultimo sollecito al 90° giorno, il laboratorio avvierà le procedure consentite dalla legge per la dismissione dei beni <strong>non riparati e non ritirati</strong>. Smaltimento solo con autorizzazione del proprietario o altro titolo di legge. Restano dovuti i corrispettivi pattuiti. Condizioni su';
+    const termsLink = 'bisped.net/ritiro';
     const ticketHeader = `<div class="doc-number">
       <div class="doc-ticket">${ticket}</div>
       <div class="doc-date">${en ? 'Checked in' : 'Accettato il'} ${date} · ${type}</div>
@@ -932,7 +954,7 @@ async function openDoubleReceipt(repairId) {
           ${device(true)}
         </div>
         ${issue(true)}
-        <div class="doc-terms">${terms}</div>
+        <div class="doc-terms">${terms} <a href="https://${termsLink}" target="_blank" rel="noopener noreferrer">${termsLink}</a></div>
       </section>`;
     openModal('doubleReceiptModal');
   } catch (e) {
@@ -1495,9 +1517,9 @@ async function openWhatsAppModal(repairId, expectReady = false) {
     document.getElementById('waMsg').value = message;
     const notice = document.getElementById('waNotice');
     notice.hidden = !ready;
-    if (ready) notice.innerHTML = pickupInfo(r) + (reminder
-      ? (en ? '<br>A reminder does not restart the 90 days.' : '<br>Il sollecito non fa ripartire i 90 giorni.')
-      : '');
+    if (ready) notice.innerHTML = pickupInfo(r) + (en
+      ? '<br>Count 90 and 120 days from the first notice. Reminders do not reset either deadline.'
+      : '<br>I 90 e 120 giorni decorrono dal primo avviso. I solleciti non spostano le scadenze.');
     resetWhatsAppConfirmation();
     openModal('waModal');
     // The operator has explicitly requested a pickup message. In the Windows

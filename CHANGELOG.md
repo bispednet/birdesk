@@ -1,5 +1,10 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.20 — 2026-12-14
+
+- La ricevuta riporta il sollecito al 90° giorno, la verifica dopo 120 giorni per i beni non riparati e non ritirati e il collegamento alle [condizioni di assistenza e ritiro](https://bisped.net/ritiro). La firma resta sul foglio del laboratorio.
+- Sul banco compare **Ultimo sollecito da inviare** dal giorno 90. Dal giorno 120, se è stato registrato un sollecito dal giorno 90 in poi, compare **Verifica pratica**. L’invio è manuale e la scheda resta aperta per il controllo del tecnico.
+
 ## SmartAssist 2.0.0-rc.19 — 2026-12-14
 
 - Il nome del tecnico apre il menu **Account e sicurezza** ed **Esci dall’account**. Uscendo si chiude la sessione e si disattiva l’accesso automatico su questo PC. Se Windows non riesce a rimuovere le credenziali salvate, compare un avviso.

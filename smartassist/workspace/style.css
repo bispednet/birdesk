@@ -499,7 +499,7 @@ input:focus, select:focus, textarea:focus {
   gap: 2mm;
 }
 .receipt-customer {
-  grid-template-rows: 13mm 12mm 16mm 1fr 6mm;
+  grid-template-rows: 13mm 12mm 16mm 1fr 9mm;
   gap: 1mm;
   font-size: 7.5pt;
   line-height: 1.1;
@@ -606,6 +606,14 @@ input:focus, select:focus, textarea:focus {
   padding-bottom: .3mm;
   margin-bottom: .4mm;
 }
+.receipt-customer .doc-fault { display: grid; grid-template-columns: 31mm 1fr; gap: 2mm; }
+.receipt-customer .doc-fault .doc-label {
+  white-space: normal;
+  margin: 0;
+  padding: 0 1.5mm 0 0;
+  border-bottom: 0;
+  border-right: .2mm solid #ccc;
+}
 .receipt-customer .doc-fault .doc-wrap { -webkit-line-clamp: 3; line-height: 1.05; }
 .notes-lines { border-style: dashed; }
 .doc-footer, .doc-track {
@@ -648,11 +656,12 @@ input:focus, select:focus, textarea:focus {
 .doc-barcode.doc-legacy svg { max-height: 12mm; }
 .doc-terms {
   font-size: 6.5pt;
-  line-height: 1.1;
+  line-height: 1.15;
   color: #151515;
   border-top: .2mm solid #888;
   padding-top: .5mm;
 }
+.doc-terms strong, .doc-terms a { color: inherit; white-space: nowrap; font-weight: 700; }
 .cut-line { display: flex; align-items: center; gap: 2mm; }
 .cut-line span { font-size: 6.5pt; text-transform: uppercase; letter-spacing: .1em; }
 .cut-line::before, .cut-line::after {
