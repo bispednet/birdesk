@@ -32,7 +32,8 @@ function checkWindowsMenus() {
   assert.match(source, /case IDM_SVC_RESTART:\s*if \(ConfirmServiceInterruption\(hwnd, true\)\) RunServiceActionAsync/);
   assert.match(source, /id == IDC_SVC_RESTART \|\| id == IDC_SVC_STOP[^{]*\{[^}]*if \(ConfirmServiceInterruption\(hwnd, restart\)\) \{\s*RunServiceActionAsync/);
   assert.match(source, /case WM_APP_SERVICE_DONE:[\s\S]*?lParam != ERROR_SUCCESS[\s\S]*?else if \(wParam == 1 \|\| wParam == 2\) \{\s*StartReadinessProbe/);
-  assert.ok(source.includes('AddScriptToExecuteOnDocumentCreated(kReceiptPrintHandler, nullptr)'));
+  assert.match(source, /script \+= kReceiptPrintHandler;[\s\S]*?AddScriptToExecuteOnDocumentCreated\(script\.c_str\(\), done\)/);
+  assert.match(source, /SetupWebViewHandlers\(\);\s*StartDesktopWorkspace\(\);/);
 }
 
 module.exports = async function optionsBrowser({ context, base, check }) {

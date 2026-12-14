@@ -1,5 +1,10 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.14 — 2026-12-14
+
+- SmartAssist Desktop aspetta che la finestra Windows sia pronta prima di aprire il gestionale. Al primo accesso verifica anche quali funzioni offre il programma, così la console integrata e il conteggio locale sono disponibili fin dall’avvio.
+- Il setup include Technician rc.13. La copia autonoma rc.13 e Lite rc.10 restano valide.
+
 ## SmartAssist e Birdesk Technician 2.0.0-rc.13 — 2026-12-14
 
 - Su Windows Standalone, dopo l’accesso a SmartAssist Desktop, Technician integrato e autonomo registrano ogni accesso desktop riuscito. Il report distingue il totale delle connessioni dal tempo senza sovrapposizioni per tecnico.

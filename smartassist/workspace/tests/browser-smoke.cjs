@@ -326,11 +326,17 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
    });
    try {
     await desktop.addInitScript(()=>{
-     window.__BIRDESK_DESKTOP_APP__=true;
+     // First launch without any preloaded flags. Wait for the real host
+     // capability reply before attempting the first operator pairing.
      window.chrome.webview=new EventTarget();
      window.pairCount=0;window.clearCount=0;
      window.chrome.webview.postMessage=message=>{
-      if(message==='local-time:clear')window.clearCount++;
+      if(message==='smartassist:capabilities'){
+       setTimeout(()=>window.chrome.webview.dispatchEvent(new MessageEvent('message',{
+        data:'smartassist:desktop+technician'
+       })),30);
+      }
+      else if(message==='local-time:clear')window.clearCount++;
       else if(message.startsWith('local-time:')){
        window.pairCount++;
        if(message==='local-time:'+'a'.repeat(64)){
@@ -366,6 +372,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     });
     await desktop.goto(target);
     await ui('#localTimeStatus[data-state=error]').waitFor();
+    await ui('#technicianHome').waitFor();
     await ui('#localTimeRetry').click();
     await ui('#localTimeStatus[data-state=ok]').waitFor();
     assert.equal(pairs,2);assert.ok(validCsrf);

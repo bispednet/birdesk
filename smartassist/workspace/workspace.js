@@ -58,6 +58,29 @@ window.BirdeskWorkspace = (function () {
   }
 
   const isShop = () => C.localStore(BirdeskAuth.capabilities);
+  // On a cold start the document may load before an older desktop host
+  // registers its scripts. Ask the host before rendering the connection form.
+  async function resolveDesktopHost() {
+    const bridge = window.chrome?.webview;
+    if (window.__BIRDESK_DESKTOP_APP__ === true || !bridge?.postMessage || !bridge.addEventListener) return;
+    await new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(timeout);
+        bridge.removeEventListener?.('message', receive);
+        resolve();
+      };
+      const receive = ({data}) => {
+        if (data !== 'smartassist:desktop' && data !== 'smartassist:desktop+technician') return;
+        window.__BIRDESK_DESKTOP_APP__ = true;
+        window.__BIRDESK_TECHNICIAN__ = data === 'smartassist:desktop+technician';
+        document.documentElement.classList.add('desktop-app');
+        finish();
+      };
+      const timeout = setTimeout(finish, 800);
+      bridge.addEventListener('message', receive);
+      try { bridge.postMessage('smartassist:capabilities'); } catch { finish(); }
+    });
+  }
   const canPairLocalTime = () => BirdeskAuth.authenticated && isShop() &&
     BirdeskAuth.capabilities.store_mode === 'standalone' && location.origin === 'http://127.0.0.1:8095' &&
     window.__BIRDESK_DESKTOP_APP__ === true && typeof window.chrome?.webview?.postMessage === 'function';
@@ -647,6 +670,8 @@ window.BirdeskWorkspace = (function () {
   async function start(account) {
     user = account;
     const epoch = generation;
+    await resolveDesktopHost();
+    if (epoch !== generation || !BirdeskAuth.authenticated) return;
     if (!initialized) { initShell(); initialized = true; }
     else { renderRemoteShell(); renderReportsShell(); renderLabControls(); }
     document.querySelectorAll('[data-view], [data-bind-click="0"]').forEach(button => { button.disabled = enrollmentRequired(); });

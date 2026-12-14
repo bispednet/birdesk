@@ -2,7 +2,7 @@
 
 SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle postazioni dei clienti. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
 
-**SmartAssist 2.0.0-rc.13 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
+**SmartAssist 2.0.0-rc.14 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
 
 | Se devi… | Apri |
 | --- | --- |
@@ -18,7 +18,7 @@ SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle
 
 ### Scegliere la postazione
 
-| Configurazione | Come si lavora | Teleassistenza nella rc.13 |
+| Configurazione | Come si lavora | Teleassistenza nella rc.14 |
 | --- | --- | --- |
 | **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | In **Teleassistenza** scegli **Apri Technician qui** per usare la console all’interno del gestionale. Accedi sul PC del tecnico per attivare il conteggio locale. |
 | **SmartAssist in rete LAN** | Un solo PC ospita l’archivio. Sulle altre postazioni configura l’indirizzo del negozio in Technician. | Il PC che ospita SmartAssist Desktop include il client. Le postazioni che usano il browser necessitano di Technician locale. |

@@ -36,7 +36,7 @@
 #include "release_version.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.13"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.14"
 #endif
 
 namespace {
@@ -1020,15 +1020,6 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
         settings->Release();
     }
 
-    g_webview->AddScriptToExecuteOnDocumentCreated(
-        L"window.__BIRDESK_DESKTOP_APP__ = true;"
-        L"if (document.documentElement) { document.documentElement.classList.add('desktop-app'); }"
-        L"else { document.addEventListener('DOMContentLoaded', function() { if (document.documentElement) document.documentElement.classList.add('desktop-app'); }, { once: true }); }",
-        nullptr);
-    g_webview->AddScriptToExecuteOnDocumentCreated(kReceiptPrintHandler, nullptr);
-    if (HasTechnician()) g_webview->AddScriptToExecuteOnDocumentCreated(
-        L"window.__BIRDESK_TECHNICIAN__ = true;", nullptr);
-
     EventRegistrationToken tok{};
     g_webview->add_NavigationStarting(
         MakeComCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
@@ -1081,6 +1072,14 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
             [onRecovery](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR raw = nullptr;
                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                    if (wcscmp(raw, L"smartassist:capabilities") == 0) {
+                        CoTaskMemFree(raw);
+                        if (IsTrustedSmartAssistOrigin(sender)) {
+                            sender->PostWebMessageAsString(HasTechnician()
+                                ? L"smartassist:desktop+technician" : L"smartassist:desktop");
+                        }
+                        return S_OK;
+                    }
                     if (wcsncmp(raw, L"local-time:", 11) == 0) {
                         LPWSTR source = nullptr;
                         const bool local = SUCCEEDED(args->get_Source(&source)) && source &&
@@ -1195,6 +1194,26 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
         &tok);
 }
 
+// Register one bootstrap before the first navigation, including a fast
+// loopback startup. The workspace can also query the host over WebMessage.
+void StartDesktopWorkspace() {
+    std::wstring script =
+        L"window.__BIRDESK_DESKTOP_APP__ = true;"
+        L"if (document.documentElement) { document.documentElement.classList.add('desktop-app'); }"
+        L"else { document.addEventListener('DOMContentLoaded', function() { if (document.documentElement) document.documentElement.classList.add('desktop-app'); }, { once: true }); }";
+    if (HasTechnician()) script += L"window.__BIRDESK_TECHNICIAN__ = true;";
+    script += kReceiptPrintHandler;
+    auto ready = []() {
+        if (g_webview && !g_appLoaded && IsWindow(g_hwndMain))
+            StartReadinessProbe(QueryOwnedServiceStatus().kind == ServiceStateKind::Stopped ? 0 : 15000);
+    };
+    auto done = MakeComCallback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, HRESULT, LPCWSTR>(
+        [ready](HRESULT, LPCWSTR) -> HRESULT { ready(); return S_OK; });
+    const HRESULT hr = g_webview->AddScriptToExecuteOnDocumentCreated(script.c_str(), done);
+    done->Release();
+    if (FAILED(hr)) ready();
+}
+
 void InitWebView(HWND hwnd) {
     std::wstring udf = GetLocalAppDataDir() + L"\\WebView2";
     HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
@@ -1223,7 +1242,7 @@ void InitWebView(HWND hwnd) {
                             ResizeWebView();
                             g_controller->put_IsVisible(TRUE);
                             SetupWebViewHandlers();
-                            StartReadinessProbe(QueryOwnedServiceStatus().kind == ServiceStateKind::Stopped ? 0 : 15000);
+                            StartDesktopWorkspace();
                             return S_OK;
                         }));
                 return S_OK;
