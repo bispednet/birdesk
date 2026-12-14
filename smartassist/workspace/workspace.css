@@ -25,6 +25,45 @@ html[data-theme="light"]{--c-bg:#F4F4F6;--c-bg2:#FFFFFF;--c-surface:#FFFFFF;--c-
 .filter-field{display:flex;flex-direction:column;gap:5px;min-width:165px;flex:1 1 170px}
 .filter-field-wide{flex:1.6 1 240px;min-width:220px}
 .filter-field-date{flex:0 1 150px;min-width:140px}
+.filter-field-state{flex:1 1 226px;min-width:min(222px,100%)}
+.btn-whatsapp:hover,.btn-whatsapp:focus-visible{background:#115e3a;color:#fff}
+#pickupPrompt{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:16px;
+  padding:12px 16px;
+  border:1px solid var(--border);
+  border-left:4px solid #188354;
+  border-radius:10px;
+  background:var(--bg-card);
+  color:var(--text-primary);
+}
+#pickupTicket{font-size:14px;flex:1 1 235px;overflow-wrap:anywhere}
+#pickupLater{padding:9px}
+.pickup-action{display:block;margin-top:8px}
+.repair-mobile{font:0.78rem monospace;color:#147447}
+html[data-theme="dark"] :is(.repair-mobile,.pickup-ready){color:#7aebb1!important}
+.pickup-info{font-size:12px;line-height:1.55;color:var(--text-secondary);margin-top:5px}
+.pickup-info time{font-variant-numeric:tabular-nums;white-space:nowrap;display:inline-block}
+.pickup-overdue,#waFeedback.error{color:#ff979a}
+html[data-theme="light"] :is(.pickup-overdue,#waFeedback.error){color:#ad121e}
+#editForm .modal-footer,.repair-save-actions,#waModal .modal-footer{display:flex;flex-wrap:wrap;gap:8px}
+.repair-save-actions{justify-content:flex-end}
+#waTicket{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+#waNotice{font-size:13px;border-left:3px solid #188354;padding-left:9px}
+#waModal .form-group{margin-top:16px}
+#waModal .field-help,#waFeedback{font-size:13px;line-height:1.5}
+#waPhoneHelp{display:block;margin-top:5px;color:var(--text-secondary)}
+#waModal .modal-footer{position:sticky;bottom:0}
+#waModal .btn,#editForm .btn{white-space:normal}
+#waModal .btn:disabled{opacity:.55;cursor:default}
+@container surface (max-width:570px){
+  #waModal .modal-footer .btn,.repair-save-actions .btn{flex-grow:1;font-size:12px}
+  #editForm .modal-footer{margin:12px 0 0!important;padding:12px 0!important}
+  .repair-save-actions{flex:1 1 100%}
+}
 .filter-field label{font-size:11px;color:#62656a;font-weight:600}
 .filter-input{font-size:12px;min-height:40px;padding:8px 11px}
 .filter-bar .search-input{min-height:40px;padding:8px 12px 8px 34px}

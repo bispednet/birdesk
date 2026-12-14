@@ -351,6 +351,7 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
                 .body(Body::from(
                     serde_json::to_vec(&json!({
                         "customer_name": "Mario Rossi Test",
+                        "state_id": 600,
                         "mobile": "3330001122",
                         "customer_type": "Privato",
                         "model": "ThinkPad X1",
@@ -364,6 +365,35 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // A real authenticated POST records the notice, without a phone or message payload.
+    let ticket = body_json(resp).await;
+    let response = app_src
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/smartassist/api/repairs/{}/pickup-notice",
+                    ticket["id"].as_str().unwrap()
+                ))
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_src)
+                .header("x-csrf-token", &csrf_src)
+                .body(Body::from(
+                    json!({"pickup_token": ticket["pickup_token"]}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let notice = body_json(response).await;
+    assert!(notice["pickup_notified_at"]
+        .as_str()
+        .unwrap()
+        .ends_with('Z'));
+    assert!(notice.get("pin").is_none() && notice.get("mobile").is_none());
 
     // Export encrypted .bsa bundle
     let resp = app_src
@@ -542,6 +572,12 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
     let items = repairs.as_array().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["customer_name"], "Mario Rossi Test");
+    assert_eq!(items[0]["pickup_notified_at"], notice["pickup_notified_at"]);
+    assert_eq!(
+        items[0]["pickup_last_notified_at"],
+        notice["pickup_notified_at"]
+    );
+    assert_eq!(items[0]["pickup_overdue"], false);
     assert_eq!(items[0]["pin_present"], true);
     assert!(items[0]["pin"].as_str().unwrap_or_default().is_empty());
 

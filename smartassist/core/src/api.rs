@@ -21,6 +21,7 @@ pub fn private_router(app: Arc<SmartAssist>) -> Router {
             get(repair).put(update_repair).delete(delete_repair),
         )
         .route("/repairs/{id}/status", post(repair_status))
+        .route("/repairs/{id}/pickup-notice", post(pickup_notice))
         .route("/customers", get(customers).post(create_customer))
         .route("/customers/check", get(check_customer))
         .route("/customers/{id}", get(customer).put(update_customer))
@@ -79,6 +80,11 @@ struct Duplicate {
 #[derive(Deserialize)]
 struct StatusInput {
     state_id: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PickupInput {
+    pickup_token: String,
 }
 #[derive(Default, Deserialize)]
 struct Track {
@@ -159,6 +165,17 @@ async fn repair_status(
 ) -> Result<Json<Value>> {
     a.set_repair_status(&p, &id, input.state_id).await?;
     Ok(Json(json!({"success":true,"state_id":input.state_id})))
+}
+async fn pickup_notice(
+    State(a): App,
+    Extension(p): User,
+    Path(id): Path<String>,
+    Json(input): Json<PickupInput>,
+) -> Result<Json<Value>> {
+    Ok(Json(
+        a.confirm_pickup_notice(&p, &id, &input.pickup_token)
+            .await?,
+    ))
 }
 async fn customers(
     State(a): App,

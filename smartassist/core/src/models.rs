@@ -51,6 +51,14 @@ pub struct Repair {
     pub state_id: i64,
     pub state_name: String,
     pub state_color: String,
+    #[serde(skip_deserializing)]
+    pub pickup_notified_at: String,
+    #[serde(skip_deserializing)]
+    pub pickup_last_notified_at: String,
+    #[serde(skip_deserializing)]
+    pub pickup_overdue: bool,
+    #[serde(skip_deserializing)]
+    pub pickup_token: String,
     pub customer_id: String,
     pub customer_name: String,
     pub customer_type: String,
@@ -110,6 +118,7 @@ pub struct RepairFilter {
     pub from: String,
     pub to: String,
     pub state: Option<String>,
+    pub pickup: String,
     pub limit: Option<i64>,
     pub offset: i64,
 }

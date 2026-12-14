@@ -110,3 +110,25 @@ CREATE TABLE IF NOT EXISTS repair_history_reopens (
 INSERT OR IGNORE INTO repair_lifecycle(repair_id,closed_at)
  SELECT id,COALESCE(updated_at,created_at) FROM repairs WHERE state_id=700
  AND NOT EXISTS (SELECT 1 FROM repair_history_baseline b WHERE b.repair_id=repairs.id);
+
+-- Only the current ready-for-collection cycle lives here. Confirmations remain
+-- in birdesk_audit after delivery. Never infer a notice from a legacy status.
+CREATE TABLE IF NOT EXISTS repair_pickup (
+ repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,
+ pickup_token TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+ pickup_notified_at TEXT, pickup_last_notified_at TEXT
+);
+INSERT OR IGNORE INTO repair_pickup(repair_id) SELECT id FROM repairs WHERE state_id=600;
+-- Cover status changes from the editor, quick actions and older Store versions.
+CREATE TRIGGER IF NOT EXISTS pickup_ready_insert AFTER INSERT ON repairs
+ WHEN NEW.state_id=600 BEGIN
+ INSERT INTO repair_pickup(repair_id) VALUES(NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS pickup_ready_enter AFTER UPDATE OF state_id ON repairs
+ WHEN OLD.state_id<>600 AND NEW.state_id=600 BEGIN
+ INSERT INTO repair_pickup(repair_id) VALUES(NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS pickup_ready_leave AFTER UPDATE OF state_id ON repairs
+ WHEN OLD.state_id=600 AND NEW.state_id<>600 BEGIN
+ DELETE FROM repair_pickup WHERE repair_id=OLD.id;
+END;

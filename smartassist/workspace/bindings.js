@@ -22,6 +22,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelector('[data-bind-click="19"]').addEventListener('click', function(event) { closeModal('wizardModal'); });
   document.querySelector('[data-bind-click="20"]').addEventListener('click', function(event) { closeModal('editModal'); });
   document.querySelector('[data-bind-submit="21"]').addEventListener('submit', function(event) { submitEdit(event); });
+  document.getElementById('edState').addEventListener('change', updatePickupEditor);
+  document.getElementById('edSaveNotice').addEventListener('click', event => {
+    if (document.getElementById('editForm').reportValidity()) submitEdit(event, true);
+  });
+  document.getElementById('pickupLater').addEventListener('click', dismissPickupPrompt);
   document.querySelector('[data-bind-input="22"]').addEventListener('input', function(event) { recalcDue(); });
   document.querySelector('[data-bind-input="23"]').addEventListener('input', function(event) { recalcDue(); });
   document.querySelector('[data-bind-click="24"]').addEventListener('click', function(event) { deleteCurrentRepair(); });
@@ -34,6 +39,13 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelector('[data-bind-click="31"]').addEventListener('click', function(event) { closeModal('waModal'); });
   document.querySelector('[data-bind-click="32"]').addEventListener('click', function(event) { closeModal('waModal'); });
   document.querySelector('[data-bind-click="33"]').addEventListener('click', function(event) { sendWhatsApp(); });
+  document.getElementById('waConfirm').addEventListener('click', confirmPickupNotice);
+  for (const id of ['waPhone', 'waMsg']) document.getElementById(id).addEventListener('input', resetWhatsAppConfirmation);
+  window.chrome?.webview?.addEventListener('message', event => {
+    if (event.data?.type === 'whatsapp-launch-failed' && document.getElementById('waModal').classList.contains('active')) {
+      whatsAppLaunchFailed();
+    }
+  });
   document.querySelector('[data-bind-click="34"]').addEventListener('click', function(event) { closeModal('shopModal'); });
   document.querySelector('[data-bind-submit="35"]').addEventListener('submit', function(event) { saveShop(event); });
   document.querySelector('[data-bind-click="36"]').addEventListener('click', function(event) { closeModal('shopModal'); });

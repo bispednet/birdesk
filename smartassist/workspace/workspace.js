@@ -1791,7 +1791,8 @@ window.BirdeskWorkspace = (function () {
         case 'receipt': openDoubleReceipt(d.id); break;
         case 'history-receipt': closeModal('custHistoryModal'); openDoubleReceipt(d.id); break;
         case 'edit': openEditModal(d.id); break;
-        case 'whatsapp': openWhatsAppModal(d.id); break;
+        case 'pickup-prompt':
+        case 'whatsapp': openWhatsAppModal(d.id, d.pickup === 'true'); break;
         case 'past-device': usePastDevice(d.category, d.brand, d.model); break;
         case 'reveal-pin': {
           const input = byId(d.target || 'edPin');
@@ -1857,6 +1858,7 @@ window.BirdeskWorkspace = (function () {
   }
 
   function closeModal(id) {
+    if (id === 'waModal' && !clearWhatsAppDraft()) return;
     const modal = byId(id); if (!modal) return; modal.classList.remove('active');
     BirdeskAuth.maskFields(modal);
     if (id === 'resetUserPwModal') {
@@ -1871,6 +1873,7 @@ window.BirdeskWorkspace = (function () {
       document.querySelectorAll('[data-action="reveal-pin"]').forEach(button => { button.textContent = tr('pin_show', 'Mostra'); button.setAttribute('aria-pressed', 'false'); });
     }
     if (id === 'doubleReceiptModal') byId('doubleReceiptContent')?.replaceChildren();
+    if (id === 'editModal') byId('edPickupInfo')?.replaceChildren();
     modalFocus.get(id)?.focus(); modalFocus.delete(id);
   }
 

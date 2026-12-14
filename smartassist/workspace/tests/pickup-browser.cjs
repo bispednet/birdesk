@@ -1,0 +1,167 @@
+// All tickets, notices and drafts are synthetic. No external messaging is allowed.
+'use strict';
+const assert = require('node:assert/strict');
+
+module.exports = async function pickupBrowser({context, base, check}) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  const api = '/smartassist/api/repairs';
+  const old = '2026-03-01T22:17:00Z', now = '2026-06-03T08:42:00Z';
+  const ticket = (n, state_id) => ({
+    id:'R'+n, number:n, year:2026, created_at:'2026-02-20T08:00:00Z',
+    customer_id:'C'+n, customer_name:'Prova '+n, mobile:'3900000000',
+    device_category:'Computer', model:'PC '+n, defect:'Prova', total_amount:80,
+    advance_amount:10, state_id, pickup_token:'cycle-'+n, pickup_overdue:false
+  });
+  const rows = [ticket(1,100), {...ticket(2,600), mobile:''},
+    {...ticket(3,600), pickup_notified_at:old, pickup_last_notified_at:old, pickup_overdue:true}];
+  const errors = [], notices = [], queries = [];
+  const el = selector => page.locator(selector);
+  const click = selector => el(selector).click();
+  const wa = id => '#repairsTableBody [data-action="whatsapp"][data-id="'+id+'"]';
+  const edit = id => el('#repairsTableBody [data-action="edit"][data-id="'+id+'"]').last().click();
+  const openDraft = () => click('#waModal [data-bind-click="33"]');
+  const cancel = () => click('#waModal [data-bind-click="32"]');
+  const filter = value => el('#stateFilter').selectOption('pickup-'+value);
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.chrome.webview = new EventTarget();
+    window.chrome.webview.postMessage = () => {};
+    window.drafts = [];
+    window.open = (url, target, features) => {
+      window.drafts.push({url, target, features});
+      return null; // Opening a draft with noopener provides no delivery confirmation.
+    };
+  });
+  await page.route('**/*', route => {
+    const req = route.request(), url = new URL(req.url()), path = url.pathname;
+    if(url.origin !== base) { errors.push('External request'); return route.abort(); }
+    const reply = (json,status=200) => route.fulfill({json,status});
+    if(path==='/birdesk/v1/auth/me')return reply({
+      user:{id:'T1',name:'Operatore demo',is_admin:false},csrf_token:'synthetic',
+      capabilities:{store_mode:'standalone',vps_auth_required:false}
+    });
+    if(path==='/smartassist/api/meta')return reply({
+      shop:{name:'Demo',sms_text:'[NOME] · #[ID_RPR_NO] · [MODEL] · [SHOP]'},
+      states:[{id:100,name:'Aperta'},{id:600,name:'Pronta per ritiro'}],suggestions:{}
+    });
+    if(path==='/smartassist/api/stats')return reply({});
+    if(path===api && req.method()==='GET'){
+      const q = Object.fromEntries(url.searchParams);
+      queries.push(q);
+      const matches = rows.filter(r => q.pickup==='pending' ? r.state_id===600 && !r.pickup_notified_at :
+        q.pickup==='overdue' ? r.pickup_overdue : true);
+      return route.fulfill({json:matches,headers:{'X-Total-Count':String(matches.length)}});
+    }
+    const row = rows.find(r=>path===api+'/'+r.id);
+    if(row && req.method()==='GET')return reply(row);
+    if(row && req.method()==='PUT'){
+      row.state_id=req.postDataJSON().state_id;
+      return reply(row);
+    }
+    const pickup = rows.find(r=>path===api+'/'+r.id+'/pickup-notice');
+    if(pickup && req.method()==='POST'){
+      const data = req.postDataJSON();
+      notices.push({id:pickup.id,data});
+      if(data.pickup_token!==pickup.pickup_token)return reply({error:'changed'},409);
+      pickup.pickup_notified_at ||= now;
+      pickup.pickup_last_notified_at=now;
+      pickup.pickup_token+='-next';
+      return reply(pickup);
+    }
+    if(req.method()!=='GET'){errors.push('Unexpected write');return route.abort();}
+    return route.fallback();
+  });
+  try {
+    await check('ready for pickup offers a draft, cancellation never records an alert and confirmation sends only the cycle token',async()=>{
+      await page.goto(base+'/smartassist/#repairs');
+      await edit('R1');
+      await el('#edState').selectOption('600');
+      await click('#editForm [type="submit"]');
+      await click('#pickupPrompt #pickupNow');
+      await el('#waModal.active').waitFor();
+      assert.equal(rows[0].state_id,600);
+      assert.equal(await el('#waMsg').inputValue(),'Prova 1 · #1/2026 · PC 1 · Demo');
+      assert.equal(await el('#waConfirm').isVisible(),false);
+      assert.equal(await page.evaluate(()=>window.drafts.length),0);
+      await el('#waMsg').fill('È pronto & verificato');
+      await openDraft();
+      await el('#waConfirm').waitFor();
+      const draft = await page.evaluate(()=>window.drafts[0]);
+      assert.equal(draft.target,'_blank');
+      assert.equal(draft.features,'noopener,noreferrer');
+      assert.equal(new URL(draft.url).origin,'https://wa.me');
+      assert.equal(new URL(draft.url).pathname,'/393900000000');
+      assert.equal(new URL(draft.url).searchParams.get('text'),'È pronto & verificato');
+      await page.evaluate(()=>window.chrome.webview.dispatchEvent(
+        new MessageEvent('message',{data:{type:'whatsapp-launch-failed'}})));
+      assert.equal(await el('#waConfirm').isVisible(),false);
+      assert.ok((await el('#waFeedback').textContent()).trim());
+      await cancel();
+      await el('#waModal').waitFor({state:'hidden'});
+      assert.equal(await el('#waMsg').inputValue(),'');
+      assert.equal(await el('#waPhone').inputValue(),'');
+      await click(wa('R1'));
+      await el('#waModal.active').waitFor();
+      assert.equal(await el('#waConfirm').isVisible(),false);
+      await openDraft();
+      await el('#waMsg').fill('Nuova bozza di prova');
+      assert.equal(await el('#waConfirm').isVisible(),false);
+      await openDraft();
+      await cancel();
+      await click(wa('R1'));
+      await openDraft();
+      assert.equal(notices.length,0);
+      await click('#waConfirm');
+      await el('#waModal').waitFor({state:'hidden'});
+      await el('#repairsTableBody .pickup-first[datetime="'+now+'"]').waitFor();
+      assert.deepEqual(notices,[{id:'R1',data:{pickup_token:'cycle-1'}}]);
+      await edit('R1');
+      await el('#edPickupInfo .pickup-first[datetime="'+now+'"]').waitFor();
+      await page.keyboard.press('Escape');
+    });
+    await check('overdue filter uses server dates and keeps the original pickup date after a reminder',async()=>{
+      await filter('overdue');
+      await el(wa('R1')).waitFor({state:'detached'});
+      assert.deepEqual(queries.at(-1),{pickup:'overdue',limit:'25',offset:'0'});
+      assert.equal(await el('#repairsTableBody tr').count(),1);
+      assert.match(await el(wa('R3')).textContent(),/sollecito/i);
+      await click(wa('R3'));
+      await openDraft();
+      await click('#waConfirm');
+      await el('#repairsTableBody .pickup-last[datetime="'+now+'"]').waitFor();
+      assert.equal(await el('#repairsTableBody .pickup-first').getAttribute('datetime'),old);
+      assert.equal(queries.at(-1).pickup,'overdue');
+      assert.deepEqual(notices[1],{id:'R3',data:{pickup_token:'cycle-3'}});
+    });
+    await check('pending filter allows entering a missing phone, refuses stale notices and resets to all repairs',async()=>{
+      await filter('pending');
+      await el(wa('R2')).waitFor();
+      assert.deepEqual(queries.at(-1),{pickup:'pending',limit:'25',offset:'0'});
+      assert.equal(await el('#repairsTableBody tr').count(),1);
+      await edit('R2');
+      await click('#edSaveNotice');
+      await el('#waModal.active').waitFor();
+      assert.equal(await el('#waPhone').inputValue(),'');
+      await el('#waPhone').fill('0039 390 000 0000');
+      await openDraft();
+      assert.equal(new URL(await page.evaluate(()=>window.drafts.at(-1).url)).pathname,'/393900000000');
+      rows[1].pickup_token='changed-on-another-workstation';
+      await Promise.all([
+        page.waitForResponse(r=>r.url().endsWith('/R2/pickup-notice') && r.status()===409),
+        click('#waConfirm')
+      ]);
+      await el('#waModal.active #waFeedback.error').waitFor();
+      assert.equal(await el('#waOpen').isDisabled(),true);
+      assert.equal(await el('#waConfirm').isVisible(),false);
+      assert.ok((await el('#waFeedback').textContent()).trim());
+      assert.equal(notices.length,3);
+      assert.equal(rows[1].pickup_notified_at,undefined);
+      await cancel();
+      await click('[data-bind-click="2"]');
+      await el(wa('R1')).waitFor();
+      assert.deepEqual(queries.at(-1),{limit:'25',offset:'0'});
+      assert.deepEqual(errors,[]);
+    });
+  } finally { await page.close(); }
+};

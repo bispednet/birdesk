@@ -513,7 +513,10 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     assert.doesNotMatch(await ui('.receipt-customer').textContent(),/TEST-PIN-ONLY/);
     await ui('[data-bind-click="27"]').click();
     await ui('[data-action="whatsapp"][data-id="R1"]').click();await ui('#waModal.active').waitFor();
-    assert.match(await ui('#waMsg').inputValue(),/Officina Alfa.*1\/2026.*90\.00/);
+    const message=await ui('#waMsg').inputValue();
+    assert.match(message,/Officina Alfa.*1\/2026/);
+    assert.doesNotMatch(message,/pront[ao] per il ritiro|90[.,]00/i);
+    assert.equal(await ui('#waConfirm').isVisible(),false);
     await ui('[data-bind-click="32"]').click();await ui('#waModal').waitFor({state:'hidden'});
    });
    await check('repair editing recalculates the balance, persists values, and deletes only a synthetic row',async()=>{
@@ -749,6 +752,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     assert.equal(await ui('[data-billing-session]').count(),0);
    });
   }finally{session=priorSession;await menus.close();}
+  await require('./pickup-browser.cjs')({context,base,check});
   await require('./customer-devices-browser.cjs')({context,base,check});
   await require('./access-browser.cjs')({context,base,check});
   await require('./options-browser.cjs')({context,base,check});

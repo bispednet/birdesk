@@ -111,7 +111,7 @@
         </select>
       </div>
 
-      <div class="filter-field">
+      <div class="filter-field filter-field-state">
         <label for="stateFilter" data-i18n="flt_state">Stato</label>
         <select id="stateFilter" class="select-filter" data-bind-change="1" aria-label="Filtra per stato">
           <option value="" data-i18n="flt_all_states">Tutti gli Stati</option>
@@ -122,6 +122,8 @@
           <option value="400" data-i18n="st_400">Attesa Ricambi</option>
           <option value="500" data-i18n="st_500">Rientrata da Lab</option>
           <option value="600" data-i18n="st_600">Pronta per Ritiro</option>
+          <option value="pickup-pending" data-i18n="flt_pickup_pending">Pronti da avvisare</option>
+          <option value="pickup-overdue" data-i18n="flt_pickup_overdue">Non ritirati da oltre 90 giorni</option>
           <option value="700" data-i18n="st_700">Chiusa / Riconsegnata</option>
           <option value="900" data-i18n="st_900">Annullata</option>
         </select>
@@ -144,6 +146,11 @@
 
     <!-- VIEW: REPAIRS TABLE -->
     <section id="repairsView" class="view-panel">
+      <div id="pickupPrompt" hidden>
+        <strong id="pickupTicket" role="status"></strong>
+        <button type="button" class="btn btn-whatsapp" data-action="pickup-prompt" data-pickup="true" id="pickupNow" data-i18n="pickup_notify">Avvisa via WhatsApp</button>
+        <button type="button" class="text-button" id="pickupLater" data-i18n="pickup_later">Più tardi</button>
+      </div>
       <div class="table-card">
         <div class="table-pagination table-pagination-top">
           <span class="pagination-summary" id="repairsCountSummary" data-i18n="loading_repairs">Caricamento assistenze…</span>
@@ -514,6 +521,7 @@
             <div class="form-group">
               <label for="edState" data-i18n="ed_state">Stato Avanzamento *</label>
                 <select id="edState" required style="font-weight: 700;"></select>
+                <div id="edPickupInfo" class="pickup-info" hidden></div>
             </div>
 
             <div class="form-group">
@@ -615,8 +623,9 @@
             </div>
           <div class="modal-footer" style="margin: 1.25rem -1.25rem -1.25rem; padding: 0.85rem 1.25rem; justify-content: space-between;">
             <button type="button" class="btn btn-secondary" style="color: var(--danger); border-color: var(--danger);" data-bind-click="24" data-i18n="btn_delete">🗑️ Elimina</button>
-            <div style="display: flex; gap: 0.5rem;">
+            <div class="repair-save-actions">
               <button type="button" class="btn btn-secondary" data-bind-click="25" data-i18n="btn_cancel">Annulla</button>
+              <button type="button" class="btn btn-whatsapp" id="edSaveNotice" data-i18n="pickup_save" hidden>Salva e apri WhatsApp</button>
               <button type="submit" class="btn btn-primary" data-i18n="btn_save_changes">Salva Modifiche</button>
             </div>
           </div>
@@ -674,22 +683,27 @@
   <div class="modal-overlay" role="dialog" aria-modal="true" id="waModal">
     <div class="modal">
       <div class="modal-header">
-        <h3 data-i18n="wa_title">💬 Notifica WhatsApp</h3>
-        <button class="modal-close" data-bind-click="31">&times;</button>
+        <h3 data-i18n="wa_title">Messaggio WhatsApp</h3>
+        <button class="modal-close" data-bind-click="31" aria-label="Annulla" data-i18n-aria="btn_cancel">&times;</button>
       </div>
       <div class="modal-body">
+        <div id="waTicket"></div>
+        <div id="waNotice" class="pickup-info" hidden></div>
         <div class="form-group" style="margin-bottom: 0.75rem;">
-          <label for="waPhone" data-i18n="wa_to">Destinatario:</label>
-                <input type="text" id="waPhone" readonly style="color: #25d366; font-weight: bold;">
+          <label for="waPhone" data-i18n="wa_to">Numero WhatsApp</label>
+          <input type="tel" id="waPhone" autocomplete="off" aria-describedby="waPhoneHelp">
+          <small class="field-help" id="waPhoneHelp" data-i18n="wa_phone_help">Usa il prefisso internazionale per i numeri esteri. Il numero inserito qui vale solo per questo messaggio.</small>
         </div>
         <div class="form-group">
-          <label for="waMsg" data-i18n="wa_msg">Messaggio:</label>
-                <textarea id="waMsg" rows="5"></textarea>
+          <label for="waMsg" data-i18n="wa_msg">Messaggio</label>
+          <textarea id="waMsg" rows="4" autocomplete="off"></textarea>
         </div>
+        <div id="waFeedback" role="status" aria-live="polite"></div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-bind-click="32" data-i18n="btn_cancel">Annulla</button>
-        <button class="btn btn-whatsapp" data-bind-click="33" data-i18n="wa_open">Apri WhatsApp con il messaggio</button>
+        <button class="btn btn-whatsapp" data-bind-click="33" id="waOpen" data-i18n="wa_open">Apri WhatsApp</button>
+        <button class="btn btn-primary" type="button" id="waConfirm" data-i18n="wa_confirm" hidden>Confermo l’invio</button>
       </div>
     </div>
   </div>

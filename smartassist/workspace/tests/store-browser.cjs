@@ -59,7 +59,11 @@ async function run() {
         console.log('HTTP',r.status(),name);
       }
     });
-    await page.route('**/*',route=>new URL(route.request().url()).origin===url ? route.continue() : route.abort());
+    await page.context().route('**/*',route=>new URL(route.request().url()).origin===url ? route.continue() : route.abort());
+    await page.addInitScript(()=>{
+      window.drafts=[];
+      window.open=href=>{window.drafts.push(href);return null;};
+    });
     const user='operatore-demo', shop='Laboratorio città demo', first=randomUUID(), second=randomUUID();
     const login = async password=>{
       await ui('#username').fill(user);
@@ -77,6 +81,7 @@ async function run() {
     await ui('#setupPassword').fill(first);
     await ui('#setupPasswordConfirm').fill(first);
     await ui('#setupSubmit').click();
+    await page.waitForFunction(()=>location.hash==='#repairs');
     await ui('#repairsView').waitFor();
     console.log('New synthetic intake and two-part receipt');
     const marker = randomUUID().slice(0,8);
@@ -211,6 +216,28 @@ async function run() {
         assert.ok(totals.entries.find(r=>r.device_id==='012345678').customer_id);
       }
     }
+    console.log('Set ready for pickup, open a simulated WhatsApp draft and explicitly record the notice');
+    const pickups = async filter => {
+      const response=await page.context().request.get(url+'/smartassist/api/repairs'+(filter?'?pickup='+filter:''));
+      assert.equal(response.status(),200);
+      return response.json();
+    };
+    await ui('#repairsTableBody [data-action="edit"]').last().click();
+    await ui('#edState').selectOption('600');
+    await ui('#edSaveNotice').click();
+    await ui('#waModal.active').waitFor();
+    await ui('#waPhone').fill('0039 390 000 0000');
+    await ui('#waModal [data-bind-click="33"]').click();
+    await ui('#waConfirm').waitFor();
+    assert.equal(await page.evaluate(()=>window.drafts.length),1);
+    assert.equal((await pickups('pending')).length,1);
+    await ui('#waConfirm').click();
+    const firstNotice=ui('#repairsTableBody .pickup-first');
+    await firstNotice.waitFor();
+    const stamp=await firstNotice.getAttribute('datetime');
+    assert.ok(Number.isFinite(Date.parse(stamp)));
+    assert.equal((await pickups('pending')).length,0);
+    assert.equal((await pickups('overdue')).length,0);
     await ui('#securityButton').click();
     for(const tab of ['general','users','archive','audit','account']){
       console.log('Open tab',tab);
@@ -275,6 +302,10 @@ async function run() {
     await page.waitForFunction(()=>document.querySelector('#customersTableBody').getAttribute('aria-busy')==='false');
     assert.equal(await ui('#customersTableBody [data-action=open-remote]').count(),0);
     await ui('[data-view="repairs"]').click();
+    console.log('Pickup notice survived restart');
+    await firstNotice.waitFor();
+    assert.equal(await firstNotice.getAttribute('datetime'),stamp);
+    assert.equal((await pickups())[0].pickup_notified_at,stamp);
     console.log('Reprint synthetic ticket after restarting');
     await ui('#repairsTableBody [data-action="receipt"]').click();
     await checkReceipt(true);

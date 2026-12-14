@@ -88,11 +88,12 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 | Metodo | Percorso | Input / risultato |
 |---|---|---|
 | GET | `/stats` | KPI laboratorio, chiusure/ricavi per mese di chiusura e numero clienti |
-| GET | `/repairs` | Query `q`, `name`, `phone`, `category`, `state`, `from`, `to`, `limit` (default 25 UI / 150 API, max 500), `offset`; array schede + header `X-Total-Count` |
+| GET | `/repairs` | Query `q`, `name`, `phone`, `category`, `state`, `pickup`, `from`, `to`, `limit` (default 25, max 500), `offset`. Array schede e header `X-Total-Count` |
 | POST | `/repairs` | Scheda; risposta 201 con ID/numero/tracking assegnati dal server |
 | GET | `/repairs/{id}` | Scheda completa, PIN decifrato per uso autorizzato |
 | PUT | `/repairs/{id}` | Modifica parziale dei campi ammessi; quelli omessi restano intatti |
 | POST | `/repairs/{id}/status` | `{state_id:600}` → `{success:true,state_id:600}` |
+| POST | `/repairs/{id}/pickup-notice` | Corpo JSON con il solo campo `pickup_token`. Registra la conferma del tecnico e restituisce 200. |
 | DELETE | `/repairs/{id}` | Admin; `{deleted:true}` |
 | GET | `/customers` | Elenco paginato con totale filtrato in `X-Total-Count`. Parametri `q`, `limit`, `offset`, `customer_type`, `city`, `phone`, `email`, `has_repairs`, `has_remote`, `duplicate_group` (D seguito da tre cifre oppure `*`) e `sort` (`name`, `recent` o `repairs`). |
 | POST | `/customers` | Nuova anagrafica, risposta 201 |
@@ -103,6 +104,10 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 | GET | `/suggestions` | Liste originali per tipologia dispositivo |
 | GET | `/meta` | `{shop,states,suggestions}` |
 | POST | `/meta` | Admin; salva configurazione negozio → `{updated:true}` |
+
+**Avviso WhatsApp di ritiro.** Nell’elenco e nel dettaglio autenticato, `pickup_notified_at` e `pickup_last_notified_at` contengono data e ora UTC in formato RFC 3339 con millisecondi, oppure una stringa vuota. `pickup_overdue` è vero solo per stato 600 e più di 90 giorni trascorsi dal primo avviso. `pickup_token` è disponibile in stato 600. Il client lo legge dal dettaglio corrente e lo invia solo quando il tecnico conferma l’invio. Il servizio non apre chat e non riceve il testo o il recapito nella conferma. La risposta restituisce i quattro campi aggiornati. Il token cambia a ogni conferma e a ogni nuovo ingresso nello stato 600. Un token già usato o riferito a uno stato superato restituisce 409. Aggiornare la scheda prima di riprovare.
+
+`pickup=pending` seleziona le schede pronte senza avviso. `pickup=overdue` seleziona le schede pronte oltre il termine dal primo avviso e le ordina a partire dall’avviso più vecchio. Entrambi i filtri si applicano prima del conteggio e della paginazione. La conferma di un sollecito conserva il primo avviso e aggiorna l’ultimo. L’uscita dallo stato 600 chiude il ciclo. Il registro conserva l’azione `pickup_whatsapp`, l’operatore, l’ora e la scheda.
 
 Campi cliente: `id,name,customer_type,mobile,phone,email,city,address,fiscal_code,vat_no,notes,merged_ids,created_at,total_repairs`. Creazione e modifica espongono i dati anagrafici; ID, ID fusi, data creazione e conteggi sono gestiti/preservati dal server. Tipologie: `Privato`, `Azienda`.
 

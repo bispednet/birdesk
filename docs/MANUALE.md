@@ -2,7 +2,7 @@
 
 SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle postazioni dei clienti. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
 
-**SmartAssist 2.0.0-rc.15 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
+**SmartAssist 2.0.0-rc.16 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
 
 | Se devi… | Apri |
 | --- | --- |
@@ -18,7 +18,7 @@ SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle
 
 ### Scegliere la postazione
 
-| Configurazione | Come si lavora | Teleassistenza nella rc.15 |
+| Configurazione | Come si lavora | Teleassistenza nella rc.16 |
 | --- | --- | --- |
 | **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | In **Teleassistenza** scegli **Apri Technician qui** per usare la console all’interno del gestionale. Accedi sul PC del tecnico per attivare il conteggio locale. |
 | **SmartAssist in rete LAN** | Un solo PC ospita l’archivio. Sulle altre postazioni configura l’indirizzo del negozio in Technician. | Il PC che ospita SmartAssist Desktop include il client. Le postazioni che usano il browser necessitano di Technician locale. |
@@ -94,7 +94,24 @@ Apri **Modifica** sulla scheda e aggiorna **Stato avanzamento** in base a ciò c
 
 Nel campo dell’importo totale inserisci il prezzo **prima** di sottrarre l’acconto. Per esempio, con un totale di 90 € e 20 € già versati, il saldo da ritirare è 70 €. Premi **Salva Modifiche** e verifica la riga aggiornata.
 
-- **WhatsApp** apre un’anteprima quando il cliente ha un cellulare. Controlla destinatario, stato e saldo. **Apri WhatsApp con il messaggio** prepara il testo. Completa l’invio in WhatsApp.
+### Avvisare il cliente e controllare i ritiri
+
+1. Apri **Interventi**, modifica la scheda e seleziona **Pronta per Ritiro**. Verifica apparato, numero di telefono e saldo. Scegli **Salva e apri WhatsApp**. Se preferisci avvisare il cliente più tardi, scegli **Salva Modifiche** e usa **Avvisa via WhatsApp** nella riga dell’intervento.
+2. Controlla destinatario e messaggio nell’anteprima. Puoi correggere il numero solo per questo avviso. Per un numero estero inserisci anche il prefisso internazionale. Il modello si modifica in **Opzioni → Generale e Laboratorio → Dati Laboratorio, Ricevute e WhatsApp**.
+3. Premi **Apri WhatsApp**, invia il messaggio nella chat e torna in SmartAssist. Premi **Confermo l’invio**. Se hai annullato o WhatsApp non è partito, chiudi con **Annulla**. La scheda resta pronta e puoi riprovare.
+4. Controlla **Primo avviso** sulla riga. L’ora è quella della conferma del tecnico. SmartAssist non verifica consegna o lettura su WhatsApp. Se la conferma è incerta, aggiorna l’elenco e verifica la data prima di inviare di nuovo il messaggio.
+
+In **Interventi → Stato** puoi scegliere due filtri.
+
+| Filtro | Risultato |
+| --- | --- |
+| **Pronti da avvisare** | Apparati pronti senza una conferma registrata. Comprende quelli già pronti prima dell’aggiornamento. Verifica eventuali contatti precedenti prima di scrivere al cliente. |
+| **Non ritirati da oltre 90 giorni** | Apparati ancora pronti per cui sono trascorsi più di 90 giorni dal primo avviso confermato. I più vecchi compaiono per primi. |
+
+Per un secondo contatto scegli **Invia sollecito** e conferma dopo l’invio. Compare la data dell’ultimo sollecito. I 90 giorni continuano a decorrere dal primo avviso. Passando a **Chiusa / Riconsegnata** o a un altro stato la scheda esce dai filtri. Se torna pronta si apre un nuovo ciclo di avvisi. Gli avvisi precedenti restano nel registro delle operazioni. Il filtro agevola il controllo dei ritiri e non avvia alcuna procedura automatica.
+
+### Consultazione dello stato della riparazione
+
 - **Tracciamento** è disponibile all’indirizzo del negozio se la pagina è raggiungibile dal cliente. Dove disponibile, aprila da **Opzioni → Account e Sicurezza → Apri tracciamento clienti**. Nella rc.10 l’app locale collegata via HTTP nasconde questo collegamento. Chiedi al sistemista l’eventuale indirizzo da comunicare al cliente. Usa il codice completo della ricevuta. Le ricevute precedenti possono richiedere anche il cellulare registrato. Dopo la consultazione scegli **Nascondi dati ed esci**.
 
 ## Teleassistenza

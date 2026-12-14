@@ -2,7 +2,7 @@
 
 This directory contains the Italian and English operator interface served at `/smartassist/`. It runs in a browser and in the Windows SmartAssist desktop host. Birdesk Technician can also display the management page. The customer repair tracker lives at `/smartassist/track.html`.
 
-The **2.0.0-rc.15** Windows Store installer includes Technician 2.0.0-rc.13. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
+The **2.0.0-rc.16** Windows Store installer includes Technician 2.0.0-rc.13. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
 
 For operational procedures see the [Italian shop manual](../../docs/MANUALE.md). The [API guide](../../docs/API.md), [build guide](../../docs/BUILD.md) and [acceptance plan](../../docs/COLLAUDO.md) cover the corresponding service contracts and deployment checks.
 
@@ -55,7 +55,10 @@ The browser uses `/smartassist/api` for shop records and tracking, `/birdesk/v1`
 ### Records and visibility
 
 - Keep `updated_at` from the last read when editing a repair. On a conflict, preserve the draft and compare it with the latest version. A failed or interrupted submission can require rechecking the list before trying again.
-The rc.15 build prints the unlock field on the workshop copy by default. Both copies include the fault description. Use the dedicated unlock field. The local General and Workshop preference can hide the unlock field and mask recognized secrets in free text. Inspect both copies before printing. The customer copy omits the amount fields. Interface zoom (80–150%) and full screen (F11) leave the A4 layout unchanged.
+
+A ready repair (state 600) can open a WhatsApp draft. Send in WhatsApp and explicitly confirm back in SmartAssist. Only confirmation writes a server timestamp and operator audit event. The pending and overdue filters run before pagination. Reminders preserve the first notice. Leaving state 600 ends that notice cycle. Tests intercept all external drafts.
+
+SmartAssist prints the unlock field on the workshop copy by default. Both copies include the fault description. Use the dedicated unlock field. The local General and Workshop preference can hide the unlock field and mask recognized secrets in free text. Inspect both copies before printing. The customer copy omits the amount fields. Interface zoom (80–150%) and full screen (F11) leave the A4 layout unchanged.
 
 The tracker sends a JSON POST with the receipt code and, for legacy receipts, the associated phone number. The desktop hides the customer tracking link on a local HTTP connection.
 - Ticket comments default to internal. Changing status and publishing a customer-visible response are separate actions.

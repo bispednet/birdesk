@@ -1,5 +1,11 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.16 — 2026-12-14
+
+- Quando un apparato è pronto, scegli **Salva e apri WhatsApp** dalla scheda oppure **Avvisa via WhatsApp** nell’elenco. Controlla il messaggio, invialo in WhatsApp e premi **Confermo l’invio** in SmartAssist per registrare data, ora e operatore.
+- In **Interventi → Stato** trovi **Pronti da avvisare** e **Non ritirati da oltre 90 giorni**. I solleciti lasciano invariata la data del primo avviso. La riconsegna rimuove la scheda da entrambi i filtri.
+- Gli interventi già pronti al momento dell’aggiornamento restano senza data di avviso. Lo storico e le impostazioni del negozio sono conservati.
+
 ## SmartAssist 2.0.0-rc.15 — 2026-12-14
 
 - In Opzioni puoi regolare lo zoom dell’interfaccia dall’80% al 150% e passare a schermo intero con F11. La stampa resta in formato A4.

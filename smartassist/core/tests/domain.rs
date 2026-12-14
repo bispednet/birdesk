@@ -893,3 +893,130 @@ async fn replayed_event_id_does_not_disclose_a_different_devices_session() {
         Error::Forbidden
     ));
 }
+
+#[tokio::test]
+async fn pickup_confirmation_is_single_use_and_specific_to_one_ready_cycle() {
+    let (_dir, a) = app().await;
+    let op = tech("lab");
+    let id = a.create_repair(&op, repair()).await.unwrap().id;
+    let pending = RepairFilter {
+        pickup: "pending".into(),
+        ..Default::default()
+    };
+    assert_eq!(a.list_repairs_page(&pending).await.unwrap().1, 0);
+    let ready = a
+        .update_repair(
+            &op,
+            &id,
+            json!({
+                "state_id":600, "pickup_notified_at":"2015-01-01T00:00:00.000Z",
+                "pickup_token":"forged"
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(ready.pickup_notified_at.is_empty());
+    assert_eq!(ready.pickup_token.len(), 32);
+    let (page, count) = a.list_repairs_page(&pending).await.unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(page[0].pickup_token, ready.pickup_token);
+    let (first, duplicate) = tokio::join!(
+        a.confirm_pickup_notice(&op, &id, &ready.pickup_token),
+        a.confirm_pickup_notice(&op, &id, &ready.pickup_token),
+    );
+    assert!(matches!(
+        (first, duplicate),
+        (Ok(_), Err(Error::Conflict(_))) | (Err(Error::Conflict(_)), Ok(_))
+    ));
+    assert_eq!(a.list_repairs_page(&pending).await.unwrap().1, 0);
+    let recorded = a.get_repair(&id).await.unwrap();
+    assert_eq!(
+        recorded.pickup_notified_at,
+        recorded.pickup_last_notified_at
+    );
+    assert!(recorded.pickup_notified_at.ends_with('Z'));
+    assert!(!recorded.pickup_overdue);
+    assert_ne!(recorded.pickup_token, ready.pickup_token);
+    let public = a
+        .public_tracking(&recorded.tracking_code, None)
+        .await
+        .unwrap();
+    assert!(!public
+        .as_object()
+        .unwrap()
+        .keys()
+        .any(|key| key.starts_with("pickup_")));
+
+    // A normal edit or repeated status save must not restart the clock.
+    let past = "2018-11-01T00:00:00.000Z";
+    sqlx::query("UPDATE repair_pickup SET pickup_notified_at=?, pickup_last_notified_at=? WHERE repair_id=?")
+        .bind(past).bind(past).bind(&id).execute(a.pool()).await.unwrap();
+    a.set_repair_status(&op, &id, 600).await.unwrap();
+    let edited = a
+        .update_repair(&op, &id, json!({"resolution":"done","state_id":600}))
+        .await
+        .unwrap();
+    assert!(edited.pickup_overdue);
+    let reminder = a
+        .confirm_pickup_notice(&op, &id, &edited.pickup_token)
+        .await
+        .unwrap();
+    assert_eq!(reminder["pickup_notified_at"], past);
+    assert_ne!(reminder["pickup_last_notified_at"], past);
+    assert_eq!(reminder["pickup_overdue"], true);
+    let stale = reminder["pickup_token"].as_str().unwrap();
+    let delivered = a
+        .update_repair(&op, &id, json!({"state_id":700}))
+        .await
+        .unwrap();
+    assert!(!delivered.pickup_overdue);
+    assert!(delivered.pickup_token.is_empty());
+    assert!(matches!(
+        a.confirm_pickup_notice(&op, &id, stale).await,
+        Err(Error::Conflict(_))
+    ));
+    a.set_repair_status(&op, &id, 600).await.unwrap();
+    assert!(matches!(
+        a.confirm_pickup_notice(&op, &id, stale).await,
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(a.list_repairs_page(&pending).await.unwrap().1, 1);
+    let reopened = a.get_repair(&id).await.unwrap();
+    assert!(reopened.pickup_notified_at.is_empty() && reopened.pickup_last_notified_at.is_empty());
+    let history: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM birdesk_audit WHERE action='pickup_whatsapp' AND actor_id=? AND entity_id=? AND details='{}'",
+    ).bind(&op.id).bind(&id).fetch_one(a.pool()).await.unwrap();
+    assert_eq!(history, 2);
+}
+
+#[tokio::test]
+async fn upgrade_preserves_ready_tickets_without_inventing_notices() {
+    let (dir, a) = app().await;
+    let id = a
+        .create_repair(
+            &admin(),
+            Repair {
+                state_id: 600,
+                ..repair()
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    sqlx::raw_sql(
+        "DROP TRIGGER pickup_ready_insert; DROP TRIGGER pickup_ready_enter;
+         DROP TRIGGER pickup_ready_leave; DROP TABLE repair_pickup;
+         UPDATE repairs SET updated_at='2017-01-02 00:00:00';",
+    )
+    .execute(a.pool())
+    .await
+    .unwrap();
+    a.close().await;
+    let migrated = SmartAssist::open(dir.path().join("test.db"), [19; 32])
+        .await
+        .unwrap();
+    let r = migrated.get_repair(&id).await.unwrap();
+    assert_eq!(r.updated_at, "2017-01-02 00:00:00");
+    assert!(r.pickup_notified_at.is_empty() && !r.pickup_overdue);
+    assert_eq!(r.pickup_token.len(), 32);
+}

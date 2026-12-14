@@ -34,9 +34,10 @@
 #include "../../clients/native/flutter/windows/runner/technician_dock.h"
 #include "resource.h"
 #include "release_version.h"
+#include "whatsapp_url.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.15"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.16"
 #endif
 
 namespace {
@@ -335,6 +336,17 @@ void ClearDesktopCredentials() {
 #include "technician_workspace.h"
 
 void LaunchBirdeskUri(ICoreWebView2* sender, const std::wstring& url) {
+    if (url.compare(0, smartassist::kWhatsAppPrefix.size(), smartassist::kWhatsAppPrefix) == 0) {
+        if (!IsTrustedSmartAssistOrigin(sender)) return;
+        // A successful shell handoff only opens the draft. The user must
+        // confirm the actual send in the workspace.
+        if (!smartassist::IsWhatsAppChat(url) ||
+            reinterpret_cast<INT_PTR>(ShellExecuteW(g_hwndMain, L"open", url.c_str(), nullptr,
+                                                    nullptr, SW_SHOWNORMAL)) <= 32) {
+            sender->PostWebMessageAsJson(LR"({"type":"whatsapp-launch-failed"})");
+        }
+        return;
+    }
     if (!ValidateExternalUrl(url)) return;
     const bool isBirdesk = _wcsnicmp(url.c_str(), L"birdesk://", 10) == 0;
     if (isBirdesk && !IsTrustedSmartAssistOrigin(sender)) return;

@@ -42,9 +42,25 @@ const CUSTOMER_SELECT: &str = "SELECT c.*,
     EXISTS(SELECT 1 FROM remote_devices d WHERE d.customer_id=c.id) has_remote,
     (SELECT group_code FROM customer_duplicate_review WHERE customer_id=c.id) duplicate_group
     FROM customers c";
-const REPAIR_SELECT: &str = "SELECT repairs.*,
-    EXISTS(SELECT 1 FROM remote_devices d WHERE d.customer_id=repairs.customer_id) has_remote
-    FROM repairs";
+const REPAIR_FROM: &str = " FROM repairs
+    LEFT JOIN repair_pickup p ON p.repair_id=repairs.id AND repairs.state_id=600";
+
+// Notice timestamps and the comparison boundary are canonical UTC strings
+// with millisecond precision. Exactly 90 days is still inside the window.
+fn pickup_cutoff(at: chrono::DateTime<chrono::Utc>) -> String {
+    (at - chrono::Duration::days(90)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+fn repair_select(cutoff: &str) -> QueryBuilder<Sqlite> {
+    let mut q = QueryBuilder::new(
+        "SELECT repairs.*, p.pickup_token, p.pickup_notified_at, p.pickup_last_notified_at,
+         EXISTS(SELECT 1 FROM remote_devices d WHERE d.customer_id=repairs.customer_id) has_remote,
+         COALESCE(p.pickup_notified_at < ",
+    );
+    q.push_bind(cutoff.to_owned())
+        .push(",0) pickup_overdue")
+        .push(REPAIR_FROM);
+    q
+}
 impl SmartAssist {
     pub(crate) fn repair(&self, row: &SqliteRow, with_secret: bool) -> Result<Repair> {
         let id = s(row, "id");
@@ -63,6 +79,10 @@ impl SmartAssist {
             state_id: state.id,
             state_name: state.name,
             state_color: state.color,
+            pickup_token: s(row, "pickup_token"),
+            pickup_notified_at: s(row, "pickup_notified_at"),
+            pickup_last_notified_at: s(row, "pickup_last_notified_at"),
+            pickup_overdue: n(row, "pickup_overdue") != 0,
             customer_id: s(row, "customer_id"),
             has_remote: n(row, "has_remote") != 0,
             customer_name: s(row, "customer_name"),
@@ -143,37 +163,118 @@ impl SmartAssist {
         Ok(self.list_repairs_page(&filter).await?.0)
     }
     pub async fn list_repairs_page(&self, filter: &RepairFilter) -> Result<(Vec<Repair>, i64)> {
+        self.list_repairs_at(filter, chrono::Utc::now()).await
+    }
+    async fn list_repairs_at(
+        &self,
+        filter: &RepairFilter,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<(Vec<Repair>, i64)> {
         let limit = match filter.limit {
             Some(n) if (1..=500).contains(&n) => n,
             _ => 25,
         };
         let offset = filter.offset.max(0);
-        let mut count_q = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM repairs WHERE 1=1");
-        push_repair_filters(&mut count_q, filter)?;
-        let total: i64 = count_q.build_query_scalar().fetch_one(&self.pool).await?;
-        let mut q = QueryBuilder::<Sqlite>::new(REPAIR_SELECT);
+        let cutoff = pickup_cutoff(at);
+        let mut count_q = QueryBuilder::<Sqlite>::new("SELECT COUNT(*)");
+        count_q.push(REPAIR_FROM).push(" WHERE 1=1");
+        push_repair_filters(&mut count_q, filter, &cutoff)?;
+        let mut q = repair_select(&cutoff);
         q.push(" WHERE 1=1");
-        push_repair_filters(&mut q, filter)?;
-        q.push(" ORDER BY substr(COALESCE(created_at,''),1,10) DESC,COALESCE(created_at,'') DESC,year DESC,number DESC LIMIT ")
+        push_repair_filters(&mut q, filter, &cutoff)?;
+        q.push(" ORDER BY ");
+        if filter.pickup == "overdue" {
+            q.push("p.pickup_notified_at, ");
+        }
+        q.push("substr(COALESCE(created_at,''),1,10) DESC,COALESCE(created_at,'') DESC,year DESC,number DESC,id LIMIT ")
             .push_bind(limit)
             .push(" OFFSET ")
             .push_bind(offset);
+        // A simultaneous confirmation must not change the result between the count and page.
+        let mut tx = self.pool.begin().await?;
+        let total: i64 = count_q.build_query_scalar().fetch_one(&mut *tx).await?;
         let items = q
             .build()
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *tx)
             .await?
             .iter()
             .map(|r| self.repair(r, false))
             .collect::<Result<Vec<_>>>()?;
+        tx.commit().await?;
         Ok((items, total))
     }
     pub async fn get_repair(&self, id: &str) -> Result<Repair> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!("{REPAIR_SELECT} WHERE id=?")))
-            .bind(id)
+        let row = repair_select(&pickup_cutoff(chrono::Utc::now()))
+            .push(" WHERE repairs.id=")
+            .push_bind(id.to_owned())
+            .build()
             .fetch_optional(&self.pool)
             .await?
             .ok_or(Error::NotFound)?;
         self.repair(&row, true)
+    }
+    /// Record the operator's explicit confirmation, not the opening of a chat.
+    /// The one-use token binds the form to one ticket, cycle and notice.
+    pub async fn confirm_pickup_notice(
+        &self,
+        p: &Principal,
+        id: &str,
+        token: &str,
+    ) -> Result<Value> {
+        if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::Validation("Conferma di ritiro non valida".into()));
+        }
+        let _guard = self.writes.lock().await;
+        let mut tx = self.pool.begin().await?;
+        let at = chrono::Utc::now();
+        let stamp = at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let row = sqlx::query(
+            "UPDATE repair_pickup SET pickup_notified_at=COALESCE(pickup_notified_at,?),
+               pickup_last_notified_at=?, pickup_token=lower(hex(randomblob(16)))
+             WHERE repair_id=? AND pickup_token=?
+               AND EXISTS(SELECT 1 FROM repairs WHERE id=repair_id AND state_id=600)
+             RETURNING pickup_notified_at,pickup_last_notified_at,pickup_token,
+                       pickup_notified_at < ? AS pickup_overdue",
+        )
+        .bind(&stamp)
+        .bind(&stamp)
+        .bind(id)
+        .bind(token)
+        .bind(pickup_cutoff(at))
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else {
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM repairs WHERE id=?)")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            return Err(if exists {
+                Error::Conflict(
+                    "Lo stato o l’avviso di ritiro è cambiato. Ricarica la scheda.".into(),
+                )
+            } else {
+                Error::NotFound
+            });
+        };
+        // Use the same timestamp as the notice. Neither recipient nor message is logged.
+        sqlx::query(
+            "INSERT INTO birdesk_audit(id,at,actor_id,action,entity_type,entity_id)
+             VALUES(?,?,?,'pickup_whatsapp','repair',?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&stamp)
+        .bind(&p.id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(json!({
+            "pickup_notified_at": s(&row, "pickup_notified_at"),
+            "pickup_last_notified_at": s(&row, "pickup_last_notified_at"),
+            "pickup_overdue": n(&row, "pickup_overdue") != 0,
+            "pickup_token": s(&row, "pickup_token")
+        }))
     }
     pub async fn list_customers(
         &self,
@@ -834,7 +935,22 @@ fn push_customer_filters(q: &mut QueryBuilder<Sqlite>, f: &CustomerFilter) -> Re
     }
     Ok(())
 }
-fn push_repair_filters(q: &mut QueryBuilder<Sqlite>, filter: &RepairFilter) -> Result<()> {
+fn push_repair_filters(
+    q: &mut QueryBuilder<Sqlite>,
+    filter: &RepairFilter,
+    cutoff: &str,
+) -> Result<()> {
+    match filter.pickup.as_str() {
+        "" => {}
+        "pending" => {
+            q.push(" AND state_id=600 AND p.pickup_notified_at IS NULL");
+        }
+        "overdue" => {
+            q.push(" AND state_id=600 AND p.pickup_notified_at < ")
+                .push_bind(cutoff.to_owned());
+        }
+        _ => return Err(Error::Validation("Filtro ritiro non valido".into())),
+    }
     if !filter.q.trim().is_empty() {
         let pattern = format!("%{}%", filter.q.trim());
         q.push(" AND (");
@@ -933,4 +1049,80 @@ fn push_repair_filters(q: &mut QueryBuilder<Sqlite>, filter: &RepairFilter) -> R
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{DateTime, Duration, Utc};
+
+    #[tokio::test]
+    async fn pickup_window_is_strict_and_counted_before_pagination() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = SmartAssist::open(dir.path().join("test.db"), [1; 32])
+            .await
+            .unwrap();
+        let p = Principal {
+            id: "operator".into(),
+            name: "Test".into(),
+            is_admin: false,
+        };
+        let mut ids = Vec::new();
+        for day in [1, 2, 3] {
+            let r = app
+                .create_repair(
+                    &p,
+                    Repair {
+                        state_id: 600,
+                        customer_name: "Test".into(),
+                        mobile: "0000000000".into(),
+                        model: "Notebook".into(),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+            let stamp = format!("2026-03-0{day}T08:30:00.000Z");
+            sqlx::query("UPDATE repair_pickup SET pickup_notified_at=?, pickup_last_notified_at=? WHERE repair_id=?")
+                .bind(&stamp).bind(&stamp).bind(&r.id).execute(app.pool()).await.unwrap();
+            ids.push(r.id);
+        }
+        let mut f = RepairFilter {
+            pickup: "overdue".into(),
+            state: Some("active".into()),
+            limit: Some(1),
+            ..Default::default()
+        };
+        let first = "2026-03-01T08:30:00.000Z".parse::<DateTime<Utc>>().unwrap();
+        let boundary = first + Duration::days(90);
+        assert_eq!(app.list_repairs_at(&f, boundary).await.unwrap().1, 0);
+        let (rows, count) = app
+            .list_repairs_at(&f, boundary + Duration::milliseconds(1))
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        assert!(rows[0].pickup_overdue);
+        assert_eq!(rows[0].id, ids[0]);
+        f.offset = 1;
+        let (rows, count) = app
+            .list_repairs_at(&f, boundary + Duration::days(2))
+            .await
+            .unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, ids[1]);
+        f.name = "absent".into();
+        assert_eq!(
+            app.list_repairs_at(&f, boundary + Duration::days(3))
+                .await
+                .unwrap()
+                .1,
+            0
+        );
+        f.pickup = "unknown".into();
+        assert!(matches!(
+            app.list_repairs_page(&f).await,
+            Err(Error::Validation(_))
+        ));
+    }
 }

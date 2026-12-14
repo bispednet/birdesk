@@ -28,11 +28,16 @@ let lastCustomerFilterKey = '';
 let customerFiltersBound = false;
 let receiptVersion = 0;
 let historyVersion = 0;
+let whatsAppDraft = null;
+let whatsappVersion = 0;
 
 let langListenerBound = false;
 
 function suspendSmartAssist() {
   clearTimeout(debounceTimer); clearTimeout(checkCustomerTimer); clearTimeout(nameSearchTimer);
+  clearWhatsAppDraft(true);
+  dismissPickupPrompt();
+  document.getElementById('edPickupInfo').replaceChildren();
   resetCustomerFilters(true);
   customerLookupVersion++; repairsQueryVersion++; detailsVersion++; customerListVersion++; receiptVersion++; historyVersion++;
   allRepairs = []; currentRepair = null; meta = { shop: {}, states: [], suggestions: {} };
@@ -440,6 +445,7 @@ async function loadStats() {
 }
 
 async function loadRepairs() {
+  dismissPickupPrompt();
   const f = repairFilterState();
   repairsPageSize = f.limit;
   const filterKey = JSON.stringify(f);
@@ -454,7 +460,8 @@ async function loadRepairs() {
   if (f.name) params.set('name', f.name);
   if (f.phone) params.set('phone', f.phone);
   if (f.category) params.set('category', f.category);
-  if (f.state) params.set('state', f.state);
+  if (f.state === 'pickup-overdue' || f.state === 'pickup-pending') params.set('pickup', f.state.slice(7));
+  else if (f.state) params.set('state', f.state);
   if (f.from) params.set('from', f.from);
   if (f.to) params.set('to', f.to);
   params.set('limit', String(repairsPageSize));
@@ -470,9 +477,9 @@ async function loadRepairs() {
     const parsedTotal = totalHeader !== null && totalHeader !== undefined ? parseInt(totalHeader, 10) : NaN;
     repairsTotal = Number.isFinite(parsedTotal) && parsedTotal >= 0 ? parsedTotal : results.length;
 
-    if (currentPage > 1 && results.length === 0 && repairsTotal > 0) {
+    if (currentPage > 1 && results.length === 0) {
       currentPage = Math.max(1, Math.ceil(repairsTotal / repairsPageSize));
-      return loadRepairs();
+      if (repairsTotal > 0) return loadRepairs();
     }
 
     allRepairs = results;
@@ -500,6 +507,40 @@ function remoteShortcut(customerId, customerName, repair = null) {
   return `<div class="subline"><button type="button" class="text-button" data-action="open-remote" data-customer-id="${escapeHtml(customerId)}" data-customer-name="${escapeHtml(customerName)}"${repairAttrs} aria-label="${escapeHtml(target ? label + ' · ' + target : label)}">${escapeHtml(label)}</button></div>`;
 }
 
+function pickupInfo(r) {
+  const en = saIsEn();
+  const first = r.pickup_notified_at, last = r.pickup_last_notified_at;
+  if (!first) return en ? 'Waiting for first notice' : 'Da avvisare';
+  const time = (when, name) => `<time class="${name}" datetime="${escapeHtml(when)}">${escapeHtml(BirdeskCore.dateTime(when))}</time>`;
+  const lines = [`${en ? 'First notice' : 'Primo avviso'} ${time(first, 'pickup-first')}`];
+  if (last && last !== first) lines.push(`${en ? 'Last reminder' : 'Ultimo sollecito'} ${time(last, 'pickup-last')}`);
+  if (r.pickup_overdue) lines.push(`<strong class="pickup-overdue">${en ? 'Uncollected for over 90 days' : 'Oltre 90 giorni dal primo avviso'}</strong>`);
+  return lines.join('<br>');
+}
+
+function updatePickupEditor() {
+  const ready = document.getElementById('edState').value === '600';
+  const info = document.getElementById('edPickupInfo');
+  document.getElementById('edSaveNotice').hidden = !ready;
+  info.hidden = !ready;
+  info.innerHTML = ready && currentRepair ? pickupInfo(currentRepair) : '';
+}
+
+function dismissPickupPrompt() {
+  document.getElementById('pickupPrompt').hidden = true;
+  document.getElementById('pickupTicket').textContent = '';
+  document.getElementById('pickupNow').removeAttribute?.('data-id');
+}
+
+function showPickupPrompt(r) {
+  const prompt = document.getElementById('pickupPrompt');
+  const ticket = `#${r.number}/${r.year} · ${r.customer_name}`;
+  document.getElementById('pickupTicket').textContent = `${ticket} · ${saIsEn() ? 'Ready for pickup' : 'Pronto per il ritiro'}`;
+  document.getElementById('pickupNow').dataset.id = r.id;
+  prompt.hidden = false;
+  prompt.scrollIntoView({ block: 'nearest' });
+}
+
 function renderRepairsTable(list) {
   const tbody = document.getElementById('repairsTableBody');
   if (!list || list.length === 0) {
@@ -518,6 +559,8 @@ function renderRepairsTable(list) {
     const catIcon = getCategoryIcon(r.device_category);
     const custTypeBadge = r.customer_type === 'Azienda' ? '<span style="font-size:9px; background:#7c3aed; color:var(--text-primary); padding:1px 4px; border-radius:3px; margin-left:4px;">BIZ</span>' : '';
     const displayState = saStateName(r.state_id, r.state_name);
+    const ready = r.state_id === 600;
+    const noticeLabel = r.pickup_notified_at ? (saIsEn() ? 'Send reminder' : 'Invia sollecito') : saTr('pickup_notify', 'Avvisa via WhatsApp');
 
     return `
       <tr>
@@ -528,10 +571,11 @@ function renderRepairsTable(list) {
         <td style="white-space:nowrap; font-size:0.8rem; color:var(--text-secondary);">${dateFormatted}</td>
         <td>
           <strong style="color:var(--text-primary); cursor:pointer;" data-action="history" data-customer-id="${escapeHtml(r.customer_id)}" data-name="${escapeHtml(r.customer_name)}" tabindex="0" role="button">${escapeHtml(r.customer_name)}</strong> ${custTypeBadge}
-          ${r.mobile ? `<br><span style="font-family:monospace; font-size:0.78rem; color:#147447;">📞 ${escapeHtml(r.mobile)}</span>` : ''}
+          ${r.mobile ? `<br><span class="repair-mobile">📞 ${escapeHtml(r.mobile)}</span>` : ''}
           ${r.phone ? `<br><span style="font-family:monospace; font-size:0.74rem; color:var(--text-secondary);">☎️ ${escapeHtml(r.phone)}</span>` : ''}
           ${r.email ? `<br><small style="color:var(--text-secondary); font-size:0.72rem;">✉️ ${escapeHtml(r.email)}</small>` : ''}
           ${r.has_remote ? remoteShortcut(r.customer_id, r.customer_name, r) : ''}
+          ${ready ? `<button type="button" class="btn btn-whatsapp btn-sm pickup-action" data-action="whatsapp" data-pickup="true" data-id="${escapeHtml(r.id)}">${escapeHtml(noticeLabel)}</button>` : ''}
         </td>
         <td>
           <span style="font-size:0.85rem;">${catIcon}</span> <strong style="color:var(--text-primary);">${escapeHtml(r.model || 'Dispositivo')}</strong>
@@ -549,14 +593,15 @@ function renderRepairsTable(list) {
           ${hasAdvance}
         </td>
         <td>
-          <span class="badge" style="background: ${BirdeskCore.safeColor(r.state_color)}25; color: ${BirdeskCore.safeColor(r.state_color)}; border: 1px solid ${BirdeskCore.safeColor(r.state_color)}50;">
+          <span class="badge${ready ? ' pickup-ready' : ''}" style="background: ${BirdeskCore.safeColor(r.state_color)}25; color: ${BirdeskCore.safeColor(r.state_color)}; border: 1px solid ${BirdeskCore.safeColor(r.state_color)}50;">
             <span class="badge-dot" style="background: ${BirdeskCore.safeColor(r.state_color)};"></span>
             ${escapeHtml(displayState)}
           </span>
+          ${ready ? `<div class="pickup-info">${pickupInfo(r)}</div>` : ''}
         </td>
         <td style="text-align: right;">
           <div style="display:flex; justify-content:flex-end; gap:0.35rem;">
-            ${r.mobile ? `<button class="btn btn-whatsapp btn-sm" title="WhatsApp" data-action="whatsapp" data-id="${escapeHtml(r.id)}">💬</button>` : ''}
+            ${!ready && r.mobile ? `<button class="btn btn-whatsapp btn-sm" title="WhatsApp" data-action="whatsapp" data-id="${escapeHtml(r.id)}">💬</button>` : ''}
             <button class="btn btn-secondary btn-sm" title="${escapeHtml(saTr('rcp_title', 'Stampa Ricevuta Doppia A4'))}" data-action="receipt" data-id="${escapeHtml(r.id)}">${escapeHtml(saTr('btn_print', '📄 Stampa'))}</button>
             <button class="btn btn-primary btn-sm" title="${escapeHtml(saTr('ed_title', 'Gestisci Scheda'))}" data-action="edit" data-id="${escapeHtml(r.id)}">✏️</button>
           </div>
@@ -947,10 +992,12 @@ async function openEditModal(id) {
     document.getElementById('editTitle').textContent = saTr('ed_title_item', `⚙️ Scheda #${r.number}/${r.year} - ${r.customer_name}`, { num: r.number, year: r.year, name: r.customer_name });
     document.getElementById('edId').value = r.id;
     document.getElementById('edState').value = r.state_id;
+    updatePickupEditor();
     document.getElementById('edTracking').value = r.tracking_code || '';
     document.getElementById('edName').value = r.customer_name;
     document.getElementById('edCustomerType').value = r.customer_type || 'Privato';
-    document.getElementById('edMobile').value = r.mobile;
+    document.getElementById('edMobile').value = r.mobile || '';
+    document.getElementById('edMobile').required = !!r.mobile?.trim();
     document.getElementById('edEmail').value = r.email || '';
     for (const [field, key] of Object.entries({edPhone:'phone', edSerial:'serial', edAccessories:'accessories', edReturnNotes:'return_notes'})) document.getElementById(field).value = r[key] || '';
     document.getElementById('edQuote').value = (r.quote_amount || 0).toFixed(2);
@@ -999,7 +1046,7 @@ function recalcDue() {
   document.getElementById('edDueDisplay').textContent = '€ ' + due.toFixed(2);
 }
 
-async function submitEdit(e) {
+async function submitEdit(e, openNotice = false) {
   e.preventDefault();
   const id = document.getElementById('edId').value;
   const r = currentRepair || {};
@@ -1029,6 +1076,11 @@ async function submitEdit(e) {
     resolution: document.getElementById('edResolution').value.trim(),
     ...amounts
   };
+  // Only the explicit pickup confirmation can write a notice.
+  delete payload.pickup_notified_at;
+  delete payload.pickup_last_notified_at;
+  delete payload.pickup_overdue;
+  delete payload.pickup_token;
 
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(id), {
@@ -1037,9 +1089,14 @@ async function submitEdit(e) {
       body: JSON.stringify(payload)
     });
     if (res.ok) {
-      closeModal('editModal');
-      await loadRepairs();
-      await loadStats();
+      const active = currentRepair === r;
+      if (active) closeModal('editModal');
+      const refresh = Promise.all([loadRepairs(), loadStats()]);
+      if (active && payload.state_id === 600) {
+        if (openNotice) await openWhatsAppModal(id, true);
+        else if (r.state_id !== 600) showPickupPrompt(payload);
+      }
+      await refresh;
     }
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
@@ -1331,45 +1388,184 @@ function resetFilters() {
 // =====================================================================
 // WHATSAPP RAPIDO
 // =====================================================================
-async function openWhatsAppModal(repairId) {
+// Explicit +/00 prefixes take precedence. Italian mobiles starting with 39
+// still need the country code when entered as a ten-digit national number.
+function normalizeWhatsAppPhone(value) {
+  let phone = String(value || '').trim().replace(/[\s().-]/g, '');
+  if (/^(?:\+|00)/.test(phone)) phone = phone.replace(/^(?:\+|00)/, '');
+  else if (/^(?:3\d{8,9}|0[1-9]\d{4,9})$/.test(phone)) phone = '39' + phone;
+  else if (!/^39(?:3\d{8,9}|0[1-9]\d{4,9})$/.test(phone)) return '';
+  return /^[1-9]\d{6,14}$/.test(phone) ? phone : '';
+}
+
+function waFeedback(message, error = false) {
+  const box = document.getElementById('waFeedback');
+  box.textContent = message;
+  box.classList.toggle('error', error);
+}
+
+function clearWhatsAppDraft(force = false) {
+  if (whatsAppDraft?.saving && !force) return false;
+  whatsappVersion++;
+  whatsAppDraft = null;
+  for (const id of ['waPhone', 'waMsg']) {
+    const field = document.getElementById(id);
+    field.value = '';
+    field.disabled = false;
+  }
+  for (const id of ['waOpen', 'waConfirm']) document.getElementById(id).disabled = false;
+  document.getElementById('waConfirm').hidden = true;
+  document.getElementById('waNotice').hidden = true;
+  document.getElementById('waNotice').replaceChildren();
+  document.getElementById('waTicket').textContent = '';
+  waFeedback('');
+  return true;
+}
+
+function resetWhatsAppConfirmation() {
+  const draft = whatsAppDraft;
+  if (!draft || draft.saving || draft.stale) return;
+  draft.opened = false;
+  document.getElementById('waConfirm').hidden = true;
+  waFeedback(!draft.ready ? '' : saIsEn()
+    ? 'Send the message in WhatsApp, then return here to confirm. Only confirmation records the date.'
+    : 'Invia il messaggio su WhatsApp, poi torna qui per confermare. La data si registra solo alla conferma.');
+}
+
+function whatsAppLaunchFailed() {
+  if (whatsAppDraft?.saving || whatsAppDraft?.stale) return;
+  resetWhatsAppConfirmation();
+  waFeedback(saIsEn() ? 'Could not open WhatsApp. Check the number and try again.' : 'Impossibile aprire WhatsApp. Controlla il numero e riprova.', true);
+}
+
+async function openWhatsAppModal(repairId, expectReady = false) {
+  if (!clearWhatsAppDraft()) return;
+  const version = whatsappVersion;
+  const en = saIsEn();
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(repairId));
-    if (!res.ok) return;
     const r = await res.json();
-
-    let phone = (r.mobile || r.phone || '').replace(/\D/g, '');
-    if (phone.length === 10 && !phone.startsWith('39')) {
-      phone = '39' + phone;
+    if (version !== whatsappVersion) return;
+    const ready = r.state_id === 600;
+    if ((expectReady && !ready) || (ready && !r.pickup_token)) {
+      BirdeskWorkspace.notify(en ? 'Check the current ticket status before sending a pickup notice.' : 'Verifica lo stato aggiornato della scheda prima di inviare l’avviso di ritiro.', 'error');
+      loadRepairs();
+      return;
     }
-
-    const due = (r.total_amount - r.advance_amount).toFixed(2);
-    let tmpl = meta.shop.sms_text || 'Gentile [NOME], la informiamo che la sua riparazione #[ID_RPR_NO] ([MODEL]) è pronta per il ritiro. Saldo dovuto: €[DUE]. [SHOP]';
-
-    let msg = tmpl
-      .replace(/\[NOME\]/gi, r.customer_name || 'Cliente')
-      .replace(/\[ID_RPR_NO\]/gi, `${r.number}/${r.year}`)
-      .replace(/\[MODEL\]/gi, r.model || 'dispositivo')
-      .replace(/\[DUE\]/gi, due)
-      .replace(/\[SHOP\]/gi, meta.shop.name || '');
-
-    document.getElementById('waPhone').value = '+' + phone;
-    document.getElementById('waMsg').value = msg;
+    const mobile = (r.mobile || '').trim() || (r.phone || '').trim();
+    const phone = normalizeWhatsAppPhone(mobile);
+    const ticket = `${r.number}/${r.year}`;
+    const fields = {
+      NOME: r.customer_name || (en ? 'Customer' : 'Cliente'),
+      ID_RPR_NO: ticket,
+      MODEL: r.model || (en ? 'device' : 'dispositivo'),
+      DUE: Math.max(0, (r.total_amount || 0) - (r.advance_amount || 0))
+        .toLocaleString(en ? 'en-GB' : 'it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }),
+      SHOP: meta.shop.name || ''
+    };
+    const pickupTemplate = en
+      ? 'Dear [NOME], your device [MODEL] (#[ID_RPR_NO]) is ready for collection. Balance due €[DUE]. [SHOP]'
+      : 'Gentile [NOME], la informiamo che la sua riparazione #[ID_RPR_NO] ([MODEL]) è pronta per il ritiro. Saldo dovuto €[DUE]. [SHOP]';
+    const generalTemplate = en
+      ? 'Hello [NOME], we are contacting you about ticket #[ID_RPR_NO] ([MODEL]). [SHOP]'
+      : 'Buongiorno [NOME], la contattiamo per la scheda #[ID_RPR_NO] ([MODEL]). [SHOP]';
+    // Older databases may still contain the original, ready-only seed text.
+    const savedTemplate = (meta.shop.sms_text || '').trim();
+    const template = !ready && savedTemplate === 'La riparazione è pronta per il ritiro.'
+      ? generalTemplate : savedTemplate || (ready ? pickupTemplate : generalTemplate);
+    const message = template.replace(/\[(NOME|ID_RPR_NO|MODEL|DUE|SHOP)\]/gi, (_, key) => fields[key.toUpperCase()]);
+    const reminder = ready && !!r.pickup_notified_at;
+    whatsAppDraft = { id: repairId, ready, token: r.pickup_token, reminder };
+    document.getElementById('waTicket').textContent = `#${ticket} · ${fields.NOME}`;
+    document.getElementById('waPhone').value = phone ? '+' + phone : mobile;
+    document.getElementById('waMsg').value = message;
+    const notice = document.getElementById('waNotice');
+    notice.hidden = !ready;
+    if (ready) notice.innerHTML = pickupInfo(r) + (reminder
+      ? (en ? '<br>A reminder does not restart the 90 days.' : '<br>Il sollecito non fa ripartire i 90 giorni.')
+      : '');
+    resetWhatsAppConfirmation();
     openModal('waModal');
-  } catch (e) {
-    console.warn('SmartAssist request failed:', e.message);
+  } catch {
+    // BirdeskAuth already reports authorization or connection errors.
   }
 }
 
 function sendWhatsApp() {
-  const phone = document.getElementById('waPhone').value.replace(/\D/g, '');
+  const draft = whatsAppDraft;
+  if (draft?.saving || draft?.stale) return;
+  resetWhatsAppConfirmation();
+  const phone = normalizeWhatsAppPhone(document.getElementById('waPhone').value);
   const msg = document.getElementById('waMsg').value;
   if (!phone) {
-    alert(saTr('wa_invalid_phone', 'Numero cellulare non valido.'));
+    waFeedback(saTr('wa_invalid_phone', 'Numero cellulare non valido.'), true);
+    document.getElementById('waPhone').focus();
+    return;
+  }
+  if (!msg.trim()) {
+    waFeedback(saIsEn() ? 'Enter a message.' : 'Inserisci un messaggio.', true);
+    document.getElementById('waMsg').focus();
     return;
   }
   const url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
-  window.open(url, '_blank', 'noopener,noreferrer');
-  closeModal('waModal');
+  if (url.length > 2000) {
+    waFeedback(saIsEn() ? 'Shorten the message and try again.' : 'Riduci il testo del messaggio e riprova.', true);
+    return;
+  }
+  try {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  } catch {
+    whatsAppLaunchFailed();
+    return;
+  }
+  if (!draft?.ready) {
+    closeModal('waModal');
+    return;
+  }
+  // With noopener, window.open can return null even when successful. An
+  // explicit operator confirmation is the only signal recorded by the API.
+  draft.opened = true;
+  document.getElementById('waConfirm').hidden = false;
+  waFeedback(saIsEn() ? 'Did you send the message? Confirm only after sending it. Otherwise cancel.' : 'Hai inviato il messaggio? Conferma solo dopo l’invio, altrimenti annulla.');
+}
+
+async function confirmPickupNotice() {
+  const draft = whatsAppDraft;
+  if (!draft?.ready || !draft.token || !draft.opened || draft.saving || draft.stale) return;
+  const en = saIsEn();
+  draft.saving = true;
+  const controls = ['waPhone', 'waMsg', 'waOpen', 'waConfirm'].map(id => document.getElementById(id));
+  controls.forEach(control => { control.disabled = true; });
+  waFeedback(en ? 'Saving notice…' : 'Registrazione avviso…');
+  try {
+    const response = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(draft.id) + '/pickup-notice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pickup_token: draft.token }),
+      signal: globalThis.AbortSignal?.timeout?.(15000)
+    });
+    const data = await response.json();
+    if (draft !== whatsAppDraft) return;
+    const date = data.pickup_last_notified_at || data.pickup_notified_at;
+    if (!date) throw new Error('Missing notice date');
+    draft.saving = false;
+    closeModal('waModal');
+    const label = draft.reminder ? (en ? 'Reminder recorded' : 'Sollecito registrato') : (en ? 'Notice recorded' : 'Avviso registrato');
+    BirdeskWorkspace.notify(`${label} · ${BirdeskCore.dateTime(date)}`);
+    await loadRepairs();
+  } catch (error) {
+    if (draft !== whatsAppDraft) return;
+    draft.saving = false;
+    if (error.status === 409 || error.status === 404) {
+      draft.stale = true;
+      document.getElementById('waConfirm').hidden = true;
+      waFeedback(en ? 'This ticket has changed. Close this window and check its notice history before trying again.' : 'La scheda è cambiata. Chiudi questa finestra e verifica gli avvisi registrati prima di riprovare.', true);
+    } else {
+      controls.forEach(control => { control.disabled = false; });
+      waFeedback(en ? 'Save not confirmed. Check the ticket or retry confirmation without sending the message again.' : 'Registrazione non confermata. Controlla la scheda o riprova la conferma senza inviare di nuovo il messaggio.', true);
+    }
+    await loadRepairs();
+  }
 }
 
 // Shop Settings Modal

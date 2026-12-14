@@ -8,12 +8,13 @@ const root=path.join(__dirname,'..');
 const source=file=>readFileSync(path.join(root,file),'utf8');
 function dom(){
  const nodes=new Map();
- function node(key){if(!nodes.has(key))nodes.set(key,{value:'',type:'text',required:false,disabled:false,hidden:false,textContent:'',innerHTML:'',style:{},listeners:{},classList:{add(){},remove(){},toggle(){}},addEventListener(e,fn){this.listeners[e]=fn;},replaceChildren(){this.innerHTML='';},append(){},appendChild(){},focus(){},reset(){},setAttribute(){},querySelector(){return node(key+'-query');},querySelectorAll(){return[];}});return nodes.get(key);}
+ function node(key){if(!nodes.has(key))nodes.set(key,{value:'',type:'text',required:false,disabled:false,hidden:false,textContent:'',innerHTML:'',style:{},dataset:{},listeners:{},classList:{add(){},remove(){},toggle(){}},addEventListener(e,fn){this.listeners[e]=fn;},replaceChildren(){this.innerHTML='';},append(){},appendChild(){},focus(){},reset(){},setAttribute(){},scrollIntoView(){},querySelector(){return node(key+'-query');},querySelectorAll(){return[];}});return nodes.get(key);}
  return {nodes,node,document:{getElementById:node,querySelector:node,querySelectorAll:()=>[],addEventListener(){},createElement:()=>node('created'),activeElement:node('active')}};
 }
 function appEnv(handler){
  const d=dom(),calls=[];
  const context={...d,document:d.document,BirdeskCore:C,BirdeskWorkspace:{openModal:id=>calls.push({modal:id}),closeModal:id=>calls.push({close:id}),switchView(){}},BirdeskAuth:{fetch:async(url,options={})=>{calls.push({url,...options});const data=handler?handler(url,options):url.endsWith('/stats')?{}:url.includes('?q=')?[]:{id:'QA-R1',number:1,year:2026,customer_name:'Cliente QA',mobile:'0000000000',device_category:'Computer',total_amount:100,advance_amount:10,quote_amount:100};return{ok:true,json:async()=>data};}},console:{warn(){},error(){}},alert:message=>calls.push({alert:message}),confirm:()=>true,setTimeout,clearTimeout,Option:function(text,value){return{text,value};}};
+ context.URLSearchParams=URLSearchParams;
  context.window=context;context.window.open=(url,target,features)=>calls.push({windowUrl:url,target,features});
  vm.createContext(context);vm.runInContext(source('app.js'),context);return{context,calls,...d};
 }
@@ -133,9 +134,12 @@ test('wizard rejects incomplete records without writing',async()=>{
  const env=appEnv();await env.context.submitWizard(formEvent());assert.equal(env.calls.filter(c=>c.method==='POST').length,0);assert.ok(env.calls.some(c=>c.alert));
 });
 test('editing a repair preserves existing fields and exposes serial, accessories, phone and return notes',async()=>{
- const env=appEnv();vm.runInContext("currentRepair = {id:'QA-R1',customer_id:'QA-C01',tracking_code:'TRK-QA',created_at:'2026-12-01',unknown_future_field:'keep'};",env.context);
+ const env=appEnv();vm.runInContext("currentRepair = {id:'QA-R1',customer_id:'QA-C01',tracking_code:'TRK-QA',created_at:'2026-12-01',unknown_future_field:'keep',pickup_token:'fixture',pickup_notified_at:null,pickup_last_notified_at:null,pickup_overdue:false};",env.context);
  fill(env,{edId:'QA-R1',edState:'600',edName:'Cliente QA',edCustomerType:'Privato',edMobile:'0000000000',edEmail:'qa@example.test',edPhone:'0000000001',edSerial:'SER-UPDATED',edAccessories:'Borsa',edReturnNotes:'Restituito al banco',edQuote:'150.00',edDeviceCategory:'Computer',edBrand:'Marca QA',edModel:'Modello QA',edPin:'PIN-QA',edBackup:'Backup',edDefect:'Guasto',edResolution:'Riparato',edTotal:'145.25',edAdvance:'20.25'});
  await env.context.submitEdit(formEvent());const call=env.calls.find(c=>c.method==='PUT'),p=JSON.parse(call.body);assert.equal(p.customer_id,'QA-C01');assert.equal(p.tracking_code,'TRK-QA');assert.equal(p.unknown_future_field,'keep');assert.equal(p.return_notes,'Restituito al banco');assert.equal(p.serial,'SER-UPDATED');assert.equal(p.quote_amount,150);assert.equal(p.state_id,600);assert.equal(p.total_amount,145.25);
+ assert.ok(!Object.keys(p).some(key=>key.startsWith('pickup_')));
+ assert.equal(env.node('pickupNow').dataset.id,'QA-R1');
+ assert.equal(env.calls.some(c=>c.method==='POST'||c.windowUrl),false);
 });
 test('customer selection uses exact identity and all available contact fields',()=>{
  const env=appEnv(()=>({exists:false}));env.context.selectCustomerFromDropdown({id:'QA-C2',name:'Azienda QA',mobile:'0000000000',phone:'0000000001',email:'qa@example.test',city:'Città QA',vat_no:'00000000000',customer_type:'Azienda'});
@@ -151,6 +155,22 @@ test('deleting requires a user confirmation; cancellation is a no-op',async()=>{
 });
 test('WhatsApp opens an encoded draft with no opener; it never sends automatically',()=>{
  const env=appEnv();fill(env,{waPhone:'+390000000000',waMsg:'Nota QA & dettaglio <test>'});env.context.sendWhatsApp();const call=env.calls.find(c=>c.windowUrl);assert.equal(call.windowUrl,'https://wa.me/390000000000?text=Nota%20QA%20%26%20dettaglio%20%3Ctest%3E');assert.equal(call.features,'noopener,noreferrer');
+});
+test('WhatsApp preserves international prefixes and distinguishes Italian mobile numbers beginning with 39',()=>{
+ const {context}=appEnv();
+ for(const raw of ['3900000000','+39 390 000 0000','0039 390 000 0000','393900000000']){
+  assert.equal(context.normalizeWhatsAppPhone(raw),'393900000000');
+ }
+ assert.equal(context.normalizeWhatsAppPhone('+44 7700 900000'),'447700900000');
+ for(const invalid of ['', '+', '123'])assert.equal(context.normalizeWhatsAppPhone(invalid),'');
+});
+test('invalid WhatsApp drafts never leave the workspace',()=>{
+ for(const [phone,message] of [['123','Avviso'],['+393900000000','   '],['+393900000000','è'.repeat(350)]]){
+  const env=appEnv();fill(env,{waPhone:phone,waMsg:message});
+  env.context.sendWhatsApp();
+  assert.ok(env.node('waFeedback').textContent.trim());
+  assert.equal(env.calls.some(c=>c.windowUrl||c.method==='POST'),false);
+ }
 });
 test('public legacy tracking requires full mobile parameter and exposes generic failure',()=>{
  const js=source('track.js'),html=source('track.html');assert.ok(html.includes('id="trackPhone"'));assert.ok(js.includes("JSON.stringify({ code: input, phone })"));assert.ok(js.includes("method: 'POST'"));assert.ok(!js.includes("'?phone='"));assert.ok(js.includes('Codice o recapito non valido'));assert.doesNotMatch(js,/resPin|\.pin\b/);
@@ -238,6 +258,20 @@ test('repairs query sends name, phone, limit=25 default, selectable 50/100, and 
  await context.loadRepairs();
  assert.ok(calls.at(-1).includes('limit=100'));
  assert.ok(d.node('repairsTableBody').innerHTML.includes('0565111222'));
+ for(const pickup of ['pending','overdue']){
+  d.node('stateFilter').value='pickup-'+pickup;
+  await context.loadRepairs();
+  const query=new URL(calls.at(-1),'https://example.invalid').searchParams;
+  assert.equal(query.get('pickup'),pickup);
+  assert.equal(query.has('state'),false);
+  assert.equal(query.get('offset'),'0');
+  assert.equal(query.get('limit'),'100');
+  assert.equal(query.get('name'),'Mario Rossi');
+  context.changeRepairsPage(1);
+  await new Promise(r=>setImmediate(r));
+  assert.ok(calls.at(-1).includes('pickup='+pickup));
+  assert.ok(calls.at(-1).includes('offset=100'));
+ }
 });
 
 test('customers use filtered server totals, jump directly to a page and reset every filter',async()=>{
