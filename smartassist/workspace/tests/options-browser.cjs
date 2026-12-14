@@ -78,6 +78,7 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       window.__BIRDESK_TECHNICIAN__ = true;
       window.technicianActions = [];
       window.serviceActions = [];
+      window.chrome ??= {};
       window.chrome.webview = new EventTarget();
       window.chrome.webview.postMessage = raw => {
         const message = JSON.parse(raw);

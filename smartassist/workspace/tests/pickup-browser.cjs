@@ -26,6 +26,7 @@ module.exports = async function pickupBrowser({context, base, check}) {
   const filter = value => el('#stateFilter').selectOption('pickup-'+value);
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
+    window.chrome ??= {};
     window.chrome.webview = new EventTarget();
     window.chrome.webview.postMessage = () => {};
     window.drafts = [];

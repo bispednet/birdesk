@@ -37,6 +37,9 @@ jobs:
           python3 -m pip install -r scripts/requirements.txt
       - name: Build native runtime bundle
         run: |
+          # setup-python exports paths to its own libraries. The native builder
+          # checks the system packages and must resolve them without overrides.
+          unset PKG_CONFIG_PATH LD_LIBRARY_PATH
           scripts/build-native-server.sh --check
           scripts/build-native-server.sh --output .qa/native-bundle --jobs 2
       - name: Frontend regression gates

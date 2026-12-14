@@ -85,9 +85,9 @@ jobs:
           "VS2022_INSTALLATION=$VsDirectory" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $Inno = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
           if (-not (Test-Path -LiteralPath $Inno)) { throw 'The Windows runner must provide Inno Setup 6.3+.' }
-          $InnoVersion = (Get-Item -LiteralPath $Inno).VersionInfo.FileVersion
-          if ($InnoVersion -notmatch '^(\d+\.\d+\.\d+)' -or [Version]$Matches[1] -lt [Version]'6.3.0') { throw 'Inno Setup 6.3+ is required.' }
-          Write-Output "Inno Setup: $InnoVersion"
+          # The native builder checks the compiler banner when ISCC.exe lacks
+          # a usable file version, and enforces 6.3+ in both check and build.
+          Write-Output "Inno Setup compiler $Inno"
           cmake --version
           if ($LASTEXITCODE -ne 0) { throw 'CMake is unavailable.' }
 

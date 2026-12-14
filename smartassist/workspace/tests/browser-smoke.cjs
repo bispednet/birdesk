@@ -221,6 +221,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
    },true);
    document.addEventListener('submit',event=>{
     if(event.target.id==='loginForm'&&document.getElementById('username')?.value==='Fixture technician'){
+      window.chrome ??= {};
       window.chrome.webview=new EventTarget();
       window.chrome.webview.postMessage=()=>{};
     }
@@ -328,6 +329,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     await desktop.addInitScript(()=>{
      // First launch without any preloaded flags. Wait for the real host
      // capability reply before attempting the first operator pairing.
+     window.chrome ??= {};
      window.chrome.webview=new EventTarget();
      window.pairCount=0;window.clearCount=0;
      window.chrome.webview.postMessage=message=>{

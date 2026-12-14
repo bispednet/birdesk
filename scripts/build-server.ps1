@@ -41,6 +41,9 @@ function Set-BuildEnvironment([string]$Name, [string]$Value) {
 }
 
 function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
+    # The version macros below use the original Windows quoting convention.
+    # Limit legacy argument processing to MSVC and the resource compiler.
+    if ($Executable -in @('rc.exe','cl.exe')) { $PSNativeCommandArgumentPassing = 'Legacy' }
     & $Executable @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($Executable)) failed (exit $LASTEXITCODE)." }
 }
