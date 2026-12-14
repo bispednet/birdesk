@@ -838,8 +838,8 @@ async function openDoubleReceipt(repairId) {
     const money = n => BirdeskCore.money(Math.round(Number(n || 0) * 100));
     const due = Math.round(Number(r.total_amount || 0) * 100) - Math.round(Number(r.advance_amount || 0) * 100);
     const terms = en
-      ? 'Please collect your device within 90 days of notification that the work is complete. Bring this receipt when you collect it.'
-      : 'Si invita al ritiro entro 90 giorni dall’avviso di fine intervento. Per il ritiro presentare questa ricevuta.';
+      ? 'Collect within 90 days of receiving the completion notice.'
+      : 'Ritiro entro 90 giorni dall’avviso di fine intervento.';
     const ticketHeader = `<div class="doc-number">
       <div class="doc-ticket">${ticket}</div>
       <div class="doc-date">${en ? 'Checked in' : 'Accettato il'} ${date} · ${type}</div>
@@ -895,7 +895,7 @@ async function openDoubleReceipt(repairId) {
             <div>${en ? 'Balance' : 'Saldo'} <b>${BirdeskCore.money(due)}</b></div>
           </div>
           ${barcode}
-          <div class="doc-signature">${en ? 'Customer signature' : 'Firma del cliente'}</div>
+          <div class="doc-signature">${en ? 'Customer signature for acceptance' : 'Firma del cliente per accettazione'}</div>
         </div>
       </section>
       <div class="cut-line" aria-hidden="true"><span>✂ ${en ? 'Customer copy' : 'Copia cliente'}</span></div>

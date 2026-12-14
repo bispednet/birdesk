@@ -97,10 +97,9 @@ async function run() {
         assert.equal((await copy.textContent()).includes('pin-demo!49'),!hide);
       }
       assert.match(await lab.textContent(),/127[,.]50/);
-      assert.match(await client.textContent(),/90 giorni dall’avviso di fine intervento/);
-      assert.match(await client.textContent(),/Per il ritiro presentare questa ricevuta/);
+      assert.equal(await client.locator('.doc-terms').textContent(),'Ritiro entro 90 giorni dall’avviso di fine intervento.');
       assert.doesNotMatch(await client.textContent(),/RAEE|firma/i);
-      assert.equal(await lab.locator('.doc-signature').textContent(),'Firma del cliente');
+      assert.equal(await lab.locator('.doc-signature').textContent(),'Firma del cliente per accettazione');
       assert.doesNotMatch(await lab.textContent(),/Firma del laboratorio/i);
       assert.doesNotMatch(await client.textContent(),/127[,.]50|26[,.]40|€|preventivo|acconto|saldo/i);
       const code=await client.locator('.doc-track .doc-code').first().textContent();
@@ -115,12 +114,15 @@ async function run() {
         const box=selector=>document.querySelector('#doubleReceiptContent '+selector).getBoundingClientRect();
         const height=selector=>box(selector).height;
         const a=height('.receipt-lab'),b=height('.receipt-customer');
+        const terms=document.querySelector('#doubleReceiptContent .doc-terms');
         const signature=box('.doc-signature');
         return {a,b,notes:height('.notes-lines'),scale:getComputedStyle(document.body).zoom,
+          termsFit:terms.scrollHeight<=terms.clientHeight+1 && box('.doc-terms').bottom<=box('.receipt-customer').bottom+1,
           aboveCut:signature.bottom<=box('.cut-line').top,
-          clear:signature.left>=box('.receipt-lab .doc-barcode').right && signature.top-box('.notes-lines').bottom>=38};
+          clear:signature.left>=box('.receipt-lab .doc-barcode').right && signature.top-box('.notes-lines').bottom>=56};
       });
-      assert.ok(size.a>size.b && size.notes>185);
+      const mm=96/25.4;
+      assert.ok(size.b<=66*mm && size.notes>=85*mm && size.termsFit);
       assert.ok(size.aboveCut && size.clear);
       assert.equal(Number(size.scale),1);
       if(printedHeight)assert.equal(size.a+size.b,printedHeight);
@@ -257,6 +259,8 @@ async function run() {
     assert.equal((await pickups('pending')).length,0);
     assert.equal((await pickups('overdue')).length,0);
     await ui('#securityButton').click();
+    await ui('#accountSecurity').click();
+    await ui('[data-opt-pane="account"]:visible').waitFor();
     for(const tab of ['general','users','archive','audit','account']){
       console.log('Open tab',tab);
       await ui('[data-opt-tab="'+tab+'"]').click();
@@ -281,7 +285,8 @@ async function run() {
     await ui('#username').waitFor();
     assert.equal(await ui('#loginRemember').isChecked(),false);
     await login(second);
-    await ui('#logoutButton').click();
+    await ui('#securityButton').click();
+    await ui('#accountLogout').click();
     await ui('#username').waitFor();
     console.log('Restart test process and verify stored settings');
     await stop();
@@ -327,7 +332,7 @@ async function run() {
     console.log('Reprint synthetic ticket after restarting');
     await ui('#repairsTableBody [data-action="receipt"]').click();
     await checkReceipt(true);
-    await ui('#securityButton').click();
+    await ui('#optionsButton').click();
     await ui('[data-opt-tab="general"]').click();
     await page.waitForFunction(value=>document.getElementById('optShopName')?.value===value,shop);
     assert.equal(await ui('#optPrintCredentials').isChecked(),false);

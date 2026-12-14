@@ -217,6 +217,7 @@ window.BirdeskAuth = (function () {
   });
 
   function showLogin(reason = '') {
+    if (authenticated && isDesktopApp()) postDesktopMessage({ type: 'session-ended' });
     epoch++; csrf = null; user = null; challenge = ''; authenticated = false;
     syncDesktopClass();
     window.BirdeskWorkspace?.suspend();
@@ -440,6 +441,7 @@ window.BirdeskAuth = (function () {
     document.getElementById('authScreen').hidden = true;
     document.getElementById('authScreen').replaceChildren();
     document.getElementById('workspace').hidden = false;
+    if (isDesktopApp()) postDesktopMessage({ type: 'session-active' });
     await BirdeskWorkspace.start(user);
   }
 

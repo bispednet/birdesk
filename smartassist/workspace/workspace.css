@@ -178,9 +178,22 @@ h1,h2,h3,.workspace-heading h1,.connect-card h2,.auth-story h1,.auth-form-card h
 .workspace-nav .nav-tab-btn{color:var(--text-secondary)}
 .workspace-nav .nav-tab-btn.active{color:var(--c-acc);border-bottom-color:var(--primary)}
 .nav-count{background:var(--primary-light);color:var(--primary)}
-.account-chip{color:var(--text-primary)}
+.account-dropdown{position:relative}
+.account-chip{color:var(--text-primary);border-radius:8px;min-height:36px}
+.account-chip #userName{max-width:16ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.account-chip svg{flex:none;color:var(--text-secondary)}
+.account-chip[aria-expanded=true] svg{transform:rotate(180deg)}
+.account-chip:hover>span:first-child,.account-chip[aria-expanded=true]>span:first-child{border-color:var(--primary)}
 .account-chip>span:first-child{background:var(--c-surface-alt);border-color:var(--border);color:var(--c-acc)}
-.account-chip>span:last-child{color:var(--text-muted)}
+.account-menu{position:absolute;inset:calc(100% + 8px) 0 auto auto;z-index:1;width:min(254px,calc(100cqw - 38px));padding:6px;border-radius:12px;border:1px solid var(--border);background:var(--bg-secondary);box-shadow:0 10px 32px rgb(0 0 0 / 23%)}
+.account-menu button{display:flex;gap:10px;align-items:flex-start;width:100%;padding:12px;text-align:left;background:transparent;color:var(--text-primary);border:0;border-radius:7px;font:600 14px/1.35 var(--font-sans);cursor:pointer}
+.account-menu button:hover,.account-menu button:focus-visible{background:var(--c-surface-alt)}
+.account-menu button:focus-visible,.account-chip:focus-visible{outline:2px solid var(--text-primary);outline-offset:-2px}
+.account-menu button svg{flex:none}
+.account-menu button+button{position:relative;margin-top:5px}
+.account-menu button+button::before{content:"";position:absolute;top:-3px;left:8px;right:8px;height:1px;background:var(--border)}
+.account-menu small{display:none;color:var(--text-secondary);font:400 12px/1.4 var(--font-sans);margin-top:4px}
+.desktop-app .account-menu small{display:block}
 .workspace-banner{background:var(--c-surface-alt);border-bottom:1px solid var(--border);color:var(--text-muted)}
 .workspace-banner>span:first-child{color:var(--text-secondary)}
 .workspace-banner .text-button{color:var(--text-secondary)}
@@ -602,6 +615,7 @@ html[data-theme="light"] #reportsView{--lab-a:#2559b6;--lab-b:#04795f}
 }
 @container surface (max-width:960px) {
   .account-chip span:not(:first-child){display:none}
+  .account-chip{gap:4px}
 }
 @container surface (max-width:570px) {
   .workspace-account{gap:7px}

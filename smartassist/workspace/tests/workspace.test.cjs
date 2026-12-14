@@ -74,9 +74,11 @@ test('only the workshop keeps a customer signature and each copy has the complet
      assert.doesNotMatch(copy,/Firma del laboratorio|Received by|RAEE|WEEE/);
    }
    assert.equal((lab.match(/class="doc-signature"/g)||[]).length,1);
-   assert.ok(lab.includes(lang==='it'?'Firma del cliente':'Customer signature'));
+   assert.ok(lab.includes(lang==='it'?'Firma del cliente per accettazione':'Customer signature for acceptance'));
    assert.doesNotMatch(customer,/firma|signature/i);
-   assert.match(customer,lang==='it'?/90 giorni dall’avviso di fine intervento/:/90 days of notification/);
+   assert.equal(customer.match(/class="doc-terms">([^<]+)</)?.[1],lang==='it'
+     ? 'Ritiro entro 90 giorni dall’avviso di fine intervento.'
+     : 'Collect within 90 days of receiving the completion notice.');
  }
 });
 test('earlier case-sensitive tracking codes preserve lower case and include Code 128-B start, checksum and stop',()=>{

@@ -51,6 +51,7 @@ constexpr UINT WM_APP_READY_PROBE = WM_APP + 10;
 constexpr UINT WM_APP_SERVICE_DONE = WM_APP + 11;
 constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 12;
 constexpr UINT WM_APP_BIRDESK_LAUNCH_FAILED = WM_APP + 13;
+constexpr UINT WM_APP_CREDENTIAL_CLEAR_FAILED = WM_APP + 14;
 constexpr UINT_PTR kSvcRefreshTimerId = 1;
 
 // The workspace print stylesheet displays only the active A4 receipt.
@@ -109,6 +110,7 @@ ICoreWebView2Controller* g_controller = nullptr;
 ICoreWebView2* g_webview = nullptr;
 bool g_darkTheme = true;
 bool g_appLoaded = false;
+bool g_accountActive = false;
 bool g_probeRunning = false;
 bool g_serviceActionBusy = false;
 // NavigateToString uses about:blank. Only the current, host-generated recovery
@@ -330,7 +332,9 @@ bool LoadDesktopCredentials(std::wstring& outUser, std::wstring& outPass) {
 }
 
 void ClearDesktopCredentials() {
-    CredDeleteW(kCredTarget, CRED_TYPE_GENERIC, 0);
+    if (!CredDeleteW(kCredTarget, CRED_TYPE_GENERIC, 0) && GetLastError() != ERROR_NOT_FOUND) {
+        PostMessageW(g_hwndMain, WM_APP_CREDENTIAL_CLEAR_FAILED, 0, 0);
+    }
 }
 
 #include "technician_workspace.h"
@@ -1105,6 +1109,15 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
             }),
         &tok);
 
+    // Reset on a new document, including F5. A cancelled external launch
+    // leaves the current document and its account menu untouched.
+    g_webview->add_ContentLoading(
+        MakeComCallback<ICoreWebView2ContentLoadingEventHandler, ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*>(
+            [](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*) -> HRESULT {
+                g_accountActive = false;
+                return S_OK;
+            }),
+        &tok);
     g_webview->add_ContainsFullScreenElementChanged(
         MakeComCallback<ICoreWebView2ContainsFullScreenElementChangedEventHandler, ICoreWebView2*, IUnknown*>(
             [](ICoreWebView2* sender, IUnknown*) -> HRESULT {
@@ -1207,6 +1220,9 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
                     } else if (type == "open-external") {
                         std::wstring u = Utf8ToWide(ExtractJsonStringField(json, "url"));
                         LaunchBirdeskUri(sender, u);
+                    } else if (type == "session-active" || type == "session-ended") {
+                        // Only a menu hint. The workspace owns the session and its logout.
+                        if (IsTrustedSmartAssistOrigin(sender)) g_accountActive = type == "session-active";
                     } else if (type == "creds-save") {
                         if (IsTrustedSmartAssistOrigin(sender)) {
                             std::wstring uname = Utf8ToWide(ExtractJsonStringField(json, "username"));
@@ -1337,7 +1353,8 @@ void BuildMainMenu(HWND hwnd) {
     AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(fileMenu, MF_STRING, IDM_FILE_RELOAD, L"&Ricarica\tF5");
     AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_EXIT, L"&Esci\tAlt+F4");
+    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_LOGOUT, L"&Esci dall\u2019account");
+    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_EXIT, L"&Chiudi SmartAssist\tAlt+F4");
 
     HMENU viewMenu = CreatePopupMenu();
     AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_REPAIRS, L"&Interventi");
@@ -1434,6 +1451,12 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             mmi->ptMinTrackSize.y = 640;
             return 0;
         }
+        case WM_INITMENUPOPUP:
+            if (!HIWORD(lParam) && LOWORD(lParam) == 0) {
+                EnableMenuItem(reinterpret_cast<HMENU>(wParam), IDM_FILE_LOGOUT,
+                    MF_BYCOMMAND | (g_accountActive && g_appLoaded ? MF_ENABLED : MF_GRAYED));
+            }
+            break;
         case WM_COMMAND: {
             if ((g_waitUntil || g_technician) && !RestoreWorkspace(LOWORD(wParam) == kSeparateTechnician)) return 0;
             if (LOWORD(wParam) == kReturnToStore || LOWORD(wParam) == kSeparateTechnician) return 0;
@@ -1445,6 +1468,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 case IDM_FILE_RELOAD:
                     if (g_appLoaded && g_webview) g_webview->Reload();
                     else StartReadinessProbe(5000);
+                    break;
+                case IDM_FILE_LOGOUT:
+                    if (g_accountActive && IsTrustedSmartAssistOrigin(g_webview)) {
+                        ExecWebScript(L"if (window.BirdeskAuth?.user) window.BirdeskAuth.logout();");
+                    }
                     break;
                 case IDM_FILE_EXIT: PostMessageW(hwnd, WM_CLOSE, 0, 0); break;
                 case IDM_VIEW_REPAIRS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('repairs');"); break;
@@ -1501,6 +1529,12 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             } else {
                 NavigateToRecoveryScreen(L"Servizio arrestato. Puoi riavviarlo da questa schermata.");
             }
+            return 0;
+        case WM_APP_CREDENTIAL_CLEAR_FAILED:
+            MessageBoxW(hwnd,
+                L"Windows non ha potuto rimuovere le credenziali salvate. L'accesso automatico potrebbe restare attivo. "
+                L"Verifica le credenziali di SmartAssist in Gestione credenziali di Windows prima di lasciare la postazione.",
+                L"SmartAssist", MB_OK | MB_ICONWARNING);
             return 0;
         case WM_APP_BIRDESK_LAUNCH_FAILED:
             MessageBoxW(hwnd,

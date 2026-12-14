@@ -676,6 +676,70 @@ window.BirdeskWorkspace = (function () {
     }
   }
 
+  function closeAccountMenu(restoreFocus = false) {
+    const menu = byId('accountMenu');
+    if (!menu || menu.hidden) return;
+    menu.hidden = true;
+    const trigger = byId('securityButton');
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus();
+  }
+
+  function initAccountMenu() {
+    const trigger = byId('securityButton'), menu = byId('accountMenu');
+    const logout = byId('accountLogout');
+    if (document.documentElement.classList.contains('desktop-app')) {
+      logout.setAttribute('aria-describedby', 'accountLogoutHint');
+    }
+    const items = [...menu.querySelectorAll('[role="menuitem"]')];
+    const open = index => {
+      trigger.setAttribute('aria-expanded', 'true');
+      menu.hidden = false;
+      items.at(index).focus();
+    };
+    trigger.addEventListener('click', () => menu.hidden ? open(0) : closeAccountMenu(true));
+    trigger.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      open(event.key === 'ArrowDown' ? 0 : -1);
+    });
+    menu.addEventListener('keydown', event => {
+      if (event.key === 'Tab') {
+        // Let normal tabbing continue from the button that opened the menu.
+        closeAccountMenu(true);
+        return;
+      }
+      const current = items.indexOf(document.activeElement);
+      let next;
+      switch (event.key) {
+        case 'Escape':
+          event.preventDefault();
+          event.stopPropagation();
+          closeAccountMenu(true);
+          return;
+        case 'ArrowDown': next = (current + 1) % items.length; break;
+        case 'ArrowUp': next = current - 1; break;
+        case 'Home': next = 0; break;
+        case 'End': next = -1; break;
+        default: return;
+      }
+      event.preventDefault();
+      items.at(next).focus();
+    });
+    const dismissOutside = event => {
+      if (!menu.hidden && !trigger.parentElement.contains(event.target)) closeAccountMenu();
+    };
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('focusin', dismissOutside);
+    window.addEventListener('blur', () => closeAccountMenu());
+    byId('accountSecurity').addEventListener('click', () => {
+      closeAccountMenu(true);
+      openOptionsTab('account');
+      byId('securityView').querySelector('[data-opt-tab="account"]')?.focus();
+    });
+    logout.addEventListener('click', () => BirdeskAuth.logout());
+  }
+
   function initShell() {
     renderRemoteShell();
     renderReportsShell();
@@ -685,7 +749,7 @@ window.BirdeskWorkspace = (function () {
     BirdeskAuth.bindPasswordToggle('resetToggleConfirm', 'resetPwConfirm');
     BirdeskCustomers.init();
     document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => switchView(button.dataset.view)));
-    byId('securityButton').addEventListener('click', () => switchView('security'));
+    initAccountMenu();
     byId('optionsButton')?.addEventListener('click', () => switchView('security'));
     byId('logoutButton').addEventListener('click', () => BirdeskAuth.logout());
     byId('refreshWorkspace').addEventListener('click', () => refreshCurrent());
@@ -745,6 +809,8 @@ window.BirdeskWorkspace = (function () {
   }
 
   function suspend() {
+    closeAccountMenu();
+    securityTab = 'general';
     resetHandover();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     releaseTechnician();
@@ -781,6 +847,7 @@ window.BirdeskWorkspace = (function () {
 
   function switchView(next) {
     if (!BirdeskAuth.authenticated) return;
+    closeAccountMenu();
     if (recoveryMustAcknowledge) { notify(isEn() ? 'Save the recovery codes and confirm before continuing.' : 'Salva i codici di recupero e conferma prima di proseguire.'); return; }
     if (enrollmentRequired()) next = 'security';
     if (!['repairs', 'customers', 'reports', 'remote', 'security'].includes(next)) return;

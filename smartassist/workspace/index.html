@@ -33,7 +33,23 @@
         <svg data-icon-moon width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
       </button>
       <button type="button" id="optionsButton" class="account-options-pill" data-i18n-title="nav_options" title="Opzioni"><span aria-hidden="true">⚙</span><span class="account-options-label" data-i18n="nav_options">Opzioni</span></button>
-      <button type="button" id="securityButton" class="account-chip"><span id="userInitial">B</span><span id="userName">Tecnico</span><span aria-hidden="true">⌄</span></button>
+      <div class="account-dropdown">
+        <span class="sr-only" id="accountMenuName" data-i18n="nav_account_menu">Menu account</span>
+        <button type="button" id="securityButton" class="account-chip" aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu" aria-labelledby="accountMenuName userName">
+          <span id="userInitial" aria-hidden="true">B</span><span id="userName">Tecnico</span>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="accountMenu" class="account-menu" role="menu" aria-labelledby="securityButton" hidden>
+          <button type="button" role="menuitem" tabindex="-1" id="accountSecurity">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
+            <span data-i18n="nav_account_security">Account e sicurezza</span>
+          </button>
+          <button type="button" role="menuitem" tabindex="-1" id="accountLogout" aria-labelledby="accountLogoutLabel">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6M10 12h11m-5-5 5 5-5 5"/></svg>
+            <span><span id="accountLogoutLabel" data-i18n="nav_account_logout">Esci dall’account</span><small id="accountLogoutHint" data-i18n="nav_logout_hint">Disattiva l’accesso automatico su questo PC.</small></span>
+          </button>
+        </div>
+      </div>
     </div>
   </header>
   <div class="workspace-banner"><span><span class="live-dot"></span><span id="serverStatus" data-i18n="connecting_store">Connessione al gestionale…</span></span><span id="shopNameHeader">SmartAssist</span><span id="shopTaglineHeader" data-i18n="shop_tagline_default">Assistenza, in un unico posto.</span><button type="button" id="logoutButton" class="text-button" data-i18n="nav_logout">Esci</button></div>

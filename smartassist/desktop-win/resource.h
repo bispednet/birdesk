@@ -6,6 +6,7 @@
 #define IDM_FILE_PRINT      1002
 #define IDM_FILE_RELOAD     1003
 #define IDM_FILE_EXIT       1004
+#define IDM_FILE_LOGOUT     1005
 
 #define IDM_VIEW_REPAIRS    1101
 #define IDM_VIEW_CUSTOMERS  1102

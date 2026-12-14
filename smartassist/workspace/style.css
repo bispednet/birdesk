@@ -476,8 +476,8 @@ input:focus, select:focus, textarea:focus {
   color: #ffecec;
 }
 
-/* One A4 sheet, with the upper two thirds for the bench. Absolute units keep
-   a consistent cut position and handwriting area regardless of screen zoom. */
+/* One A4 sheet. The compact customer slip keeps the full-width barcode.
+   The remaining height stays available for bench notes and handwriting. */
 .double-sheet-container {
   width: 194mm;
   margin: 0 auto;
@@ -487,7 +487,7 @@ input:focus, select:focus, textarea:focus {
   font: 8.5pt/1.2 Arial, Helvetica, sans-serif;
   letter-spacing: normal;
   display: grid;
-  grid-template-rows: 182mm 6mm 91mm;
+  grid-template-rows: 208mm 6mm 65mm;
 }
 .receipt-half {
   min-width: 0;
@@ -495,12 +495,14 @@ input:focus, select:focus, textarea:focus {
   grid-template-columns: minmax(0, 1fr);
 }
 .receipt-lab {
-  grid-template-rows: 14mm 16mm minmax(21mm,auto) 14mm 18mm 1fr 16mm;
+  grid-template-rows: 14mm 16mm minmax(21mm,auto) 14mm 18mm 1fr 21mm;
   gap: 2mm;
 }
 .receipt-customer {
-  grid-template-rows: 16mm 12mm 21mm 1fr 7mm;
-  gap: 1.5mm;
+  grid-template-rows: 13mm 12mm 16mm 1fr 6mm;
+  gap: 1mm;
+  font-size: 7.5pt;
+  line-height: 1.1;
 }
 .receipt-half > *,
 .receipt-half .doc-header > *,
@@ -588,7 +590,23 @@ input:focus, select:focus, textarea:focus {
   line-height: 1.13;
 }
 .receipt-lab .doc-fault .doc-wrap { -webkit-line-clamp: 3; }
-.receipt-customer .doc-fault .doc-wrap { -webkit-line-clamp: 5; }
+.receipt-customer .doc-header {
+  grid-template-columns: 31mm minmax(0, 1fr) max-content;
+  gap: 3mm;
+  padding-bottom: .6mm;
+}
+.receipt-customer .doc-logo { width: 31mm; }
+.receipt-customer .doc-head-left { padding-left: 3mm; }
+.receipt-customer .doc-ticket { font-size: 12.5pt; }
+.receipt-customer .doc-date { font-size: 7pt; }
+.receipt-customer .doc-shop, .receipt-customer .doc-main { font-size: 8.5pt; }
+.receipt-customer .doc-box { padding: .8mm 1.6mm; }
+.receipt-customer .doc-label { font-size: 6.5pt; }
+.receipt-customer .doc-box .doc-label {
+  padding-bottom: .3mm;
+  margin-bottom: .4mm;
+}
+.receipt-customer .doc-fault .doc-wrap { -webkit-line-clamp: 3; line-height: 1.05; }
 .notes-lines { border-style: dashed; }
 .doc-footer, .doc-track {
   display: flex;
@@ -629,11 +647,11 @@ input:focus, select:focus, textarea:focus {
 .doc-legacy { width: 80mm; }
 .doc-barcode.doc-legacy svg { max-height: 12mm; }
 .doc-terms {
-  font-size: 7pt;
-  line-height: 1.2;
-  color: #292929;
+  font-size: 6.5pt;
+  line-height: 1.1;
+  color: #151515;
   border-top: .2mm solid #888;
-  padding-top: 1mm;
+  padding-top: .5mm;
 }
 .cut-line { display: flex; align-items: center; gap: 2mm; }
 .cut-line span { font-size: 6.5pt; text-transform: uppercase; letter-spacing: .1em; }

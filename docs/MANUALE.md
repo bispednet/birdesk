@@ -38,10 +38,12 @@ Il solo servizio di collegamento Birdesk, chiamato *relay*, trasporta le conness
 ### Iniziare e terminare il turno
 
 - Accedi con il tuo nome utente. Se richiesto, inserisci il codice dell’app di autenticazione o un codice di recupero monouso. Se compare solo la procedura di attivazione, completala in [Account e Sicurezza](#account-e-sicurezza).
-- Nella rc.10, sia al primo avvio sia all’accesso, la casella per ricordare l’accesso è inizialmente deselezionata. Su una postazione condivisa lasciala vuota. Se usi la rc.9 controlla la spunta prima di proseguire.
+- La casella per ricordare l’accesso è inizialmente deselezionata. Su una postazione condivisa lasciala vuota.
 - Sul desktop Windows **Ricorda credenziali e accedi automaticamente all’avvio** permette all’app di recuperare le credenziali tramite Windows. Nel browser di Store **Resta connesso su questo dispositivo** prolunga la sessione. Sul server integrato la durata è stabilita dall’amministratore. L’eventuale richiesta del secondo fattore rimane valida.
-- Nella rc.10 il pulsante con l’occhio mostra o nasconde il contenuto del singolo campo durante l’accesso, la configurazione iniziale e il cambio della password, anche nel campo di conferma.
-- A fine turno disconnettiti da eventuali desktop remoti in Technician. Premi **Esci** nella pagina di SmartAssist per chiudere l’accesso e chiedere la cancellazione delle credenziali ricordate dall’app desktop. **File → Esci** chiude la finestra e può lasciare disponibile l’accesso automatico.
+- Per gestire la password o il secondo fattore, seleziona il tuo nome in alto a destra e scegli **Account e sicurezza**. Da tastiera apri il menu con **Invio**, spostati con le frecce e chiudilo con **Esc**.
+- Per cambiare tecnico o finire il turno, salva le modifiche, termina le eventuali sessioni in Technician e scegli **Nome utente → Esci dall’account**. Puoi usare anche **Esci** nella barra di stato o **File → Esci dall’account** su Windows. Attendi la schermata di accesso. SmartAssist chiude la sessione e chiede a Windows di rimuovere l’accesso automatico su questo PC.
+- Se il server non conferma l’uscita, ripristina la connessione e premi **Riprova disconnessione**. Se Windows segnala che le credenziali non sono state rimosse, controlla **Gestione credenziali** prima di lasciare il PC a un collega.
+- **File → Chiudi SmartAssist**, la X e **Alt + F4** chiudono la finestra e mantengono la preferenza di accesso automatico.
 
 ## Clienti
 
@@ -73,7 +75,7 @@ La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazion
 
 **Zoom e schermo intero.** Apri **Opzioni → Generale e Laboratorio → Zoom interfaccia**. Sposta il cursore dall’80% al 150% a passi del 5%. Rilascia per applicare il valore. Su finestre molto strette il limite può scendere temporaneamente. **Ripristina 100%** torna alla dimensione originale. Per usare l’intero monitor scegli **Schermo intero** o premi **F11**. Premi **Esc** o di nuovo **F11** per uscire.
 
-**Ricevuta doppia.** Stampa in A4 verticale al 100%, senza intestazioni del browser. Lo zoom dell’interfaccia non modifica il foglio. Fai firmare il cliente in alto a destra della linea di taglio, accanto al codice a barre. Taglia lungo il tratteggio. Tieni in laboratorio la parte superiore con firma, campo di sblocco, note a mano e importi. Consegna al cliente la parte inferiore. Per ristampare scegli **Stampa** sulla riga dell’intervento.
+**Ricevuta doppia.** Stampa in A4 verticale al 100%, senza intestazioni del browser. Lo zoom dell’interfaccia non modifica il foglio. Fai firmare il cliente a destra del codice a barre, sopra il taglio. Taglia lungo il tratteggio e conserva la parte superiore con la firma per accettazione, il campo di sblocco, le note a mano e gli importi. Consegna il tagliando inferiore al cliente. Riporta l’avviso di ritiro entro 90 giorni e fino a tre righe del difetto dichiarato. Il testo completo rimane nella scheda digitale. Per ristampare scegli **Stampa** sulla riga dell’intervento.
 
 **Codice di tracciamento.** Le nuove ricevute riportano un codice di 15 caratteri. Cercalo in **Ricerca rapida** oppure leggi il codice a barre con lo scanner. I codici lunghi già stampati continuano a funzionare anche dopo una ristampa in formato breve. Le schede importate mantengono i codici originali e per la verifica sul portale richiedono anche il cellulare. Il solo numero progressivo non consente di consultare una scheda sul portale.
 
@@ -248,7 +250,7 @@ Questa barra appartiene all’app **SmartAssist Desktop**. Chi lavora nel browse
 
 | Menu | Comandi |
 | --- | --- |
-| **File** | **Nuovo ingresso apparato**, **Stampa ricevuta aperta** (Ctrl + P), **Ricarica**, **Esci**. Salva prima di ricaricare. Apri l’anteprima dalla riga dell’intervento prima di stampare. Nella rc.9 pubblica il comando si chiama **Stampa vista / Ricevuta**. |
+| **File** | **Nuovo ingresso apparato**, **Stampa ricevuta aperta** (Ctrl + P), **Ricarica**, **Esci dall’account** e **Chiudi SmartAssist**. Salva prima di ricaricare o uscire. Apri l’anteprima dalla riga dell’intervento prima di stampare. |
 | **Gestionale** | **Interventi**, **Clienti**, **Teleassistenza**, **Report laboratorio**. |
 | **Opzioni** | **Generale e Laboratorio**, **Utenti e Tecnici**, **Account e Sicurezza (2FA)**, **Archivio (.bsa) e Rete LAN**, **Registro Attività**. I permessi dell’account determinano le funzioni accessibili. |
 | **Servizio** | **Stato e Gestione Servizio**, **Riavvia servizio SmartAssist**, **Apri cartella dati**. La finestra di gestione mostra stato, modalità, indirizzo e cartella. Permette di aggiornare lo stato, avviare, fermare o riavviare il servizio. |

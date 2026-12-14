@@ -767,7 +767,8 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
   await check('requests stay hidden and recovery-code regeneration remains available',async()=>{
    assert.equal(await page.locator('[data-view="tickets"]').count(),0);
    assert.ok(!requests.some(r=>r.path==='/birdesk/v1/tickets'));
-   await page.locator('#securityButton').click();await page.locator('[data-opt-tab="account"]').click();
+   await page.locator('#securityButton').click();await page.locator('#accountSecurity').click();
+   assert.equal(await page.locator('[data-opt-tab="account"]').getAttribute('aria-selected'),'true');
    await page.locator('#regenerateRecovery').waitFor();await page.locator('#disableMfaCode').fill('123456');await page.locator('#regenerateRecovery').click();await page.locator('#recoveryDone').waitFor();
    assert.equal(await page.locator('.recovery-codes code').count(),8);await page.locator('#recoveryDone').click();await page.waitForFunction(()=>!document.body.textContent.includes('TEST-RECOVERY-'));
   });
@@ -784,8 +785,87 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
    await page.locator('#logoutRetry').click();await page.locator('#username').waitFor({state:'visible'});assert.equal(session,'');
    await page.unroute('**/birdesk/v1/auth/logout');
   });
+  await check('account menu works with mouse and keyboard and clears remembered desktop login on sign-out',async()=>{
+   const desktop=await browser.newPage({locale:'it-IT',viewport:{width:1366,height:768},serviceWorkers:'block'});
+   desktop.setDefaultTimeout(6500);
+   desktop.on('pageerror',error=>pageErrors.push(error.message));
+   const ui=s=>desktop.locator(s);
+   const trigger=ui('#securityButton'),menu=ui('#accountMenu'),logout=ui('#accountLogout');
+   const active=()=>desktop.evaluate(()=>document.activeElement.id);
+   const events=[];
+   let remembered=true;
+   try {
+    // Keep only the remembered flag in the simulated native host, never in web storage.
+    await desktop.exposeFunction('fixtureHost',type=>{
+     events.push(type);
+     if(type==='creds-clear')remembered=false;
+     return remembered;
+    });
+    await desktop.addInitScript(()=>{
+     window.chrome ??= {};
+     window.chrome.webview=new EventTarget();
+     window.__BIRDESK_DESKTOP_APP__=true;
+     window.chrome.webview.postMessage=async raw=>{
+      if(!raw.startsWith('{'))return;
+      const {type}=JSON.parse(raw);
+      const saved=await window.fixtureHost(type);
+      if(type==='creds-get')window.BirdeskAuth.__applySavedCredentials(saved?{username:'admin',password:'Synthetic fixture'}:null);
+     };
+    });
+    const before=requests.length;
+    await desktop.goto(base+'/smartassist/');
+    await ui('#repairsTableBody tr').first().waitFor();
+    assert.equal(await ui('#userName').textContent(),'admin');
+    assert.equal(session,'admin');
+    assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+    await ui('#userName').click();
+    assert.equal(await trigger.getAttribute('aria-expanded'),'true');
+    assert.equal(await active(),'accountSecurity');
+    assert.ok(await ui('#accountLogoutHint').isVisible());
+    await desktop.keyboard.press('ArrowDown');assert.equal(await active(),'accountLogout');
+    await desktop.keyboard.press('Escape');assert.equal(await active(),'securityButton');
+    assert.ok(await menu.isHidden());
+    await trigger.press('ArrowUp');assert.equal(await active(),'accountLogout');
+    await desktop.keyboard.press('Home');assert.equal(await active(),'accountSecurity');
+    await desktop.keyboard.press('End');assert.equal(await active(),'accountLogout');
+    await desktop.keyboard.press('Tab');assert.ok(await menu.isHidden());
+    await trigger.click();await trigger.click();assert.ok(await menu.isHidden());
+    await trigger.click();await ui('#sectionTitle').click();assert.ok(await menu.isHidden());
+    await trigger.press('Enter');await desktop.keyboard.press('Enter');
+    await ui('[data-opt-pane="account"]:visible').waitFor();
+    assert.equal(await ui('[data-opt-tab="account"]').getAttribute('aria-selected'),'true');
+    await desktop.evaluate(()=>{BirdeskI18n.set('en');BirdeskTheme.set('light')});
+    for (const width of [1366,960,390,320]) {
+     await desktop.setViewportSize({width,height:700});
+     await trigger.click();
+     const rect=await menu.boundingBox();
+     assert.ok(rect && rect.x>=0 && rect.x+rect.width<=width,'account menu fits '+width);
+     assert.equal(await ui('#accountLogoutLabel').textContent(),'Sign out');
+     await desktop.keyboard.press('Escape');
+    }
+    await trigger.click();await logout.click();
+    await ui('#username').waitFor();
+    assert.ok(await menu.isHidden());
+    assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+    assert.equal(session,'');
+    assert.equal(remembered,false);
+    await desktop.reload();
+    await ui('#username').waitFor();
+    assert.ok(await ui('#workspace').isHidden());
+    assert.ok(!await ui('#loginRemember').isChecked());
+    assert.deepEqual(events.filter(x=>x.startsWith('creds-')),['creds-get','creds-save','creds-clear','creds-get']);
+    assert.deepEqual(events.filter(x=>x.startsWith('session-')),['session-active','session-ended']);
+    const calls=name=>requests.slice(before).filter(r=>r.path==='/birdesk/v1/auth/'+name);
+    assert.equal(calls('login').length,1);assert.equal(calls('logout').length,1);
+    assert.equal(calls('login')[0].body.remember,true);
+   } finally {await desktop.close();}
+  });
   await check('mandatory MFA exposes only enrollment and avoids business API calls',async()=>{
    const before=requests.length;await login('mfa');await page.locator('#enrollMfa').waitFor();
+   await page.locator('#securityButton').click();
+   assert.ok(await page.locator('#accountLogout').isVisible());
+   await page.locator('#accountSecurity').click();
+   assert.ok(await page.locator('#enrollMfa').isVisible());
    assert.ok(await page.locator('[data-view="repairs"]').isDisabled());assert.equal(requests.slice(before).filter(r=>r.path.startsWith('/smartassist/api/')||r.path.startsWith('/birdesk/v2/')).length,0);
    await page.locator('#enrollMfa').click();await page.locator('#confirmMfaCode').fill('123456');await page.locator('#confirmMfaForm button').click();await page.locator('#mfaDone').waitFor();assert.equal(await page.locator('.recovery-codes code').count(),8);await page.locator('#mfaDone').click();session='';
   });

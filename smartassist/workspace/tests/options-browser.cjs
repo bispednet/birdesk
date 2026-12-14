@@ -15,7 +15,8 @@ function checkWindowsMenus() {
   const ids = [...native('resource.h').matchAll(/#define\s+(IDM_\w+)\s+(\d+)/g)];
   const actions = {
     FILE_NEW_INTAKE: 'openWizard', FILE_PRINT: 'smartassist-print-receipt', FILE_RELOAD: 'Reload(',
-    FILE_EXIT: 'WM_CLOSE', SVC_MANAGER: 'ShowServiceDialog', SVC_RESTART: 'Restart',
+    FILE_LOGOUT: 'window.BirdeskAuth.logout()', FILE_EXIT: 'WM_CLOSE',
+    SVC_MANAGER: 'ShowServiceDialog', SVC_RESTART: 'Restart',
     SVC_DATADIR: 'dataDir', HELP_UPDATES: 'CheckForUpdatesAsync', HELP_ABOUT: 'MessageBoxW',
   };
   for (const name of views) actions['VIEW_' + name.toUpperCase()] = "switchView('" + name + "')";
@@ -34,6 +35,9 @@ function checkWindowsMenus() {
   assert.match(source, /case WM_APP_SERVICE_DONE:[\s\S]*?lParam != ERROR_SUCCESS[\s\S]*?else if \(wParam == 1 \|\| wParam == 2\) \{\s*StartReadinessProbe/);
   assert.match(source, /script \+= kReceiptPrintHandler;[\s\S]*?AddScriptToExecuteOnDocumentCreated\(script\.c_str\(\), done\)/);
   assert.match(source, /SetupWebViewHandlers\(\);\s*StartDesktopWorkspace\(\);/);
+  assert.match(source, /EnableMenuItem\([^;]+IDM_FILE_LOGOUT[^;]+g_accountActive && g_appLoaded/);
+  assert.match(source, /if \(g_accountActive && IsTrustedSmartAssistOrigin\(g_webview\)\)/);
+  assert.match(source, /!CredDeleteW\(kCredTarget, CRED_TYPE_GENERIC, 0\) && GetLastError\(\) != ERROR_NOT_FOUND/);
 }
 
 module.exports = async function optionsBrowser({ context, base, check }) {
@@ -417,9 +421,11 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       managed = false;
       admin = false;
       await open();
-      await click('#optionsButton');
-      await field('optLangSelect').waitFor();
+      await click('#securityButton');
+      await click('#accountSecurity');
+      await el('[data-opt-pane="account"]:visible').waitFor();
       assert.deepEqual(await el('[data-opt-tab]').evaluateAll(nodes => nodes.map(n => n.dataset.optTab)), ['general', 'account']);
+      await tab('general');
       assert.ok(await field('inlineShopForm').isHidden());
       await tab('account');
       assert.ok(await field('shopSettingsButton').isHidden());

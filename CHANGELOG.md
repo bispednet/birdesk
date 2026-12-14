@@ -1,5 +1,11 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.19 — 2026-12-14
+
+- Il nome del tecnico apre il menu **Account e sicurezza** ed **Esci dall’account**. Uscendo si chiude la sessione e si disattiva l’accesso automatico su questo PC. Se Windows non riesce a rimuovere le credenziali salvate, compare un avviso.
+- Nel menu **File** di Windows, **Esci dall’account** riporta alla pagina di accesso. **Chiudi SmartAssist** chiude la finestra e conserva la preferenza di accesso automatico.
+- La copia cliente della ricevuta A4 occupa 65 mm e riporta il promemoria di ritiro entro 90 giorni. La copia laboratorio ha 92 mm per le note e uno spazio dedicato alla firma del cliente per accettazione.
+
 ## SmartAssist 2.0.0-rc.18 — 2026-12-14
 
 - La firma del cliente resta sulla scheda del laboratorio, sopra il taglio. La copia cliente riporta solo il promemoria di ritiro entro 90 giorni e la richiesta di presentare la ricevuta.
