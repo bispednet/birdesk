@@ -22,3 +22,7 @@
   cartella operativa. `private/` e `runtime/` devono rimanere esclusi da Git e ZIP.
 - I test devono usare dati sintetici; distinguere le verifiche locali dal collaudo
   di client Windows, DNS, tunnel e sessioni remote reali.
+- Per ogni nuova versione consegnata all'utente, aggiornare i download su
+  `rd.bisped.net` e verificare versione e SHA-256 dei file riscaricati dal sito.
+  Distinguere le anteprime dalle release stabili e conservare la versione
+  precedente per un eventuale ripristino.

@@ -1,6 +1,12 @@
 # Birdesk su Windows | Guida per il negozio
 
-Questa guida descrive le modifiche locali successive alla **2.0.0-rc.9**. I risultati sui PC dei clienti restano da verificare. La prima scelta per un intervento occasionale è Lite portatile. Per un PC gestito con il consenso del cliente, installare prima Lite e verificare il servizio. Impostare la password fissa nella copia installata solo se serve davvero. Tenere Technician sulle postazioni degli operatori.
+Questa guida descrive la **2.0.0-rc.10**. I risultati sui PC dei clienti restano da verificare. La prima scelta per un intervento occasionale è Lite portatile. Per un PC gestito con il consenso del cliente, installare prima Lite e verificare il servizio. Impostare la password fissa nella copia installata solo se serve davvero. Tenere Technician sulle postazioni degli operatori.
+
+## Quale download scegliere
+
+Al banco installa **SmartAssist** per avere anche Technician. **Teleassistenza** apre la console completa. Dalla riga di un cliente o di un intervento puoi usare il collegamento rapido e rientrare nella stessa scheda. Per un tecnico che usa solo le connessioni remote scarica **Birdesk Technician**. Sul PC del cliente basta **Birdesk Lite**.
+
+Da Technician il pulsante **SmartAssist** richiama l’app già installata sullo stesso PC o propone l’installazione. Se il negozio ha un archivio condiviso, usa il suo indirizzo in **Configura LAN**. Evita di creare un secondo negozio. Vedi [Teleassistenza](MANUALE.md#teleassistenza).
 
 ## Cosa vede il cliente
 

@@ -17,7 +17,7 @@ Originally built to unify real-world front-desk ticketing, customer management, 
 |---|---|---|
 | **Birdesk Lite** | `birdesk-lite-<version>-windows-x64*.exe` | Lightweight incoming-only support client for end users; requires explicit one-time approval per session |
 | **Birdesk Technician** | `birdesk-technician-<version>-windows-x64*.exe` | Operator desktop console with remote control, clipboard/file transfer, smart display auto-fit, and integrated SmartAssist access |
-| **SmartAssist** | `SmartAssist-Setup-<version>-windows-x64*.exe` | Local repair-shop management & ticketing workspace (single PC or shop LAN server), starting with a clean database |
+| **SmartAssist** | `SmartAssist-Setup-<version>-windows-x64*.exe` | Repair-shop management and ticketing with the complete Technician console in the coordinated Windows installer |
 | **Birdesk Server** | `BirdeskServer-Setup-<version>-windows-x64*.exe` / Linux bundle | Optional self-hosted rendezvous, encrypted relay, and integrated portal backend |
 
 > **Privacy by Design:** Zero analytics, zero behavioral telemetry, and no cloud customer database locks. Remote sessions are encrypted end-to-end (`libsodium`) and initiated only when the end user shares their session ID and temporary password.

@@ -74,10 +74,13 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       window.printCount = 0;
       window.print = () => window.printCount++;
       window.__BIRDESK_DESKTOP_APP__ = true;
+      window.__BIRDESK_TECHNICIAN__ = true;
+      window.technicianActions = [];
       window.serviceActions = [];
       window.chrome.webview = new EventTarget();
       window.chrome.webview.postMessage = raw => {
         const message = JSON.parse(raw);
+        if (message.type === 'technician') window.technicianActions.push(message);
         if (message.type === 'service') window.serviceActions.push(message.action);
       };
     });
@@ -152,6 +155,42 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       await page.evaluate(() => window.openWizard());
       await el('#wizardModal.active').waitFor();
       await page.keyboard.press('Escape');
+    });
+
+    await check('Windows opens the bundled Technician on demand and returns to the intact repair', async () => {
+      const state = name => page.evaluate(state => window.chrome.webview.dispatchEvent(
+        new MessageEvent('message',{data:{type:'technician-state',state}})),name);
+      const actions = () => page.evaluate(() => window.technicianActions);
+      assert.deepEqual(await actions(),[]);
+      await click('[data-view="remote"]');
+      assert.deepEqual(await actions(),[{type:'technician',action:'open',language:'it'}]);
+      await state('opening');
+      assert.ok(await field('technicianHome').isDisabled());
+      await click('#technicianCancel');
+      assert.equal((await actions())[1].action,'return');
+      await state('returned');
+      await click('[data-view="repairs"]');
+      await el('#repairsTableBody [data-action="open-remote"]').first().click();
+      await field('remoteOriginLabel').waitFor();
+      assert.equal((await actions()).length,2);
+      const origin=await field('remoteOriginLabel').textContent();
+      await field('remoteId').fill('123 456 789');
+      await click('#technicianHome');
+      await state('embedded');
+      await state('returned');
+      assert.equal(await field('remoteOriginLabel').textContent(),origin);
+      assert.equal(await field('remoteId').inputValue(),'123 456 789');
+      assert.deepEqual((await actions())[2],{type:'technician',action:'open',language:'it'});
+      await click('#technicianHome');
+      await state('other-edition');
+      assert.match(await field('technicianState').textContent(),/Lite/);
+      assert.ok(await field('technicianHome').isEnabled());
+      if (process.env.BIRDESK_INTEGRATION_PREVIEW) {
+        await state('returned');
+        await page.screenshot({path:process.env.BIRDESK_INTEGRATION_PREVIEW,fullPage:true});
+      }
+      await click('#returnSource');
+      await field('repairsView').waitFor();
     });
 
     await check('print menu and Ctrl+P require a receipt, print styles show both copies only', async () => {

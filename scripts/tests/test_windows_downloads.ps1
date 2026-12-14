@@ -11,6 +11,18 @@ foreach ($Name in @('Get-Digest','Assert-WindowsPe','Assert-CleanStore')) {
     $Function = $Ast.Find({param($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq $Name},$true)
     Invoke-Expression $Function.Extent.Text
 }
+$ServerPath = Join-Path $PSScriptRoot '../build-server.ps1'
+$Ast = [System.Management.Automation.Language.Parser]::ParseFile($ServerPath,[ref]$Tokens,[ref]$Errors)
+if ($Errors.Count) { throw ($Errors.Message -join "`n") }
+foreach ($Name in @('Get-Hash','Assert-NativePe64','Get-IntegratedTechnician')) {
+    $Function = $Ast.Find({param($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq $Name},$true)
+    Invoke-Expression $Function.Extent.Text
+}
+# The fake PE has no signature block. Model Authenticode results independently of the packaging checks.
+function Get-AuthenticodeSignature([string]$LiteralPath) {
+    if ($LiteralPath -cne $Portable) { throw 'Signature check received an unexpected input.' }
+    return @{Status=$SignatureStatus}
+}
 function Rejects([scriptblock]$Action) {
     $Rejected = $false
     try { & $Action } catch { $Rejected = $true }
@@ -40,24 +52,79 @@ try {
     Rejects { Assert-WindowsPe $Pe $false }
     $Payload = Join-Path $Temp 'store'
     $null = New-Item -ItemType Directory $Payload
+    $Version = '2.0.0-rc.10'
+    $PortableName = "birdesk-technician-$Version-windows-x64-UNSIGNED-DEVELOPMENT.exe"
+    $Portable = Join-Path $Temp $PortableName
+    $RecordPath = Join-Path $Temp 'artifact.json'
+    $SignatureStatus = 'NotSigned'
+    FakePe $Portable $true
+    $Digest = Get-Digest $Portable
+    $OtherDigest = 'f' * 64
+    $Record = @{edition='technician';file=$PortableName;sha256=$Digest;signed=$false;native_features='flutter,hwcodec'}
+    [IO.File]::WriteAllText($RecordPath,($Record | ConvertTo-Json))
+    $Technician = Get-IntegratedTechnician $Portable $Digest $Version 'Development'
+    Rejects { Get-IntegratedTechnician $Portable '' $Version 'Development' }
+    Rejects { Get-IntegratedTechnician '' $Digest $Version 'Development' }
+    Rejects { Get-IntegratedTechnician $Portable $OtherDigest $Version 'Development' }
+    Rejects { Get-IntegratedTechnician $Portable $Digest '2.0.0-rc.9' 'Development' }
+    Rejects { Get-IntegratedTechnician $Portable $Digest $Version 'Production' }
+    $SignatureStatus = 'Valid'
+    Rejects { Get-IntegratedTechnician $Portable $Digest $Version 'Development' }
+    $SignatureStatus = 'NotSigned'
+    foreach ($Alteration in @(@{edition='lite'},@{file='birdesk-lite.exe'},@{sha256=$OtherDigest},@{signed=$true},@{native_features='flutter,hwcodec,birdesk-lite'})) {
+        $Changed = $Record.Clone()
+        foreach ($Key in $Alteration.Keys) { $Changed[$Key]=$Alteration[$Key] }
+        [IO.File]::WriteAllText($RecordPath,($Changed | ConvertTo-Json))
+        Rejects { Get-IntegratedTechnician $Portable $Digest $Version 'Development' }
+    }
+    FakePe $Portable $false
+    $Record.sha256=Get-Digest $Portable
+    [IO.File]::WriteAllText($RecordPath,($Record | ConvertTo-Json))
+    Rejects { Get-IntegratedTechnician $Portable $Record.sha256 $Version 'Development' }
+    FakePe $Portable $true
+    Rejects { Get-IntegratedTechnician $Portable $Record.sha256 $Version 'Development' }
+    $Record.sha256=$Digest
+    [IO.File]::WriteAllText($RecordPath,($Record | ConvertTo-Json))
     $Files = @{}
     foreach ($Name in @('SmartAssist.exe','smartassist-store.exe','smartassist-tool.exe','BirdeskService.exe','WinSW.LICENSE.txt','WebView2.LICENSE.txt','libsodium.LICENSE','LICENSE','NOTICE','MIT.txt','native-common.ps1','manage-native.ps1','README.md','smartassist.ico')) {
         $File = Join-Path $Payload $Name
         [IO.File]::WriteAllText($File,'synthetic packaging fixture')
         $Files[$Name] = Get-Digest $File
     }
-    $Manifest = @{product='store';data_included=$false;database_initialization='first-start';files=$Files}
+    $IntegratedName = 'Birdesk-Technician-Integrated.exe'
+    $Integrated = Join-Path $Payload $IntegratedName
+    $Binaries = @{}
+    $Manifest = @{product='store';source_version=$Version;authenticode=$false;data_included=$false;database_initialization='first-start';files=$Files;binaries=$Binaries}
     $ManifestPath = Join-Path $Payload 'runtime-manifest.json'
     [IO.File]::WriteAllText($ManifestPath,($Manifest | ConvertTo-Json -Depth 5))
-    Assert-CleanStore $Payload
+    Rejects { Assert-CleanStore $Payload $Digest $Version 'Development' }
+    Copy-Item -LiteralPath $Portable -Destination $Integrated
+    $Binaries[$IntegratedName] = $Technician
+    $Files[$IntegratedName] = Get-Digest $Integrated
+    [IO.File]::WriteAllText($ManifestPath,($Manifest | ConvertTo-Json -Depth 5))
+    Assert-CleanStore $Payload $Digest $Version 'Development'
+    Rejects { Assert-CleanStore $Payload $OtherDigest $Version 'Development' }
+    Rejects { Assert-CleanStore $Payload $Digest $Version 'Production' }
+    Rejects { Assert-CleanStore $Payload $Digest '2.0.0-rc.9' 'Development' }
+    [IO.File]::AppendAllText($Integrated,'synthetic mismatch')
+    Rejects { Assert-CleanStore $Payload $Digest $Version 'Development' }
+    $Files[$IntegratedName] = Get-Digest $Integrated
+    $Technician.sha256 = $Files[$IntegratedName]
+    [IO.File]::WriteAllText($ManifestPath,($Manifest | ConvertTo-Json -Depth 5))
+    Rejects { Assert-CleanStore $Payload $Digest $Version 'Development' }
+    Copy-Item -LiteralPath $Portable -Destination $Integrated -Force
+    $Technician.sha256 = $Digest
+    $Files[$IntegratedName] = $Digest
+    [IO.File]::WriteAllText($ManifestPath,($Manifest | ConvertTo-Json -Depth 5))
+    Assert-CleanStore $Payload $Digest $Version 'Development'
     $Leak = Join-Path $Payload 'customer-data.db'
     [IO.File]::WriteAllText($Leak,'synthetic extra file')
-    Rejects { Assert-CleanStore $Payload }
+    Rejects { Assert-CleanStore $Payload $Digest $Version 'Development' }
     Remove-Item -LiteralPath $Leak
     $Readme = Join-Path $Payload 'README.md'
     [IO.File]::WriteAllText($Readme,"SQLite format 3`0synthetic data")
     $Files['README.md'] = Get-Digest $Readme
     [IO.File]::WriteAllText($ManifestPath,($Manifest | ConvertTo-Json -Depth 5))
-    Rejects { Assert-CleanStore $Payload }
-    Write-Output 'PASS Windows PE architecture, x86 installer bootstrap, clean Store allowlist and renamed-database rejection.'
+    Rejects { Assert-CleanStore $Payload $Digest $Version 'Development' }
+    Write-Output 'PASS Windows PE architecture, x86 installer bootstrap, matched Technician edition, version, signature and SHA-256, clean Store allowlist and renamed-database rejection.'
 } finally { Remove-Item -LiteralPath $Temp -Recurse -Force }

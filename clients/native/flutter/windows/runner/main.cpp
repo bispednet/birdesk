@@ -11,6 +11,7 @@
 #include "flutter_window.h"
 #include "utils.h"
 #include "service_control.h"
+#include "technician_dock.h"
 
 typedef char** (*FUNC_RUSTDESK_CORE_MAIN)(int*);
 typedef void (*FUNC_RUSTDESK_FREE_ARGS)( char**, int);
@@ -95,6 +96,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   // Uri links dispatch
   HWND hwnd = ::FindWindowW(getWindowClassName(), app_name.c_str());
+  if (!hwnd) hwnd = birdesk_dock::FindDocked();
   if (hwnd != NULL) {
     // Allow multiple flutter instances when being executed by parameters
     // contained in whitelists.
@@ -121,8 +123,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       } else {
         // Not called with arguments, or just open the app shortcut on desktop.
         // So we just show the main window instead.
-        ::ShowWindow(hwnd, SW_NORMAL);
-        ::SetForegroundWindow(hwnd);
+        HWND target = GetAncestor(hwnd, GA_ROOT);
+        ::ShowWindow(target, IsIconic(target) ? SW_RESTORE : SW_SHOW);
+        ::SetForegroundWindow(target);
       }
       return EXIT_FAILURE;
     }
@@ -183,6 +186,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
+  const auto technician = reinterpret_cast<int (*)()>(
+      GetProcAddress(hInstance, "birdesk_is_technician"));
+  if (!is_cm_page && !is_install_page && technician && technician()) {
+    SetPropW(window.GetHandle(), birdesk_dock::clientTag, window.GetHandle());
+  }
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0))

@@ -1,4 +1,6 @@
 class BirdeskManagementPolicy {
+  static const localStoreUrl = 'http://127.0.0.1:8095/smartassist/';
+
   BirdeskManagementPolicy(String configuredUrl)
       : origin = Uri.parse(configuredUrl) {
     final validScheme = origin.scheme == 'https' ||
@@ -15,6 +17,11 @@ class BirdeskManagementPolicy {
   }
 
   final Uri origin;
+
+  bool get isDefaultLocalStore =>
+      origin.scheme == 'http' &&
+      origin.port == 8095 &&
+      const {'localhost', '127.0.0.1', '::1'}.contains(origin.host);
 
   /// Returns true strictly for loopback hosts, `.local` mDNS names, and RFC1918 LAN IPs.
   static bool isLocalOrLanHost(String rawHost) {

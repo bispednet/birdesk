@@ -28,6 +28,13 @@ e avvio quando le rileva.
 
 ### Prima installazione
 
+Il setup SmartAssist della suite Windows dalla rc.10 comprende Birdesk Technician.
+Aprire **Teleassistenza** per usare la console. **Torna a SmartAssist** riporta
+al gestionale. **Apri in finestra separata** consente di spostare la console
+su un secondo monitor. Per una postazione LAN che usa solo il browser, scaricare
+Technician e configurare l'indirizzo del negozio in **Account e SmartAssist**.
+Prima di aggiornare chiudere entrambi i programmi dopo aver concluso le sessioni.
+
 1. Scegliere la modalità nel setup. Su una postazione singola il servizio
    SmartAssist ascolta su `127.0.0.1:8095`. Il collegamento apre l'applicazione
    Windows `SmartAssist.exe`, che usa Microsoft Edge WebView2. In modalità LAN
@@ -168,6 +175,11 @@ directory. For SmartAssist, start the service and open SmartAssist.exe on
 the host. The Windows application uses WebView2. Complete the first-run wizard
 to set up the shop and administrator. Leave automatic sign-in off on shared PCs.
 For Birdesk Server follow FIRST-ACCESS.txt. Complete MFA if prompted.
+
+The coordinated Windows Store setup includes Birdesk Technician from rc.10.
+Open Remote Support for the console, then return to SmartAssist or detach the
+console for a second monitor. On browser-only workstations, use the separate
+Technician download and configure the shop LAN URL.
 
 TLS, DNS and firewall configuration are explicit deployment steps. Store listens
 on loopback8095; monolith HTTP on loopback8090. Configure native HTTPS ingress

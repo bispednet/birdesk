@@ -167,6 +167,9 @@ def excluded(relative: Path, directory=False):
         "initial-admin.txt",
         ".publish.lock",
         "key.properties",
+        "local.properties",
+        ".flutter-plugins",
+        ".flutter-plugins-dependencies",
         "data.bin",
     } or n.endswith(
         (
@@ -253,6 +256,7 @@ def zinfo(name, mode=0o644):
 def validate_member_name(name):
     if (
         not name
+        or name.startswith("/")  # ZIP paths always use forward slashes, including on Windows.
         or Path(name).is_absolute()
         or ".." in Path(name).parts
         or "\\" in name

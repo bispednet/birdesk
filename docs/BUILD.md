@@ -17,6 +17,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-downlo
 Il comando prepara vcpkg e bridge, compila Lite, Technician e il setup SmartAssist
 senza dati e raccoglie i tre prodotti, i metadati, i digest e i sorgenti
 corrispondenti in `runtime/packages/Birdesk-Download-Windows-*.zip`.
+
+Il builder verifica che la copia `Birdesk-Technician-Integrated.exe` inclusa nel setup Store abbia lo stesso SHA-256 del portatile Technician di questa versione. Una build del solo server senza questo parametro serve per prove separate.
+
+**Consegna di una nuova versione.** Pubblica i tre prodotti coordinati e i sorgenti corrispondenti su [rd.bisped.net](https://rd.bisped.net/#downloads) prima di comunicare la disponibilità. Mantieni il canale preview per le anteprime. Verifica le due pagine IT/EN, il catalogo e i digest dei file riscaricati. Conserva il catalogo precedente per l’eventuale ripristino.
 Consultare [WINDOWS-BUILD-KIT.txt](WINDOWS-BUILD-KIT.txt) per i parametri rapidi del kit.
 Gli eseguibili Development sono anteprime non firmate; Production richiede una
 configurazione di firma valida per generare le build firmate.

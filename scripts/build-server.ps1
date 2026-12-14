@@ -5,6 +5,8 @@ param(
     [ValidateSet('Production','Development')][string]$Mode = 'Production',
     [ValidateSet('All','Store','Server')][string]$Product = 'All',
     [string]$Output = '',
+    [string]$TechnicianPath = '',
+    [string]$TechnicianSha256 = '',
     [ValidateRange(1,64)][int]$Jobs = 4,
     [ValidatePattern('^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$')][string]$DevelopmentLabel,
     [switch]$Check,
@@ -48,7 +50,7 @@ function Sign-OwnFile([string]$Path) {
     Invoke-BirdeskSignFile $Path $Signer
 }
 
-function Inspect-NativeExecutable([string]$Path) {
+function Assert-NativePe64([string]$Path) {
     $Stream = [IO.File]::OpenRead($Path)
     $Reader = [IO.BinaryReader]::new($Stream)
     try {
@@ -61,6 +63,36 @@ function Inspect-NativeExecutable([string]$Path) {
         $Stream.Position = $Offset + 24
         if ($Reader.ReadUInt16() -ne 0x20B) { throw 'Native binary is not PE32+.' }
     } finally { $Reader.Dispose(); $Stream.Dispose() }
+}
+
+function Get-IntegratedTechnician([string]$Path, [string]$Sha256, [string]$ClientVersion, [string]$BuildMode) {
+    if (-not $Path -or $Sha256 -cnotmatch '^[a-f0-9]{64}$') {
+        throw 'Bundling Technician requires both its path and the SHA-256 from the client build.'
+    }
+    $Signed = $BuildMode -eq 'Production'
+    $Suffix = if ($Signed) { 'release-candidate' } else { 'UNSIGNED-DEVELOPMENT' }
+    $ExpectedName = "birdesk-technician-$ClientVersion-windows-x64-$Suffix.exe"
+    $File = Get-Item -LiteralPath $Path -Force
+    if ($File.Name -cne $ExpectedName -or $File.PSIsContainer -or ($File.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Expected the regular Technician portable executable for this suite version and mode.'
+    }
+    $Record = Get-Content -LiteralPath (Join-Path $File.DirectoryName 'artifact.json') -Raw | ConvertFrom-Json
+    if ($Record.edition -cne 'technician' -or $Record.file -cne $ExpectedName -or
+        $Record.signed -isnot [bool] -or $Record.signed -ne $Signed -or
+        $Record.native_features.Split(',') -contains 'birdesk-lite' -or
+        $Record.sha256 -cne $Sha256 -or (Get-Hash $File.FullName) -cne $Sha256) {
+        throw 'The Technician portable differs from its build record or the requested digest.'
+    }
+    Assert-NativePe64 $File.FullName
+    $ExpectedStatus = if ($Signed) { 'Valid' } else { 'NotSigned' }
+    if ((Get-AuthenticodeSignature -LiteralPath $File.FullName).Status -ne $ExpectedStatus) {
+        throw 'Unexpected Authenticode status for the integrated Technician.'
+    }
+    return @{edition='technician'; version=$ClientVersion; signed=$Signed; sha256=$Sha256; source_file=$ExpectedName}
+}
+
+function Inspect-NativeExecutable([string]$Path) {
+    Assert-NativePe64 $Path
     $Imports = & dumpbin.exe /DEPENDENTS $Path
     if ($LASTEXITCODE -ne 0) { throw 'MSVC dependency inspection failed.' }
     $Dependencies = @($Imports | ForEach-Object {
@@ -165,6 +197,13 @@ try {
     $Fixture = Join-Path $Repo 'infra/relay-engine/db_v2.sqlite3'
     if ((Get-Hash $Fixture) -ne 'fdf5c418a99a20d159ca35355e49ee33b94eae5db50b6b183a97d3dfa9963964') {
         $Problems.Add('The compile-time SQLx fixture does not match the reviewed synthetic database.')
+    }
+    $Technician = $null
+    if ($TechnicianPath -or $TechnicianSha256) {
+        if ($Product -eq 'Server') { throw 'Only SmartAssist Store can bundle Technician.' }
+        $TechnicianPath = [IO.Path]::GetFullPath($TechnicianPath)
+        $ClientVersion = if ($DevelopmentLabel) { "$Version+$DevelopmentLabel" } else { $Version }
+        $Technician = Get-IntegratedTechnician $TechnicianPath $TechnicianSha256 $ClientVersion $Mode
     }
     if ($Check) {
         @{ok = ($Problems.Count -eq 0); mode = $Mode; product = $Product; source_version = $Version; target = $Target;
@@ -311,6 +350,12 @@ try {
         Copy-Item -LiteralPath $Sodium.license_path -Destination (Join-Path $Payload 'libsodium.LICENSE')
         if ($Item -eq 'store') {
             Copy-Item -LiteralPath $WebView2.license_path -Destination (Join-Path $Payload 'WebView2.LICENSE.txt')
+            if ($null -ne $Technician) {
+                # The portable already has its final signature. Do not execute, unpack or re-sign it.
+                $IntegratedName = 'Birdesk-Technician-Integrated.exe'
+                Copy-Item -LiteralPath $TechnicianPath -Destination (Join-Path $Payload $IntegratedName)
+                $BinaryRecords[$IntegratedName] = $Technician
+            }
         }
         foreach ($Name in @('LICENSE','NOTICE')) { Copy-Item -LiteralPath (Join-Path $Repo $Name) -Destination (Join-Path $Payload $Name) }
         Copy-Item -LiteralPath (Join-Path $Repo 'licenses/MIT.txt') -Destination (Join-Path $Payload 'MIT.txt')
@@ -323,6 +368,9 @@ try {
         Copy-Item -LiteralPath (Join-Path $Repo 'clients/native/res/icon.ico') -Destination (Join-Path $Payload 'smartassist.ico')
         $Inventory = @{}
         foreach ($File in Get-ChildItem -LiteralPath $Payload -File) { $Inventory[$File.Name] = Get-Hash $File.FullName }
+        if ($Item -eq 'store' -and $null -ne $Technician -and $Inventory[$IntegratedName] -cne $Technician.sha256) {
+            throw 'The embedded Technician must be byte-identical to the verified portable.'
+        }
         $Manifest = @{schema = 1; type = 'birdesk-windows-runtime'; source_version = $Version; product = $Item; architecture = 'x86_64';
             built_at = [DateTime]::UtcNow.ToString('o'); rust = $Rust; target = $Target; node = $Node; crt = 'MT_StaticRelease';
             dependencies = $BuildDependencies; binaries = $BinaryRecords; files = $Inventory; build_inputs = $LockHashes;

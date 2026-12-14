@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
@@ -7,16 +8,20 @@ import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../common.dart';
 import 'birdesk_i18n.dart';
 import '../desktop/pages/desktop_setting_page.dart';
-import '../desktop/pages/desktop_tab_page.dart';
 import '../models/platform_model.dart';
 import '../mobile/pages/home_page.dart';
 import 'management_policy.dart';
+import 'smartassist_desktop.dart';
+import 'technician_switcher.dart' show kDefaultBirdeskOrigin;
 
 Webview? _managementWindow;
+Uri? _managementOrigin;
+bool _openingManagement = false;
 String? _webDataPath;
 
 Future<void> closeBirdeskManagement() async {
@@ -139,16 +144,16 @@ bool _shouldUseVpsSso(BirdeskManagementPolicy policy, String token) {
 Future<bool> _probeStoreReachable(Uri origin) async {
   final client = http.Client();
   try {
-    final resp = await client
-        .get(origin.resolve('/healthz'))
-        .timeout(const Duration(seconds: 2));
-    return resp.statusCode >= 200 && resp.statusCode < 500;
-  } on SocketException {
-    return false;
-  } on TimeoutException {
-    return false;
+    final request = http.Request('GET', origin.resolve('/healthz'))
+      ..followRedirects = false;
+    final resp = await client.send(request).timeout(const Duration(seconds: 3));
+    if (resp.statusCode != 200) return false;
+    final body = await resp.stream.bytesToString().timeout(const Duration(seconds: 3));
+    final status = jsonDecode(body);
+    return status is Map && status['ok'] == true &&
+        (status['service'] == 'smartassist-store' || status['runtime'] == 'rust-monolith');
   } catch (_) {
-    return true;
+    return false;
   } finally {
     client.close();
   }
@@ -200,9 +205,82 @@ Future<bool> clearBirdeskWebViewSession() async {
   }
 }
 
+Future<bool> _showDesktopHelp(BuildContext context,
+    {required bool repair}) async {
+  final tr = BirdeskI18n.tr;
+  final download = Uri.parse('$kDefaultBirdeskOrigin/#downloads');
+  return await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: Text(repair
+              ? tr('SmartAssist non si apre', 'SmartAssist could not open')
+              : tr('Installa SmartAssist', 'Install SmartAssist')),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: Text(
+              repair
+                  ? tr(
+                      'Apri SmartAssist dal menu Start di Windows. Se il servizio è fermo, scegli “Avvia servizio SmartAssist”. Se l’app non parte, ripeti il setup della stessa installazione.\n\nSe il gestionale è su un altro PC, scegli Configura LAN.',
+                      'Open SmartAssist from the Windows Start menu. If the service is stopped, choose “Start SmartAssist service”. If the app does not open, rerun setup on this PC.\n\nIf another PC hosts the workspace, choose Configure LAN.',
+                    )
+                  : tr(
+                      '1. Da rd.bisped.net scarica il setup SmartAssist per Windows.\n2. Eseguilo sul PC che ospita l’archivio e completa la configurazione.\n3. Torna qui e premi Riprova.\n\nSe il negozio usa già un server, scegli Configura LAN per aprire lo stesso archivio.',
+                      '1. Download SmartAssist for Windows from rd.bisped.net.\n2. Run setup on the PC hosting your records and complete the wizard.\n3. Return here and select Retry.\n\nIf the shop already has a server, choose Configure LAN to use the same records.',
+                    ),
+              style: const TextStyle(height: 1.45),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(tr('Chiudi', 'Close')),
+            ),
+            if (!bind.isDisableAccount())
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialog, false);
+                  DesktopSettingPage.switch2page(SettingsTabKey.account);
+                },
+                child: Text(tr('Configura LAN', 'Configure LAN')),
+              ),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(tr('Riprova', 'Retry')),
+            ),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: Text(tr('Scarica SmartAssist', 'Download SmartAssist')),
+              onPressed: () async {
+                try {
+                  if (await launchUrl(download,
+                      mode: LaunchMode.externalApplication)) return;
+                } catch (_) {}
+                if (dialog.mounted) {
+                  _message(
+                      dialog,
+                      tr('Apri $download nel browser.',
+                          'Open $download in your browser.'));
+                }
+              },
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
+
 Future<void> openBirdeskManagement(BuildContext context) async {
-  if (bind.isIncomingOnly()) return;
-  final token = _nativeToken();
+  if (bind.isIncomingOnly() || _openingManagement) return;
+  _openingManagement = true;
+  try {
+    await _openManagement(context);
+  } finally {
+    _openingManagement = false;
+  }
+}
+
+Future<void> _openManagement(BuildContext context) async {
   late final BirdeskManagementPolicy policy;
   try {
     policy = _policy();
@@ -220,6 +298,30 @@ Future<void> openBirdeskManagement(BuildContext context) async {
 
   final hasLocalOverride =
       bind.mainGetLocalOption(key: 'birdesk-smartassist-url').trim().isNotEmpty;
+  if (Platform.isWindows) {
+    while (context.mounted) {
+      final destination =
+          await openWindowsSmartAssist(policy, hasOverride: hasLocalOverride);
+      if (!context.mounted || destination == SmartAssistDestination.desktop)
+        return;
+      if (destination == SmartAssistDestination.network) break;
+      final retry = await _showDesktopHelp(context,
+          repair: destination == SmartAssistDestination.repair);
+      if (!retry) return;
+    }
+    if (!context.mounted) return;
+    final existing = _managementWindow;
+    if (existing != null && _managementOrigin == policy.origin) {
+      try {
+        await existing.bringToForeground();
+        return;
+      } catch (_) {
+        // The WebView may close while Windows processes the focus request.
+      }
+    }
+  }
+  if (!context.mounted) return;
+  final token = _nativeToken();
   if (!_isVpsRelayOnly() && token.isEmpty && !hasLocalOverride) {
     await showDialog<void>(
       context: context,
@@ -256,7 +358,7 @@ Future<void> openBirdeskManagement(BuildContext context) async {
             ElevatedButton(
               onPressed: () {
                 Navigator.pop(dialogCtx);
-                DesktopTabPage.onAddSetting(initialPage: SettingsTabKey.account);
+                DesktopSettingPage.switch2page(SettingsTabKey.account);
               },
               child: Text(BirdeskI18n.tr('Vai ad Account', 'Go to Account')),
             ),
@@ -300,7 +402,7 @@ Future<void> openBirdeskManagement(BuildContext context) async {
             TextButton(
               onPressed: () {
                 Navigator.pop(dialogCtx);
-                DesktopTabPage.onAddSetting(initialPage: SettingsTabKey.account);
+                DesktopSettingPage.switch2page(SettingsTabKey.account);
               },
               child: Text(BirdeskI18n.tr(
                 'Configura connessione',
@@ -361,6 +463,10 @@ Future<void> openBirdeskManagement(BuildContext context) async {
             windowHeight: 880,
             userDataFolderWindows: _webDataPath!));
     _managementWindow = webview;
+    _managementOrigin = policy.origin;
+    webview.onClose.then((_) {
+      if (identical(_managementWindow, webview)) _managementWindow = null;
+    });
     webview.setOnUrlRequestCallback((url) {
       if (useVpsSso) {
         final export = policy.exportFilename(url);
@@ -382,9 +488,6 @@ Future<void> openBirdeskManagement(BuildContext context) async {
     } else {
       webview.launch(policy.origin.toString());
     }
-    webview.onClose.then((_) {
-      if (identical(_managementWindow, webview)) _managementWindow = null;
-    });
   } catch (_) {
     if (context.mounted)
       _message(

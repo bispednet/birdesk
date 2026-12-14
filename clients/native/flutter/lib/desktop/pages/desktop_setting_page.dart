@@ -2314,7 +2314,8 @@ class _Account extends StatefulWidget {
 }
 
 class _AccountState extends State<_Account> {
-  static const String _kDefaultStandaloneUrl = 'http://127.0.0.1:8095/smartassist/';
+  static const String _kDefaultStandaloneUrl =
+      BirdeskManagementPolicy.localStoreUrl;
   late TextEditingController _storeUrlCtrl;
   String _storeMode = 'standalone';
   String _storeFeedback = '';
@@ -2327,14 +2328,17 @@ class _AccountState extends State<_Account> {
   @override
   void initState() {
     super.initState();
-    final saved = bind.mainGetLocalOption(key: 'birdesk-smartassist-url').trim();
+    final saved =
+        bind.mainGetLocalOption(key: 'birdesk-smartassist-url').trim();
     final initialUrl = saved.isNotEmpty
         ? BirdeskManagementPolicy.normalizeInputUrl(saved)
         : bind.mainGetCommonSync(key: 'birdesk-management-url');
-    if (saved.isEmpty || initialUrl == _kDefaultStandaloneUrl) {
-      _storeMode = 'standalone';
-    } else {
-      _storeMode = 'network';
+    try {
+      _storeMode = BirdeskManagementPolicy(initialUrl).isDefaultLocalStore
+          ? 'standalone'
+          : 'network';
+    } catch (_) {
+      _storeMode = saved.isEmpty ? 'standalone' : 'network';
     }
     _storeUrlCtrl = TextEditingController(
         text: initialUrl.isEmpty ? _kDefaultStandaloneUrl : initialUrl);
@@ -2346,13 +2350,25 @@ class _AccountState extends State<_Account> {
     super.dispose();
   }
 
-  Future<bool> _saveSmartAssistConfig() async {
-    final targetRaw =
-        _storeMode == 'standalone' ? _kDefaultStandaloneUrl : _storeUrlCtrl.text;
+  String? _validatedSmartAssistUrl() {
+    final targetRaw = _storeMode == 'standalone'
+        ? _kDefaultStandaloneUrl
+        : _storeUrlCtrl.text;
     final normalized = BirdeskManagementPolicy.normalizeInputUrl(targetRaw);
     try {
-      BirdeskManagementPolicy(normalized);
-    } on ArgumentError {
+      final policy = BirdeskManagementPolicy(normalized);
+      if (_storeMode == 'network' && policy.isDefaultLocalStore) {
+        setState(() {
+          _storeFeedback = BirdeskI18n.tr(
+            'Inserisci l’indirizzo del server del negozio o seleziona Questo PC.',
+            'Enter the shop server address or choose This PC.',
+          );
+          _storeFeedbackError = true;
+        });
+        return null;
+      }
+      return normalized;
+    } catch (_) {
       setState(() {
         _storeFeedback = BirdeskI18n.tr(
           'URL non valido: usa http:// per 127.0.0.1 / IP LAN / .local oppure https:// per host esterni.',
@@ -2360,8 +2376,13 @@ class _AccountState extends State<_Account> {
         );
         _storeFeedbackError = true;
       });
-      return false;
+      return null;
     }
+  }
+
+  Future<bool> _saveSmartAssistConfig() async {
+    final normalized = _validatedSmartAssistUrl();
+    if (normalized == null) return false;
     await bind.mainSetLocalOption(
         key: 'birdesk-smartassist-url', value: normalized);
     if (!mounted) return false;
@@ -2377,8 +2398,9 @@ class _AccountState extends State<_Account> {
   }
 
   Future<void> _testSmartAssistConnection() async {
-    final saved = await _saveSmartAssistConfig();
-    if (!saved || !mounted) return;
+    final url = _validatedSmartAssistUrl();
+    if (url == null) return;
+    final original = _storeUrlCtrl.text;
     setState(() {
       _probing = true;
       _storeFeedback = BirdeskI18n.tr(
@@ -2387,15 +2409,19 @@ class _AccountState extends State<_Account> {
       );
       _storeFeedbackError = false;
     });
-    final ok = await probeSmartAssistEndpoint(_storeUrlCtrl.text);
+    final ok = await probeSmartAssistEndpoint(url);
     if (!mounted) return;
     setState(() {
       _probing = false;
+      if (original != _storeUrlCtrl.text) {
+        _storeFeedback = '';
+        return;
+      }
       _storeFeedbackError = !ok;
       _storeFeedback = ok
           ? BirdeskI18n.tr(
-              'Connessione riuscita: ${_storeUrlCtrl.text}',
-              'Connection successful: ${_storeUrlCtrl.text}',
+              'SmartAssist raggiungibile. Salva per usare questo indirizzo.',
+              'SmartAssist is reachable. Save to use this address.',
             )
           : BirdeskI18n.tr(
               'SmartAssist non raggiungibile: avvia il servizio locale o verifica rete e firewall (${_storeUrlCtrl.text})',
@@ -2550,13 +2576,25 @@ class _AccountState extends State<_Account> {
         'SmartAssist Workspace',
       ),
       children: [
+        if (isWindows)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+            child: Text(BirdeskI18n.tr(
+              'Questo PC apre SmartAssist installato e riporta in primo piano la scheda in corso. Se l’archivio è su un altro PC, scegli Server di rete e inserisci l’indirizzo del negozio.',
+              'This PC opens the installed SmartAssist app and brings your current work to the front. If another PC hosts the records, select Network server and enter the shop address.',
+            )),
+          ),
         _Radio(
           context,
           value: 'standalone',
           groupValue: _storeMode,
           label: BirdeskI18n.tr(
-            'Questo PC (locale · 127.0.0.1:8095)',
-            'This PC (local · 127.0.0.1:8095)',
+            isWindows
+                ? 'Questo PC · SmartAssist Desktop'
+                : 'Questo PC (locale · 127.0.0.1:8095)',
+            isWindows
+                ? 'This PC · SmartAssist Desktop'
+                : 'This PC (local · 127.0.0.1:8095)',
           ),
           onChanged: (v) {
             setState(() {
@@ -2578,28 +2616,30 @@ class _AccountState extends State<_Account> {
             setState(() {
               _storeMode = v;
               if (_storeUrlCtrl.text == _kDefaultStandaloneUrl) {
-                _storeUrlCtrl.text = 'https://smartassist.local:8443/smartassist/';
+                _storeUrlCtrl.text =
+                    'https://smartassist.local:8443/smartassist/';
               }
               _storeFeedback = '';
             });
           },
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-          child: TextField(
-            controller: _storeUrlCtrl,
-            enabled: _storeMode == 'network',
-            decoration: InputDecoration(
-              labelText: BirdeskI18n.tr(
-                'Indirizzo gestionale SmartAssist',
-                'SmartAssist Store URL',
+        if (!isWindows || _storeMode == 'network')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+            child: TextField(
+              controller: _storeUrlCtrl,
+              enabled: _storeMode == 'network',
+              decoration: InputDecoration(
+                labelText: BirdeskI18n.tr(
+                  'Indirizzo gestionale SmartAssist',
+                  'SmartAssist Store URL',
+                ),
+                hintText: 'https://smartassist.local:8443/smartassist/',
+                border: const OutlineInputBorder(),
+                isDense: true,
               ),
-              hintText: 'https://smartassist.local:8443/smartassist/',
-              border: const OutlineInputBorder(),
-              isDense: true,
             ),
           ),
-        ),
         if (_storeFeedback.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
@@ -2627,14 +2667,15 @@ class _AccountState extends State<_Account> {
                 )),
                 onPressed: _saveSmartAssistConfig,
               ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.network_check_rounded, size: 16),
-                label: Text(BirdeskI18n.tr(
-                  'Test connessione',
-                  'Test connection',
-                )),
-                onPressed: _probing ? null : _testSmartAssistConnection,
-              ),
+              if (!isWindows || _storeMode == 'network')
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.network_check_rounded, size: 16),
+                  label: Text(BirdeskI18n.tr(
+                    'Test connessione',
+                    'Test connection',
+                  )),
+                  onPressed: _probing ? null : _testSmartAssistConnection,
+                ),
               OutlinedButton.icon(
                 icon: const Icon(Icons.open_in_new, size: 16),
                 label: Text(BirdeskI18n.tr(
@@ -2648,14 +2689,15 @@ class _AccountState extends State<_Account> {
                   }
                 },
               ),
-              TextButton.icon(
-                icon: const Icon(Icons.cleaning_services_outlined, size: 16),
-                label: Text(BirdeskI18n.tr(
-                  'Cancella cache sessione',
-                  'Clear session cache',
-                )),
-                onPressed: _clearWebViewCache,
-              ),
+              if (!isWindows || _storeMode == 'network')
+                TextButton.icon(
+                  icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                  label: Text(BirdeskI18n.tr(
+                    'Cancella cache web',
+                    'Clear web cache',
+                  )),
+                  onPressed: _clearWebViewCache,
+                ),
             ],
           ),
         ),

@@ -9,8 +9,8 @@ gestiti separatamente tramite archivi di importazione dedicati.
 
 | Esigenza | Installazione |
 |---|---|
-| Gestionale su un solo PC | SmartAssist, modalità Standalone |
-| Gestionale per più postazioni dello stesso negozio | SmartAssist, modalità LAN sul server; le postazioni aprono il suo indirizzo nel browser |
+| Banco del negozio su un PC | SmartAssist Standalone. Il setup Windows rc.10 include Technician. |
+| Negozio con più postazioni | SmartAssist in modalità LAN sul server. Sulle altre postazioni scegli Configura LAN in Technician oppure apri l’indirizzo del server nel browser. |
 | Gestionale, rubrica remota e conteggio assistenze integrati | Birdesk Server, profilo `monolith` |
 | Solo infrastruttura di connessione remota | Birdesk Server, profilo `relay` |
 
@@ -144,8 +144,8 @@ esposto. Controllare servizio e log con `systemctl status` e `journalctl -u`.
 ## 5. Client per tecnici e clienti finali
 
 Generare i client con hostname e chiave pubblica del server effettivo.
-Lite riceve assistenza; Technician permette al tecnico di collegarsi e aprire il
-gestionale. La funzione di installazione comprende il servizio Windows.
+Lite riceve assistenza. Technician permette al tecnico di collegarsi e aprire il gestionale.
+Il setup coordinato di SmartAssist include una copia portatile di Technician. L’operatore la apre da **Teleassistenza**. Questo passaggio non installa il servizio di accesso non presidiato di Birdesk. Per aggiornare un client autonomo già presente usa il download Technician. Per aggiornare il componente integrato esegui il setup SmartAssist.
 Il setup del servizio non crea una password fissa. Può importare un profilo
 che ne contiene già una. Vedi la [guida Windows per il negozio](BIRDESK-WINDOWS.md)
 per verificare password, avvio, aggiornamento e disinstallazione.

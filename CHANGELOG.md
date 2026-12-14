@@ -1,5 +1,12 @@
 # Changelog della distribuzione birdesk
 
+## 2.0.0-rc.10 — 2026-12-14
+
+- Il setup SmartAssist Windows della suite contiene la stessa edizione Technician disponibile separatamente. La console si può aprire dentro il gestionale o in una finestra separata.
+- Technician riattiva SmartAssist locale. Se manca, propone download, configurazione LAN e nuovo tentativo.
+- In SmartAssist i campi password sono leggibili, l’accesso automatico è facoltativo e il campo PIN resta fuori dalle ricevute. Le schede mantengono il contesto durante il passaggio a Technician.
+- Migliorati stato del servizio Birdesk, gestione delle password, icona di notifica e confronto delle versioni. Per il collaudo vedi [Windows](docs/BIRDESK-WINDOWS.md).
+
 ## 2.0.0-rc.3 — 2026-12-06
 
 - Installer Windows SmartAssist e Birdesk Server, con servizi SCM e conservazione dei dati.

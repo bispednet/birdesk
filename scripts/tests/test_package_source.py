@@ -39,6 +39,9 @@ class SourceArchiveSecurity(unittest.TestCase):
             "previous-evidence/report.txt",
             "accidental-private-data.zip",
             "clients/native/libs/portable/data.bin",
+            "clients/native/flutter/android/local.properties",
+            "clients/native/flutter/.flutter-plugins",
+            "clients/native/flutter/.flutter-plugins-dependencies",
             "clients/native/flutter/build/runner.exe",
             "nested/client.dll",
             "nested/client.pdb",
@@ -86,7 +89,7 @@ class SourceArchiveSecurity(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("synthetic fixture")
             with patch.object(package, "ROOT", root):
-                exported = {str(relative) for relative, _ in package.files()}
+                exported = {Path(relative).as_posix() for relative, _ in package.files()}
             self.assertEqual(exported, {"README.md", "clients/native/src/lang/it.rs"})
             self.assertTrue((root / "infra/deploy/Dockerfile").is_file())
             self.assertTrue((root / "clients/native/src/lang/fr.rs").is_file())

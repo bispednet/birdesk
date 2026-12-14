@@ -154,7 +154,7 @@ try {
         Assert-True (([regex]::Matches($IssText, '-AppDir')).Count -ge 2) 'setup-common.iss must pass -AppDir explicitly.'
         if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
             $Ps64 = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
-            $Psi = [Diagnostics.ProcessStartInfo]::new($Ps64, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$MgrPath`" -Action Stop -Profile store")
+            $Psi = [Diagnostics.ProcessStartInfo]::new($Ps64, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$MgrPath`" -Action Status -Profile store")
             $Psi.RedirectStandardOutput = $true
             $Psi.RedirectStandardError = $true
             $Psi.UseShellExecute = $false

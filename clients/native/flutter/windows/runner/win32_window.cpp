@@ -1,4 +1,5 @@
 #include "win32_window.h"
+#include "technician_dock.h"
 
 #include <flutter_windows.h>
 #include <shobjidl_core.h>
@@ -232,6 +233,10 @@ LRESULT CALLBACK Win32Window::WndProc(HWND const window,
     that->window_handle_ = window;
     trySetWindowForeground(window);
   } else if (Win32Window* that = GetThisFromHandle(window)) {
+    static birdesk_dock::HomeWindow home;
+    LRESULT result = 0;
+    if (home.Handle(window, message, wparam, lparam, result)) return result;
+    if (message == WM_NCDESTROY) RemovePropW(window, birdesk_dock::clientTag);
     return that->MessageHandler(window, message, wparam, lparam);
   }
 

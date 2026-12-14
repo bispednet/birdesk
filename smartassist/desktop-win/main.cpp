@@ -19,6 +19,7 @@
 #include <objbase.h>
 #include <wincred.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -30,10 +31,12 @@
 #include <vector>
 
 #include "WebView2.h"
+#include "../../clients/native/flutter/windows/runner/technician_dock.h"
 #include "resource.h"
+#include "release_version.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.9"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.10"
 #endif
 
 namespace {
@@ -326,13 +329,21 @@ void ClearDesktopCredentials() {
     CredDeleteW(kCredTarget, CRED_TYPE_GENERIC, 0);
 }
 
+#include "technician_workspace.h"
+
 void LaunchBirdeskUri(ICoreWebView2* sender, const std::wstring& url) {
     if (!ValidateExternalUrl(url)) return;
     const bool isBirdesk = _wcsnicmp(url.c_str(), L"birdesk://", 10) == 0;
     if (isBirdesk && !IsTrustedSmartAssistOrigin(sender)) return;
-    HINSTANCE launched = ShellExecuteW(g_hwndMain, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    if (!isBirdesk) return;
-    bool accepted = reinterpret_cast<INT_PTR>(launched) > 32;
+    if (!isBirdesk) {
+        ShellExecuteW(g_hwndMain, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+    // The local Store bundle works even on a fresh machine with no protocol association.
+    bool accepted = OpenBundledTechnician(url);
+    if (!accepted && !HasTechnician()) {
+        accepted = reinterpret_cast<INT_PTR>(ShellExecuteW(g_hwndMain, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+    }
     if (!accepted) {
         std::vector<std::wstring> candidates;
         wchar_t buf[MAX_PATH]{};
@@ -920,11 +931,14 @@ void SetupWebViewHandlers() {
         L"else { document.addEventListener('DOMContentLoaded', function() { if (document.documentElement) document.documentElement.classList.add('desktop-app'); }, { once: true }); }",
         nullptr);
     g_webview->AddScriptToExecuteOnDocumentCreated(kReceiptPrintHandler, nullptr);
+    if (HasTechnician()) g_webview->AddScriptToExecuteOnDocumentCreated(
+        L"window.__BIRDESK_TECHNICIAN__ = true;", nullptr);
 
     EventRegistrationToken tok{};
     g_webview->add_NavigationStarting(
         MakeComCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
             [](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                if (g_waitUntil || g_technician) RestoreWorkspace();
                 LPWSTR uri = nullptr;
                 if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
                     std::wstring u(uri);
@@ -980,7 +994,14 @@ void SetupWebViewHandlers() {
                         g_darkTheme = (val != "light");
                         ApplyTitleBarTheme(g_hwndMain, g_darkTheme);
                         ApplyTitleBarTheme(g_hwndSvcDlg, g_darkTheme);
+                    } else if (type == "technician") {
+                        if (IsTrustedSmartAssistOrigin(sender)) {
+                            const auto action = ExtractJsonStringField(json, "action");
+                            if (action == "open") ShowTechnician(ExtractJsonStringField(json, "language") == "en");
+                            if (action == "return") RestoreWorkspace();
+                        }
                     } else if (type == "service") {
+                        if (!IsTrustedSmartAssistOrigin(sender)) return S_OK;
                         std::string action = ExtractJsonStringField(json, "action");
                         if (action == "start") RunServiceActionAsync(L"Start");
                         else if (action == "restart") RunServiceActionAsync(L"Restart");
@@ -1170,6 +1191,11 @@ void LoadWindowBounds(int& x, int& y, int& w, int& h, bool& maximized) {
 }
 
 LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg && msg == birdesk_dock::ReturnMessage()) {
+        RestoreWorkspace();
+        SetForegroundWindow(hwnd);
+        return 0;
+    }
     switch (msg) {
         case WM_CREATE:
             BuildMainMenu(hwnd);
@@ -1178,8 +1204,13 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             return 0;
         case WM_SIZE:
             ResizeWebView();
+            LayoutTechnician();
+            return 0;
+        case WM_TIMER:
+            if (wParam == kDockTimer) CheckTechnician();
             return 0;
         case WM_SETFOCUS:
+            if (Docked()) return 0;
             if (g_controller) g_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             return 0;
         case WM_GETMINMAXINFO: {
@@ -1189,6 +1220,8 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         case WM_COMMAND: {
+            if ((g_waitUntil || g_technician) && !RestoreWorkspace(LOWORD(wParam) == kSeparateTechnician)) return 0;
+            if (LOWORD(wParam) == kReturnToStore || LOWORD(wParam) == kSeparateTechnician) return 0;
             switch (LOWORD(wParam)) {
                 case IDM_FILE_NEW_INTAKE: ExecWebScript(L"window.openWizard?.();"); break;
                 case IDM_FILE_PRINT:
@@ -1203,7 +1236,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 case IDM_VIEW_CUSTOMERS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('customers');"); break;
                 case IDM_VIEW_TICKETS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('tickets');"); break;
                 case IDM_VIEW_REPORTS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('reports');"); break;
-                case IDM_VIEW_REMOTE: ExecWebScript(L"window.BirdeskWorkspace?.switchView('remote');"); break;
+                case IDM_VIEW_REMOTE: ExecWebScript(L"window.BirdeskWorkspace?.openRemote?.() ?? window.BirdeskWorkspace?.switchView('remote');"); break;
                 case IDM_OPT_GENERAL: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('general');"); break;
                 case IDM_OPT_USERS: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('users');"); break;
                 case IDM_OPT_ACCOUNT: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('account');"); break;
@@ -1257,10 +1290,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             auto* ver = reinterpret_cast<std::wstring*>(lParam);
             std::wstring remote = ver ? *ver : L"";
             delete ver;
-            if (remote.empty()) {
+            const auto update = smartassist::CheckRelease(SMARTASSIST_VERSION_WSTR, remote);
+            if (update == smartassist::UpdateStatus::unavailable) {
                 MessageBoxW(hwnd, L"Impossibile verificare gli aggiornamenti su rd.bisped.net al momento.", L"Aggiornamento SmartAssist", MB_OK | MB_ICONWARNING);
-            } else if (remote == SMARTASSIST_VERSION_WSTR) {
-                std::wstring okMsg = L"SmartAssist \u00E8 gi\u00E0 aggiornato all'ultima versione disponibile (" + remote + L").";
+            } else if (update == smartassist::UpdateStatus::upToDate) {
+                std::wstring okMsg = L"Nessun aggiornamento disponibile per SmartAssist " SMARTASSIST_VERSION_WSTR L".";
                 MessageBoxW(hwnd, okMsg.c_str(), L"Aggiornamento SmartAssist", MB_OK | MB_ICONINFORMATION);
             } else {
                 std::wstring upMsg = L"\u00C8 disponibile una versione aggiornata di SmartAssist: " + remote +
@@ -1273,6 +1307,10 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         case WM_CLOSE:
+            if (!RestoreWorkspace()) {
+                MessageBoxW(hwnd, L"Attendi che Technician risponda e riprova.", L"SmartAssist", MB_OK | MB_ICONINFORMATION);
+                return 0;
+            }
             SaveWindowPlacement(hwnd);
             DestroyWindow(hwnd);
             return 0;
@@ -1326,6 +1364,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND existing = FindWindowW(kMainWindowClass, nullptr);
         if (existing) {
+            PostMessageW(existing, birdesk_dock::ReturnMessage(), 0, 0);
             if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
             SetForegroundWindow(existing);
         }
@@ -1361,7 +1400,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     g_hwndMain = CreateWindowExW(
         0, kMainWindowClass, L"SmartAssist - Gestionale",
-        WS_OVERLAPPEDWINDOW, x, y, w, h,
+        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, w, h,
         nullptr, nullptr, hInstance, nullptr);
 
     if (!g_hwndMain) {

@@ -4,6 +4,20 @@ import 'package:ffi/ffi.dart';
 
 import 'package:win32/win32.dart' as win32;
 
+/// Matches the x64 Store installer's fixed Program Files location.
+String? windowsProgramFilesX64() => using((arena) {
+      final id = win32.GUIDFromString(win32.FOLDERID_ProgramFilesX64,
+          allocator: arena);
+      final folder = arena<Pointer<Utf16>>();
+      try {
+        final result = win32.SHGetKnownFolderPath(id, 0, 0, folder);
+        if (result != win32.S_OK || folder.value == nullptr) return null;
+        return folder.value.toDartString();
+      } finally {
+        if (folder.value != nullptr) win32.CoTaskMemFree(folder.value);
+      }
+    });
+
 /// Get windows target build number.
 ///
 /// [Note]

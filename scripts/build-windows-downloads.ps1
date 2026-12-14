@@ -46,12 +46,21 @@ function Assert-WindowsPe([string]$Path, [bool]$Require64) {
         if ($Require64 -and $Machine -ne 0x8664) { throw 'Expected Windows AMD64.' }
     } finally { $Reader.Dispose(); $Stream.Dispose() }
 }
-function Assert-CleanStore([string]$Payload) {
+function Assert-CleanStore([string]$Payload, [string]$TechnicianSha256, [string]$SuiteVersion, [string]$BuildMode) {
     $Manifest = Get-Content -LiteralPath (Join-Path $Payload 'runtime-manifest.json') -Raw | ConvertFrom-Json
     if ($Manifest.product -ne 'store' -or $Manifest.data_included -ne $false -or $Manifest.database_initialization -ne 'first-start') {
         throw 'Store must initialize a fresh database; a data-bearing payload is refused.'
     }
-    $Expected = @('SmartAssist.exe','smartassist-store.exe','smartassist-tool.exe','BirdeskService.exe','WinSW.LICENSE.txt','WebView2.LICENSE.txt','libsodium.LICENSE','LICENSE','NOTICE','MIT.txt','native-common.ps1','manage-native.ps1','README.md','smartassist.ico','runtime-manifest.json')
+    $IntegratedName = 'Birdesk-Technician-Integrated.exe'
+    $Expected = @('SmartAssist.exe','smartassist-store.exe','smartassist-tool.exe',$IntegratedName,'BirdeskService.exe','WinSW.LICENSE.txt','WebView2.LICENSE.txt','libsodium.LICENSE','LICENSE','NOTICE','MIT.txt','native-common.ps1','manage-native.ps1','README.md','smartassist.ico','runtime-manifest.json')
+    $Client = $Manifest.binaries.$IntegratedName
+    $Signed = $BuildMode -eq 'Production'
+    if ($TechnicianSha256 -cnotmatch '^[a-f0-9]{64}$' -or $Manifest.source_version -cne $SuiteVersion -or
+        $Manifest.authenticode -ne $Signed -or $Manifest.files.$IntegratedName -cne $TechnicianSha256 -or
+        $Client.edition -cne 'technician' -or $Client.version -cne $SuiteVersion -or
+        $Client.sha256 -cne $TechnicianSha256 -or $Client.signed -ne $Signed) {
+        throw 'Store must include the same Technician executable as the coordinated Windows release.'
+    }
     if (@(Compare-Object @($Manifest.files.PSObject.Properties.Name) @($Expected | Where-Object { $_ -ne 'runtime-manifest.json' })).Count) {
         throw 'Store inventory differs from the explicit clean installer file list.'
     }
@@ -59,7 +68,7 @@ function Assert-CleanStore([string]$Payload) {
         if ($File.PSIsContainer -or ($File.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Unexpected directory or link in the clean Store payload.'
         }
-        if ($File.Name -notin $Expected) { throw 'Unreviewed file in the clean Store payload.' }
+        if ($File.Name -cnotin $Expected) { throw 'Unreviewed file in the clean Store payload.' }
         $Stream = [IO.File]::OpenRead($File.FullName)
         try {
             $Header = New-Object byte[] 16
@@ -204,6 +213,7 @@ try {
     foreach ($Name in @('SODIUM_LIB_DIR','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) { Set-BuildValue $Name $null }
     Invoke-Checked $HostShell @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Repo 'scripts/tests/test_windows_installer.ps1'))
     $Artifacts = @()
+    $ClientSuffix = if ($Mode -eq 'Production') { 'release-candidate' } else { 'UNSIGNED-DEVELOPMENT' }
     foreach ($Edition in @('Lite','Technician')) {
         $Out = Join-Path $Work $Edition.ToLowerInvariant()
         try {
@@ -211,20 +221,28 @@ try {
             Invoke-Checked $HostShell @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Repo 'scripts/build-client.ps1'),'-Mode',$Mode,'-Edition',$Edition,'-Output',$Out,'-Jobs',"$Jobs")
         } finally { foreach ($Name in $SigningValues.Keys) { Set-BuildValue $Name $null } }
         $Record = Get-Content -LiteralPath (Join-Path $Out 'artifact.json') -Raw | ConvertFrom-Json
-        if ($Record.edition -cne $Edition.ToLowerInvariant()) { throw 'Client edition does not match its artifact record.' }
+        $ExpectedName = "birdesk-$($Edition.ToLowerInvariant())-$Version-windows-x64-$ClientSuffix.exe"
+        if ($Record.edition -cne $Edition.ToLowerInvariant() -or $Record.file -cne $ExpectedName) {
+            throw 'Client edition, version or mode does not match its artifact record.'
+        }
+        if ($Edition -eq 'Technician') {
+            $TechnicianPath = Join-Path $Out $Record.file
+            $TechnicianSha256 = $Record.sha256
+        }
         $Artifacts += @{file=$Record.file; edition=$Record.edition; sha256=$Record.sha256; signed=$Record.signed; data_included=$false; native_features=$Record.native_features; native_dependencies=$Record.native_dependencies}
         Copy-Item -LiteralPath (Join-Path $Out $Record.file) -Destination $Stage
     }
     $StoreOut = Join-Path $Work 'store'
     try {
         foreach ($Name in $SigningValues.Keys) { Set-BuildValue $Name $SigningValues[$Name] }
-        Invoke-Checked $HostShell @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Repo 'scripts/build-server.ps1'),'-Mode',$Mode,'-Product','Store','-Output',$StoreOut,'-Jobs',"$Jobs")
+        Invoke-Checked $HostShell @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Repo 'scripts/build-server.ps1'),'-Mode',$Mode,'-Product','Store','-Output',$StoreOut,'-Jobs',"$Jobs",
+            '-TechnicianPath',$TechnicianPath,'-TechnicianSha256',$TechnicianSha256)
     } finally { foreach ($Name in $SigningValues.Keys) { Set-BuildValue $Name $null } }
     $StoreRecord = Get-Content -LiteralPath (Join-Path $StoreOut "artifacts-$Version-Store-$Mode.json") -Raw | ConvertFrom-Json
     if (@($StoreRecord.artifacts).Count -ne 1 -or $StoreRecord.artifacts[0].product -ne 'store') { throw 'Expected exactly one SmartAssist installer.' }
     $Store = $StoreRecord.artifacts[0]
     $Suffix = if ($Mode -eq 'Development') { '-UNSIGNED-DEVELOPMENT' } else { '' }
-    Assert-CleanStore (Join-Path $StoreOut "runtime-store-$Version-windows-x64$Suffix")
+    Assert-CleanStore (Join-Path $StoreOut "runtime-store-$Version-windows-x64$Suffix") $TechnicianSha256 $Version $Mode
     $Artifacts += @{file=$Store.file; edition='store'; sha256=$Store.sha256; signed=$Store.signed; data_included=$false}
     Copy-Item -LiteralPath (Join-Path $StoreOut $Store.file) -Destination $Stage
     foreach ($Artifact in $Artifacts) {

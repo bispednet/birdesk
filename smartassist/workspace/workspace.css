@@ -272,6 +272,11 @@ html[data-theme=dark] :is(#authScreen .eyebrow,.setup-more summary,#setupGenPw,.
 
 /* Remote support stays usable at the narrower widths of the desktop WebView. */
 #remoteView .remote-top>*{min-width:0}
+#remoteView .technician-panel{background:var(--bg-card);border-top:3px solid var(--primary)}
+#remoteView .technician-panel .btn{display:flex;align-items:center;justify-content:center;gap:14px;min-height:44px;width:100%}
+#remoteView #technicianState:empty{display:none}
+#remoteView .empty-state{background:var(--bg-card);color:var(--text-secondary)}
+#remoteView .empty-state strong{color:var(--text-primary)}
 #remoteView .panel-kicker,#remoteView .keyboard-hint{color:var(--text-secondary)}
 #remoteView .keyboard-hint{border-color:var(--border)}
 #remoteView .connect-card>p,#remoteView .field-help,.shop-guide p{font-size:13px;line-height:1.55;color:var(--text-secondary)}

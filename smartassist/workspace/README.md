@@ -2,7 +2,7 @@
 
 This directory contains the Italian and English operator interface served at `/smartassist/`. It runs in a browser and in the Windows SmartAssist desktop host. Birdesk Technician can also display the management page. The customer repair tracker lives at `/smartassist/track.html`.
 
-The public baseline is **2.0.0-rc.9**. The account prompts, direct Store launch and return-to-record flow described below belong to the **local lab build**. Publishing the download page alone does not update an installed workspace. Rebuild and deploy the appropriate host with the new assets.
+The coordinated **2.0.0-rc.10** Windows build includes the exact portable Technician artifact in the Store installer. The native host opens the real Flutter home on explicit navigation to Remote Support. Browser clients keep their local protocol handler. Updating the download page alone cannot update an existing Store service.
 
 For operational procedures see the [Italian shop manual](../../docs/MANUALE.md). The [API guide](../../docs/API.md), [build guide](../../docs/BUILD.md) and [acceptance plan](../../docs/COLLAUDO.md) cover the corresponding service contracts and deployment checks.
 
@@ -28,7 +28,7 @@ For operational procedures see the [Italian shop manual](../../docs/MANUALE.md).
 
 | Host | Operator workflow | Recording and reports |
 | --- | --- | --- |
-| SmartAssist Store, standalone | Open the local desktop app. A new shop creates its administrator in the setup form. | Open Technician on the operator computer and record the work in the repair form. |
+| SmartAssist Store, standalone | Open the local desktop app. A new shop creates its administrator in the setup form. | Open the included Technician console and record the work in the repair form. |
 | SmartAssist Store, network | Each workstation opens the shop URL. Technician must be installed on the workstation launching support. | The workstations share the Store service. Direct launches do not register sessions or supply measured time. |
 | Integrated Birdesk Server | Sign in with an assigned account and use a registered device. | A managed request links the device, technician and optional customer or repair. The server supplies confirmed time. |
 | Relay only | No workspace is served by this profile. | Adding a separate relay to Store does not enable integrated accounting. |
@@ -38,14 +38,14 @@ The browser uses `/smartassist/api` for shop records and tracking, `/birdesk/v1`
 ### Account and shop settings
 
 - First-run setup collects shop details and the first administrator. Verify the shop header under General & Shop before printing a receipt. Set the interface to Italian or English, choose the light or dark theme, and select 25, 50 or 100 interventions per page.
-- In the lab build, remembering access is opt-in during setup and login. The desktop host can save credentials through Windows for automatic sign-in. In Store the browser option requests a longer session. The integrated server applies its configured session lifetime. The visibility button affects a single password field, including confirmations. Generated setup passwords stay masked until requested.
+- In rc.10, remembering access is opt-in during setup and login. The desktop host can save credentials through Windows for automatic sign-in. In Store the browser option requests a longer session. The integrated server applies its configured session lifetime. The visibility button affects a single password field, including confirmations. Generated setup passwords stay masked until requested.
 - Mandatory second-factor enrollment restricts navigation until the operator configures the authenticator, saves the recovery codes and signs in again. Password changes require signing in again on every device. Use the workspace sign-out action to leave an account before another operator takes over. Closing the desktop window alone may leave a remembered sign-in.
 - Administrators manage users and the activity log. Store administrators can export encrypted `.bsa` files, restore shop data and optionally replace local accounts. Restoring overwrites current records. The web upload limit is 90 MiB. Keep a separate [full backup](../../docs/MANUTENZIONE.md).
 - Store network changes require a service restart. The desktop Service menu opens the status dialog, service controls and data directory. Help checks for available versions and can open the download page. The installer is a separate step.
 
 ### Remote launch and return
 
-1. **Alt + R** opens Remote Support. Opening support from a customer or repair row also captures the source view and record. The operator supplies the device ID before launching.
+1. **Alt + R** opens Remote Support. Opening support from a customer or repair row also captures the source view and record. The operator supplies the device ID before launching. In Windows Store the [desktop host](../desktop-win/technician_workspace.h) asks the compatible [Technician main window](../../clients/native/flutter/windows/runner/technician_dock.h) to join the workspace. Its child windows and active sessions stay separate. The [Technician button](../../clients/native/flutter/lib/birdesk/smartassist_desktop.dart) launches the installed SmartAssist host without arguments and honors explicitly configured alternate network origins.
 2. `core.js` recognizes the standard two-line Lite clipboard message and extracts only the numeric ID. Store accepts 6–16 digits. The launch uses `birdesk://connection/new/<id>`. Password entry happens in Technician.
 3. `localStore()` selects direct launch only for explicit `standalone` or `network` Store capabilities with `vps_auth_required` set to false. A failed managed request remains an error. Store avoids managed session and directory polling.
 4. The managed flow checks applicable second-factor requirements and looks for the same operator’s pending or active request for the device. It reuses a compatible request or asks the operator to resolve differences. New requests are saved before launching. A failed optional directory association remains visible. In a draft, choosing a directory device for the same customer keeps the repair and note. Changing customers requires confirmation before discarding that context.
@@ -55,7 +55,7 @@ The browser uses `/smartassist/api` for shop records and tracking, `/birdesk/v1`
 ### Records and visibility
 
 - Keep `updated_at` from the last read when editing a repair. On a conflict, preserve the draft and compare it with the latest version. A failed or interrupted submission can require rechecking the list before trying again.
-The lab build omits the unlock PIN from both receipt halves. Retrieve it in the authorized ticket view. The public rc.9 may print it on the workshop half. The tracker sends a JSON POST with the receipt code and, for legacy receipts, the associated phone number. The lab desktop hides the customer tracking link on a local HTTP connection.
+The rc.10 build omits the unlock PIN from both receipt halves. Retrieve it in the authorized ticket view. The earlier rc.9 may print it on the workshop half. The tracker sends a JSON POST with the receipt code and, for legacy receipts, the associated phone number. The desktop hides the customer tracking link on a local HTTP connection.
 - Ticket comments default to internal. Changing status and publishing a customer-visible response are separate actions.
 - In integrated reports, measured seconds and billable minutes are separate values. Administrators confirm eligible charges before CSV or Easyfatt export. The XML export groups selected rows by customer.
 - Keep event wiring in JavaScript. The test suite checks the absence of inline handlers and browser storage access in `auth.js`. Language, page size and theme preferences belong to the presentation helpers.

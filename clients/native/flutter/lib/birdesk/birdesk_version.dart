@@ -1,6 +1,6 @@
 const String kBirdeskAppVersion = String.fromEnvironment(
   'BIRDESK_APP_VERSION',
-  defaultValue: '2.0.0-rc.9',
+  defaultValue: '2.0.0-rc.10',
 );
 
 bool isBirdeskVersion(String value) => _ParsedSemVer.tryParse(value) != null;

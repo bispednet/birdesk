@@ -174,7 +174,15 @@ fn setup(
     } else {
         // home dir
         if let Some(dir) = dirs::data_local_dir() {
-            dir.join(app_dir_name(&reader.exe))
+            // The copy bundled with Store has its own extraction cache. It
+            // must not replace a portable Lite/Technician installation.
+            if std::env::current_exe().ok().and_then(|path| path.file_name().map(|name| {
+                name.to_string_lossy().eq_ignore_ascii_case("Birdesk-Technician-Integrated.exe")
+            })).unwrap_or(false) {
+                dir.join("Birdesk-SmartAssist-Technician")
+            } else {
+                dir.join(app_dir_name(&reader.exe))
+            }
         } else {
             return Err("Missing local application data directory".to_owned());
         }

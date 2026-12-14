@@ -2,7 +2,7 @@
 
 SmartAssist raccoglie anagrafiche, interventi di laboratorio e richieste di assistenza. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
 
-**A quale versione si applica questa guida?** La versione pubblica di riferimento è la **2.0.0-rc.9**. La **build di laboratorio** aggiorna le scelte di accesso e il percorso di [teleassistenza](#teleassistenza). La rc.9 può fermarsi prima dell’apertura di Technician su un archivio locale nuovo. Le scorciatoie dalle righe e il ritorno alla scheda richiedono la build aggiornata.
+**Guida alla 2.0.0-rc.10 per Windows.** Il setup SmartAssist della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Chi usa Technician separatamente deve aggiornare anche quel programma.
 
 | Se devi… | Apri |
 | --- | --- |
@@ -18,10 +18,10 @@ SmartAssist raccoglie anagrafiche, interventi di laboratorio e richieste di assi
 
 ### Scegliere la postazione
 
-| Configurazione | Come si lavora | Teleassistenza nella build di laboratorio |
+| Configurazione | Come si lavora | Teleassistenza nella rc.10 |
 | --- | --- | --- |
-| **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | Avvio diretto di Technician. Annota il lavoro nella scheda. |
-| **SmartAssist in rete LAN** | Il server del negozio ospita l’archivio. Le altre postazioni usano l’indirizzo del gestionale fornito dal sistemista. | Avvio diretto sul PC di chi fa clic. Su quel PC deve essere installato Technician. |
+| **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | Apri **Teleassistenza** per usare Technician all’interno del gestionale. Annota il lavoro nella scheda. |
+| **SmartAssist in rete LAN** | Un solo PC ospita l’archivio. Sulle altre postazioni configura l’indirizzo del negozio in Technician. | Il PC che ospita SmartAssist Desktop include il client. Le postazioni che usano il browser necessitano di Technician locale. |
 | **Birdesk Server integrato**, chiamato anche monolite | Apri il gestionale del server integrato con l’account assegnato. | Rubrica dei dispositivi registrati, richieste e tempi confermati dagli eventi di connessione. |
 
 Il solo servizio di collegamento Birdesk, chiamato *relay*, trasporta le connessioni. Affiancarlo a SmartAssist locale lascia separati archivi e registrazione delle ore. In rete usa il gestionale del negozio. Evita di aprire il file del database da una cartella condivisa.
@@ -31,16 +31,16 @@ Il solo servizio di collegamento Birdesk, chiamato *relay*, trasporta le conness
 1. Apri **SmartAssist** dal collegamento di Windows. Attendi che il servizio sia pronto. Su un archivio nuovo compare la configurazione iniziale. Se ti aspettavi dati già presenti, verifica con il sistemista di essere sul server giusto prima di creare un amministratore.
 2. Nella sezione **Il negozio** inserisci il nome dell’attività. Espandi **Recapiti e dati per le ricevute** per aggiungere indirizzo, contatti e dati fiscali.
 3. In **Account amministratore** scegli il nome utente del titolare, inserisci la password e confermala. SmartAssist richiede almeno 10 caratteri e accetta fino a 72 byte UTF-8. Lettere accentate e simboli possono occupare più byte.
-4. Nella build di laboratorio **Genera password** compila entrambi i campi. La password rimane coperta finché non premi il pulsante con l’occhio. Conservala in modo sicuro prima di proseguire. Premi **Attiva gestionale SmartAssist**.
+4. Nella rc.10 **Genera password** compila entrambi i campi. La password rimane coperta finché non premi il pulsante con l’occhio. Conservala in modo sicuro prima di proseguire. Premi **Attiva gestionale SmartAssist**.
 5. Controlla l’intestazione in **Opzioni → Generale e Laboratorio** e fai una prova di stampa prima di consegnare ricevute. Se compare l’avviso che l’account è stato creato ma i dati del negozio sono rimasti incompleti, salvali da questa sezione.
 6. Crea un account personale per ciascun operatore in **Opzioni → Utenti e Tecnici**. Se il negozio ha già un amministratore, chiedi il tuo account a chi lo gestisce.
 
 ### Iniziare e terminare il turno
 
 - Accedi con il tuo nome utente. Se richiesto, inserisci il codice dell’app di autenticazione o un codice di recupero monouso. Se compare solo la procedura di attivazione, completala in [Account e Sicurezza](#account-e-sicurezza).
-- Nella build di laboratorio, sia al primo avvio sia all’accesso, la casella per ricordare l’accesso è inizialmente deselezionata. Su una postazione condivisa lasciala vuota. Se usi la rc.9 controlla la spunta prima di proseguire.
+- Nella rc.10, sia al primo avvio sia all’accesso, la casella per ricordare l’accesso è inizialmente deselezionata. Su una postazione condivisa lasciala vuota. Se usi la rc.9 controlla la spunta prima di proseguire.
 - Sul desktop Windows **Ricorda credenziali e accedi automaticamente all’avvio** permette all’app di recuperare le credenziali tramite Windows. Nel browser di Store **Resta connesso su questo dispositivo** prolunga la sessione. Sul server integrato la durata è stabilita dall’amministratore. L’eventuale richiesta del secondo fattore rimane valida.
-- Nella build di laboratorio il pulsante con l’occhio mostra o nasconde il contenuto del singolo campo durante l’accesso, la configurazione iniziale e il cambio della password, anche nel campo di conferma.
+- Nella rc.10 il pulsante con l’occhio mostra o nasconde il contenuto del singolo campo durante l’accesso, la configurazione iniziale e il cambio della password, anche nel campo di conferma.
 - A fine turno disconnettiti da eventuali desktop remoti in Technician. Premi **Esci** nella pagina di SmartAssist per chiudere l’accesso e chiedere la cancellazione delle credenziali ricordate dall’app desktop. **File → Esci** chiude la finestra e può lasciare disponibile l’accesso automatico.
 
 ## Clienti
@@ -53,7 +53,7 @@ Cerca il cliente per nominativo, cellulare o città. Confronta i recapiti prima 
 | **Modifica** | Correggi l’anagrafica e premi **Salva anagrafica**. L’amministratore può collegare un codice cliente già verificato in Danea Easyfatt. Il campo vuoto conserva il collegamento esistente. |
 | **Storico apparati** | Controlla le precedenti riparazioni e apri una ricevuta dalla relativa riga. |
 | **Ore assistenza** | Apre il report con il cliente selezionato. Il tempo automatico dipende dalla configurazione del server. |
-| **Teleassistenza** | Nella build di laboratorio prepara il modulo con il nome del cliente. Prima di aprire Technician devi confermare l’ID del PC. |
+| **Teleassistenza** | Nella rc.10 prepara il modulo con il nome del cliente. Prima di aprire Technician devi confermare l’ID del PC. |
 
 Se il salvataggio segnala un problema con il collegamento Danea, verifica prima l’anagrafica appena registrata. Puoi correggere il collegamento senza creare un secondo cliente.
 
@@ -69,7 +69,7 @@ La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazion
 4. Se l’intervento richiede lo sblocco dell’apparato e il cliente lo autorizza, usa il campo dedicato. Evita di trascrivere il PIN nelle note, nei messaggi o nelle richieste pubbliche.
 5. Registra preventivo e acconto. Seleziona **Salva & Genera Ricevuta Doppia**. Il programma crea la scheda e apre l’anteprima. Se l’anteprima manca, cerca la scheda prima di ripetere l’inserimento.
 
-**Ricevuta doppia.** Il foglio A4 contiene una metà per il cliente e una per il laboratorio. Nella build di laboratorio il campo PIN resta fuori da entrambe le copie. Il tecnico può consultarlo nella scheda. Nella rc.9 pubblica la metà del laboratorio può contenere il PIN. Separa sempre le copie prima della consegna. Per ristampare scegli **Stampa** sulla riga corretta.
+**Ricevuta doppia.** Il foglio A4 contiene una metà per il cliente e una per il laboratorio. Nella rc.10 il campo PIN resta fuori da entrambe le copie. Il tecnico può consultarlo nella scheda. Nella rc.9 pubblica la metà del laboratorio può contenere il PIN. Separa sempre le copie prima della consegna. Per ristampare scegli **Stampa** sulla riga corretta.
 
 ### Lavorazione e riconsegna
 
@@ -87,7 +87,7 @@ Apri **Modifica** sulla scheda e aggiorna **Stato avanzamento** in base a ciò c
 Nel campo dell’importo totale inserisci il prezzo **prima** di sottrarre l’acconto. Per esempio, con un totale di 90 € e 20 € già versati, il saldo da ritirare è 70 €. Premi **Salva Modifiche** e verifica la riga aggiornata.
 
 - **WhatsApp** apre un’anteprima quando il cliente ha un cellulare. Controlla destinatario, stato e saldo. **Apri WhatsApp con il messaggio** prepara il testo. Completa l’invio in WhatsApp.
-- **Tracciamento** è disponibile all’indirizzo del negozio se la pagina è raggiungibile dal cliente. Dove disponibile, aprila da **Opzioni → Account e Sicurezza → Apri tracciamento clienti**. Nella build di laboratorio l’app locale collegata via HTTP nasconde questo collegamento. Chiedi al sistemista l’eventuale indirizzo da comunicare al cliente. Usa il codice completo della ricevuta. Le ricevute precedenti possono richiedere anche il cellulare registrato. Dopo la consultazione scegli **Nascondi dati ed esci**.
+- **Tracciamento** è disponibile all’indirizzo del negozio se la pagina è raggiungibile dal cliente. Dove disponibile, aprila da **Opzioni → Account e Sicurezza → Apri tracciamento clienti**. Nella rc.10 l’app locale collegata via HTTP nasconde questo collegamento. Chiedi al sistemista l’eventuale indirizzo da comunicare al cliente. Usa il codice completo della ricevuta. Le ricevute precedenti possono richiedere anche il cellulare registrato. Dopo la consultazione scegli **Nascondi dati ed esci**.
 
 ## Richieste
 
@@ -100,12 +100,19 @@ Le richieste seguono la conversazione con il cliente. Una scheda di intervento r
 
 ## Teleassistenza
 
-### Dalla scheda a Technician
+### Dalla postazione completa alla scheda
 
-1. Concorda l’intervento con il cliente. Chiedigli di aprire Birdesk Lite e leggerti l’ID. Sul PC dell’operatore installa **Birdesk Technician**. I programmi sono disponibili nella [pagina dei download](https://rd.bisped.net/#downloads).
+- **Dal gestionale.** Nell’app SmartAssist Desktop seleziona **Teleassistenza** o premi **Alt + R**. Si apre la postazione Technician con le sue funzioni, comprese rubrica, recenti, preferiti, trasferimento file e impostazioni. Per passare a un secondo monitor scegli **Apri in finestra separata**. Le finestre delle sessioni restano indipendenti.
+- **Rientro.** Scegli **Torna a SmartAssist** nella barra sopra Technician oppure premi **SmartAssist** nella console. Ritrovi il gestionale e il modulo da cui sei partito. Cambiare finestra non interrompe le sessioni.
+- **Da Technician autonomo.** Premi **SmartAssist**. Se il programma è installato su questo PC, si apre la stessa applicazione. Se manca, **Scarica SmartAssist** apre il sito. Esegui il setup, poi premi **Riprova**. Se in negozio avete già un server, usa **Configura LAN** e inserisci l’indirizzo del gestionale condiviso. Un indirizzo di rete scelto esplicitamente ha precedenza su una diversa installazione locale.
+- **Nel browser.** La pagina resta un punto di collegamento al programma della postazione. Per la console incorporata usa l’app SmartAssist Desktop. La rubrica e i report del server integrato restano separati dalle cronologie locali del tecnico.
+
+### Collegarsi da una scheda cliente o intervento
+
+1. Concorda l’intervento con il cliente. Chiedigli di aprire Birdesk Lite e leggerti l’ID. Il cliente può scaricare Lite dalla [pagina dei download](https://rd.bisped.net/#downloads).
 2. In **Interventi** o **Clienti** scegli **Teleassistenza** sotto il nome. Controlla il cliente e l’eventuale numero scheda. Per una chiamata occasionale usa la sezione **Teleassistenza** o **Alt + R**.
 3. Nel campo **ID Birdesk del PC** inserisci l’ID. In Store sono previste da 6 a 16 cifre. Puoi incollare il messaggio standard copiato da Lite. Il modulo ne trattiene solo l’ID.
-4. Premi **Apri Technician**. Nel browser conferma, se richiesto, l’apertura dell’applicazione esterna. Completa l’accesso nella finestra di Technician e inserisci lì l’eventuale password. Il messaggio che Windows ha ricevuto la richiesta conferma solo il passaggio a Windows. Verifica in Technician che il desktop remoto sia effettivamente aperto.
+4. Premi **Connetti con ID** oppure scegli **Apri Technician qui** per cercare il dispositivo in rubrica. Nel browser il pulsante rapido è **Apri Technician**. Nel browser conferma, se richiesto, l’apertura dell’applicazione esterna. Completa l’accesso nella finestra di Technician e inserisci lì l’eventuale password. Il messaggio che Windows ha ricevuto la richiesta conferma solo il passaggio a Windows. Verifica in Technician che il desktop remoto sia effettivamente aperto.
 5. Usa **Torna agli interventi** o **Torna ai clienti** per ritrovare la riga di partenza. Se la riga non è più visibile, ritrovala con la ricerca. In Store locale o LAN annota attività e durata nella scheda. **Nuovo collegamento** azzera il modulo e il riferimento alla scheda.
 6. Per assistere un altro PC avvia un nuovo collegamento e controlla l’ID nella rispettiva finestra. Per terminare l’assistenza **disconnettiti in Technician**. Tornare all’elenco, azzerare il modulo o chiudere SmartAssist lascia aperti i desktop remoti.
 
@@ -115,7 +122,7 @@ Per la gestione del servizio Birdesk, dell’icona di Windows e delle password f
 
 Sul server integrato il dispositivo deve essere già registrato. Nella **Rubrica dispositivi** cerca la postazione e premi **Usa ID** per compilare il modulo. **Attività recente** indica l’ultima presenza rilevata. Il pulsante **⋯** apre nome e note del dispositivo.
 
-Nella build di laboratorio, se stai compilando una richiesta dalla scheda e scegli un dispositivo dello stesso cliente, **Usa ID** conserva scheda e motivo. Per un cliente diverso o una postazione senza associazione, controlla il messaggio. **Annulla** mantiene il modulo. Confermando riparti dai dati della rubrica e perdi il collegamento e la nota nel modulo. La scheda originale rimane nell’archivio.
+Nella rc.10, se stai compilando una richiesta dalla scheda e scegli un dispositivo dello stesso cliente, **Usa ID** conserva scheda e motivo. Per un cliente diverso o una postazione senza associazione, controlla il messaggio. **Annulla** mantiene il modulo. Confermando riparti dai dati della rubrica e perdi il collegamento e la nota nel modulo. La scheda originale rimane nell’archivio.
 
 - Verifica l’anagrafica, aggiungi il motivo dell’intervento e seleziona **Ricorda l’associazione in rubrica** solo se la postazione appartiene stabilmente al cliente. Se compare un errore sull’associazione, verifica la richiesta già salvata prima di riprovare.
 - La registrazione della richiesta precede il passaggio a Technician. **In apertura** indica attesa. Il tempo si aggiorna con gli eventi di connessione confermati dal server. Se la registrazione fallisce, controlla il messaggio e la presenza del dispositivo in rubrica.
@@ -186,7 +193,7 @@ Questa barra appartiene all’app **SmartAssist Desktop**. Chi lavora nel browse
 | **Servizio** | **Stato e Gestione Servizio**, **Riavvia servizio SmartAssist**, **Apri cartella dati**. La finestra di gestione mostra stato, modalità, indirizzo e cartella. Permette di aggiornare lo stato, avviare, fermare o riavviare il servizio. |
 | **Aiuto** | **Informazioni su SmartAssist** mostra la versione. **Verifica aggiornamenti** consulta il sito e può proporre di aprire la pagina dei download. L’installazione del pacchetto è un passaggio separato. |
 
-Il servizio SmartAssist rende disponibile il gestionale. Fermarlo o riavviarlo interrompe anche il lavoro delle altre postazioni LAN e può richiedere l’autorizzazione di Windows. Nella build di laboratorio viene chiesta conferma prima di arrestare o riavviare il servizio. Avvisa i colleghi e fai salvare le schede in corso. Per i collegamenti remoti si usa il servizio separato di Birdesk.
+Il servizio SmartAssist rende disponibile il gestionale. Fermarlo o riavviarlo interrompe anche il lavoro delle altre postazioni LAN e può richiedere l’autorizzazione di Windows. Nella rc.10 viene chiesta conferma prima di arrestare o riavviare il servizio. Avvisa i colleghi e fai salvare le schede in corso. Per i collegamenti remoti si usa il servizio separato di Birdesk.
 
 ## Problemi frequenti
 
@@ -197,7 +204,7 @@ Il servizio SmartAssist rende disponibile il gestionale. Fermarlo o riavviarlo i
 | La ricerca non restituisce una scheda | Controlla lo stato selezionato e il periodo. Premi **Reset** e cerca di nuovo per numero o telefono. |
 | Un collega ha modificato la scheda | Conserva le modifiche della bozza ancora aperta. Riapri la scheda, confronta le versioni e salva solo le variazioni necessarie. |
 | La connessione cade durante un salvataggio | Alla riconnessione verifica se la scheda o la modifica esiste già, prima di reinviare. Se l’uscita non è confermata riprova la disconnessione. |
-| Technician non si apre | Verifica l’edizione installata sul PC del tecnico e l’eventuale conferma del browser. Nella build di laboratorio scegli **Riapri Technician**. Con la rc.9 locale puoi aprire Technician direttamente e inserire l’ID. |
+| Technician non si apre | Se è aperto Lite o un client precedente, termina le sessioni prima di chiuderlo e riprova. Controlla la versione installata in **Aiuto**. Per la postazione web controlla l’associazione con Technician sul PC del tecnico. |
 | Il desktop è visibile ma il report è vuoto | Controlla modalità del negozio, periodo e account. Store locale e LAN non misurano il tempo di una connessione diretta. |
 | Il programma propone un aggiornamento | Confronta la versione installata con quella pubblicata. Se usi una build di laboratorio, chiedi al sistemista quale pacchetto adottare prima di sostituirla. |
 

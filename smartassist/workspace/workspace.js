@@ -60,11 +60,67 @@ window.BirdeskWorkspace = (function () {
   const isShop = () => C.localStore(BirdeskAuth.capabilities);
   let launchSource = null, lastLaunch = null, launching = false;
   const launchAllowed = () => BirdeskAuth.authenticated && view === 'remote' && !enrollmentRequired() && !recoveryMustAcknowledge;
+  const integrated = () => Boolean(window.__BIRDESK_TECHNICIAN__ && window.chrome?.webview?.postMessage);
+  const connectLabel = en => integrated() ? (en ? 'Connect by ID' : 'Connetti con ID') : (en ? 'Open Technician' : 'Apri Technician');
+  let technicianOpen = false;
+
+  function technicianCommand(action) {
+    if (!integrated()) return;
+    window.chrome.webview.postMessage(JSON.stringify({type:'technician', action, language:isEn() ? 'en' : 'it'}));
+  }
+  function releaseTechnician() {
+    if (!technicianOpen) return;
+    technicianOpen = false;
+    technicianCommand('return');
+  }
+  function openTechnician() {
+    if (!integrated() || !launchAllowed() || technicianOpen || launching) return;
+    technicianOpen = true;
+    technicianCommand('open');
+  }
+  function openRemote() {
+    if (!BirdeskAuth.authenticated || recoveryMustAcknowledge || enrollmentRequired()) return false;
+    switchView('remote');
+    // The operator's explicit navigation opens the real home. Restoring a URL,
+    // refreshing the page and selecting a repair never start an external app.
+    if (isShop() && integrated()) openTechnician();
+    else byId('remoteId')?.focus();
+    return true;
+  }
+  function technicianState(state) {
+    const node = byId('technicianState'), en = isEn();
+    if (!node || !launchAllowed()) return;
+    technicianOpen = ['opening','embedded'].includes(state);
+    const messages = {
+      opening: en ? 'Opening Technician…' : 'Apertura di Technician…',
+      returned: en ? 'End remote sessions in Technician.' : 'Per concludere una sessione, disconnettiti in Technician.',
+      separate: en ? 'Technician is available in its own window.' : 'Technician è disponibile nella sua finestra.',
+      'other-edition': en ? 'Lite or an earlier version is running. Finish your sessions, close it and retry.' : 'È aperto Lite o un client precedente. Termina le sessioni, chiudi il client e riprova.',
+      unavailable: en ? 'Could not open Technician. Retry or check the installation.' : 'Apertura non riuscita. Riprova o verifica l’installazione.'
+    };
+    node.textContent = messages[state] || '';
+    byId('technicianHome').disabled = technicianOpen;
+    byId('technicianCancel').hidden = state !== 'opening';
+    if (state === 'returned') byId('technicianHome').focus({preventScroll:true});
+  }
+
+  function technicianCard(en) {
+    return `<section class="panel shop-guide technician-panel">
+      <div class="panel-kicker">${icon('monitor', 20)} BIRDESK TECHNICIAN</div>
+      <h3>${en ? 'Full workspace' : 'Postazione completa'}</h3>
+      <p>${en ? 'Use your address book, recent devices, favourites, file transfers and settings.' : 'Ritrova rubrica, recenti, preferiti, trasferimento file e impostazioni.'}</p>
+      <button id="technicianHome" type="button" class="btn btn-primary" data-action="technician-home">${en ? 'Open Technician here' : 'Apri Technician qui'} ${icon('arrow',16)}</button>
+      <p id="technicianState" role="status" aria-live="polite"></p>
+      <button id="technicianCancel" type="button" class="text-button" data-action="technician-return" hidden>${en ? 'Stay in SmartAssist' : 'Resta in SmartAssist'}</button>
+      <div class="shop-note">${icon('people',18)}<p>${en ? 'The customer only needs Lite. Your current repair stays open in SmartAssist.' : 'Al cliente basta Lite. La scheda in corso resta aperta in SmartAssist.'}</p></div>
+      <a class="text-button" href="https://rd.bisped.net/#downloads" target="_blank" rel="noopener noreferrer">${en ? 'Customer downloads ↗' : 'Download per il cliente ↗'}</a>
+    </section>`;
+  }
 
   function launchForm(local, en) {
     return `
       <section class="connect-card panel">
-        <div class="panel-kicker">${icon('monitor')}<span>BIRDESK TECHNICIAN</span><kbd class="keyboard-hint">Alt + R</kbd></div>
+        <div class="panel-kicker">${icon('monitor')}<span>${integrated() ? (en ? 'QUICK CONNECTION' : 'COLLEGAMENTO RAPIDO') : 'BIRDESK TECHNICIAN'}</span><kbd class="keyboard-hint">Alt + R</kbd></div>
         <h2>${en ? 'Connect to a customer’s PC' : 'Collegati al PC del cliente'}</h2>
         <p>${en ? 'Ask the customer to open Birdesk Lite and read out their ID.' : 'Chiedi al cliente di aprire Birdesk Lite e di leggerti il suo ID.'}</p>
         <form id="connectionForm">
@@ -75,7 +131,7 @@ window.BirdeskWorkspace = (function () {
           <label for="remoteId">${en ? 'PC’s Birdesk ID' : 'ID Birdesk del PC'}</label>
           <div class="connection-input">
             <input id="remoteId" name="device_id" ${local ? 'inputmode="numeric"' : ''} autocomplete="off" spellcheck="false" placeholder="123 456 789" maxlength="64" required aria-describedby="remoteIdHelp launchStatus">
-            <button type="submit" class="btn btn-primary" id="connectSubmit">${en ? 'Open Technician' : 'Apri Technician'} ${icon('arrow', 16)}</button>
+            <button type="submit" class="btn btn-primary" id="connectSubmit">${connectLabel(en)} ${icon('arrow', 16)}</button>
           </div>
           <p class="field-help" id="remoteIdHelp">${en ? 'You can paste the Lite message. Only the ID is used. Enter the password in Technician.' : 'Puoi incollare il messaggio di Lite. Usiamo solo l’ID. Inserisci la password in Technician.'}</p>
           <div class="launch-result" hidden id="launchResult">
@@ -114,7 +170,7 @@ window.BirdeskWorkspace = (function () {
     const prevNote = byId('connectionNote')?.value || '';
     const remember = byId('rememberCustomer')?.checked;
     byId('remoteView').innerHTML = local
-      ? `<div class="remote-top local-support">${launchForm(true, en)}${shopGuide(en)}</div>`
+      ? `<div class="remote-top local-support">${launchForm(true, en)}${integrated() ? technicianCard(en) : shopGuide(en)}</div>`
       : `<div class="remote-top">
         ${launchForm(false, en)}
         <aside class="overview-card panel"><div class="panel-kicker">${en ? 'STATUS RIGHT NOW' : 'LA SITUAZIONE, ADESSO'}</div><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><p class="overview-note">${icon('shield', 18)}${en ? 'Each remote session tracks its own customer and verified duration.' : 'Ogni sessione mantiene il proprio cliente e il proprio conteggio.'}</p><a class="text-button" href="https://rd.bisped.net/" target="_blank" rel="noopener">${en ? 'Open customer download portal ↗' : 'Apri il portale download clienti ↗'}</a></aside>
@@ -207,7 +263,8 @@ window.BirdeskWorkspace = (function () {
     BirdeskAuth.bindPasswordToggle('resetToggleConfirm', 'resetPwConfirm');
     BirdeskInbox.init();
     BirdeskCustomers.init();
-    document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => switchView(button.dataset.view)));
+    document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () =>
+      button.dataset.view === 'remote' ? openRemote() : switchView(button.dataset.view)));
     byId('securityButton').addEventListener('click', () => switchView('security'));
     byId('optionsButton')?.addEventListener('click', () => switchView('security'));
     byId('logoutButton').addEventListener('click', () => BirdeskAuth.logout());
@@ -263,6 +320,7 @@ window.BirdeskWorkspace = (function () {
   }
 
   function suspend() {
+    releaseTechnician();
     generation++; reportVersion++; securityVersion++; knownDeviceIds = null; clearInterval(poller); poller = null; user = null;
     recoveryMustAcknowledge = false;
     clearTimeout(customerDebounce); clearTimeout(toastTimer); modalFocus.clear(); refreshing = false;
@@ -296,6 +354,7 @@ window.BirdeskWorkspace = (function () {
     if (enrollmentRequired()) next = 'security';
     if (!['repairs', 'customers', 'tickets', 'reports', 'remote', 'security'].includes(next)) return;
     if (view === 'security' && next !== 'security') BirdeskAuth.maskFields(byId('securityView'));
+    if (next !== 'remote') releaseTechnician();
     view = next;
     document.querySelectorAll('.view-panel').forEach(p => p.style.display = 'none');
     byId(next + 'View').style.display = 'block';
@@ -409,7 +468,7 @@ window.BirdeskWorkspace = (function () {
     byId('launchStatus').textContent = '';
     byId('launchResult').hidden = true;
     byId('remoteId').removeAttribute('aria-invalid');
-    byId('connectSubmit').firstChild.textContent = isEn() ? 'Open Technician ' : 'Apri Technician ';
+    byId('connectSubmit').firstChild.textContent = connectLabel(isEn()) + ' ';
   }
 
   function launchMessage(text, error = false) {
@@ -472,6 +531,10 @@ window.BirdeskWorkspace = (function () {
   }
 
   function onLaunchResult(event) {
+    if (event.data?.type === 'technician-state' && integrated()) {
+      technicianState(event.data.state);
+      return;
+    }
     if (event.data?.type !== 'birdesk-launch-result' || typeof event.data.accepted !== 'boolean') return;
     if (!lastLaunch || lastLaunch.accepted !== null || !BirdeskAuth.authenticated) return;
     // The shell's response says nothing about the remote computer or the timer.
@@ -1155,6 +1218,8 @@ window.BirdeskWorkspace = (function () {
     const en = isEn();
     try {
       switch (d.action) {
+        case 'technician-home': openTechnician(); break;
+        case 'technician-return': releaseTechnician(); break;
         case 'brand': selectBrandChip(d.value); break;
         case 'defect': selectDefectChip(d.value); break;
         case 'accessory': toggleAccessoryChip(d.value); break;
@@ -1262,12 +1327,12 @@ window.BirdeskWorkspace = (function () {
     }
     if (!BirdeskAuth.authenticated || top || enrollmentRequired()) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); (view === 'remote' ? (byId('deviceSearch') || byId('remoteId')) : view === 'customers' ? byId('custSearchInput') : byId('searchInput')).focus(); }
-    if (e.altKey && e.key.toLowerCase() === 'r') { e.preventDefault(); switchView('remote'); byId('remoteId').focus(); }
+    if (e.altKey && e.key.toLowerCase() === 'r') { e.preventDefault(); openRemote(); }
     if (e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openWizard(); }
     if (e.key === 'Enter' && e.target.matches('[role="button"][data-action]')) e.target.click();
   }
 
   function openCustomerReport(customer) { reportFilters.customer_id = customer.id; byId('reportCustomerButton').textContent = customer.name; switchView('reports'); }
   document.addEventListener('DOMContentLoaded', () => BirdeskAuth.boot());
-  return { start, suspend, switchView, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, download };
+  return { start, suspend, switchView, openRemote, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, download };
 })();
