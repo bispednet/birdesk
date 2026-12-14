@@ -44,7 +44,10 @@ function Assert-Rejected([scriptblock]$Action, [string]$Label) {
     Assert-True $Rejected $Label
 }
 function Reset-Fixture {
-    foreach ($Key in Get-BirdeskSigningEnvNames) { [Environment]::SetEnvironmentVariable($Key, $null, 'Process') }
+    foreach ($Key in Get-BirdeskSigningEnvNames) {
+        Set-BirdeskProcessVariable $Key $null
+        Assert-True (-not (Test-Path -LiteralPath "Env:$Key")) 'variable removed rather than set to an empty string'
+    }
 }
 function Set-Fixture {
     Reset-Fixture
@@ -207,7 +210,7 @@ try {
     Write-Output 'PASS publisher, timestamp, integrity, failed sign and verify, cleanup'
 } finally {
     Close-BirdeskSigner $Signer
-    foreach ($Key in $Original.Keys) { [Environment]::SetEnvironmentVariable($Key, $Original[$Key], 'Process') }
+    foreach ($Key in $Original.Keys) { Set-BirdeskProcessVariable $Key $Original[$Key] }
     foreach ($File in $TestCli,$TestFile,$Dll,$RuntimeConfig) { [IO.File]::Delete($File) }
     if ([IO.Directory]::Exists($Temp)) { [IO.Directory]::Delete($Temp, $false) }
 }

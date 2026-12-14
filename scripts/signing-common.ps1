@@ -2,6 +2,13 @@
 # Shared Authenticode signing helpers for Azure Artifact Signing, ephemeral
 # PFX secrets and hardware/cloud tokens in the Windows certificate store.
 
+function Set-BirdeskProcessVariable([string]$Name, $Value) {
+    # PowerShell can coerce $null to an empty string on .NET 9+. Cargo and
+    # identity providers distinguish an empty variable from an absent one.
+    if ($null -eq $Value) { $Value = [NullString]::Value }
+    [Environment]::SetEnvironmentVariable($Name, $Value, 'Process')
+}
+
 function Get-BirdeskSigningEnvNames {
     return @(
         'BIRDESK_SIGNING_PFX_BASE64',

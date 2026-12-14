@@ -35,9 +35,9 @@ $BuildLock = $null
 $OutputLock = $null
 $Staging = $null
 
-function Set-BuildEnvironment([string]$Name, [string]$Value) {
+function Set-BuildEnvironment([string]$Name, $Value) {
     $null = $ChangedVariables.Add($Name)
-    [Environment]::SetEnvironmentVariable($Name, $Value, 'Process')
+    Set-BirdeskProcessVariable $Name $Value
 }
 
 function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
@@ -441,7 +441,7 @@ try {
 } finally {
     foreach ($Name in $ChangedVariables) {
         $Previous = if ($OriginalEnvironment.Contains($Name)) { $OriginalEnvironment[$Name] } else { $null }
-        [Environment]::SetEnvironmentVariable($Name, $Previous, 'Process')
+        Set-BirdeskProcessVariable $Name $Previous
     }
     Close-BirdeskSigner $Signer
     if ($null -ne $BuildLock) { $BuildLock.Dispose() }

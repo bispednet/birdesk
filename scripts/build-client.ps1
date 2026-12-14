@@ -32,7 +32,7 @@ try {
     }
     $Signer = Initialize-BirdeskSigner $Mode
     # Clear before Python, Flutter and Cargo, including deployment preflight.
-    foreach ($Name in $SigningEnvironment.Keys) { [Environment]::SetEnvironmentVariable($Name, $null, 'Process') }
+    foreach ($Name in $SigningEnvironment.Keys) { Set-BirdeskProcessVariable $Name $null }
     New-Item -ItemType Directory -Force $Output | Out-Null
     python (Join-Path $Repo 'clients/policy/prepare.py') --edition $Edition --record (Join-Path $Output 'deployment.json')
     if ($LASTEXITCODE -ne 0) { throw 'birdesk deployment preflight failed' }
@@ -65,7 +65,7 @@ try {
     }
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-Ctarget-feature=+crt-static'
     foreach ($SodiumOverride in @('SODIUM_USE_PKG_CONFIG', 'SODIUM_SHARED', 'SODIUM_STATIC')) {
-        [Environment]::SetEnvironmentVariable($SodiumOverride, $null, 'Process')
+        Set-BirdeskProcessVariable $SodiumOverride $null
     }
     $env:SODIUM_LIB_DIR = $Sodium.lib_dir
     $NativeDependencies = Get-Content (Join-Path $Output 'native-dependencies.json') -Raw | ConvertFrom-Json
@@ -135,7 +135,7 @@ try {
 } finally {
     if ($InClient) { Pop-Location }
     try { Close-BirdeskSigner $Signer } finally {
-        foreach ($Name in $SigningEnvironment.Keys) { [Environment]::SetEnvironmentVariable($Name, $SigningEnvironment[$Name], 'Process') }
+        foreach ($Name in $SigningEnvironment.Keys) { Set-BirdeskProcessVariable $Name $SigningEnvironment[$Name] }
         if ($StagedPayload -and (Test-Path -LiteralPath $StagedPayload)) {
             $Resolved = (Resolve-Path -LiteralPath $StagedPayload).Path
             if ((Split-Path $Resolved -Parent) -ne $TempRoot -or (Split-Path $Resolved -Leaf) -cnotmatch '^client-sign-[a-f0-9]{32}$') {

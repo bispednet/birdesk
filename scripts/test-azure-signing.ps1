@@ -21,7 +21,7 @@ try {
     $Signer = Initialize-BirdeskSigner 'Production'
     foreach ($Name in (@(Get-BirdeskSigningEnvNames) + @('TEMP','TMP'))) {
         $Saved[$Name] = [Environment]::GetEnvironmentVariable($Name,'Process')
-        [Environment]::SetEnvironmentVariable($Name,$null,'Process')
+        Set-BirdeskProcessVariable $Name $null
     }
     $null = New-Item -ItemType Directory -Path $Probe
     $env:TEMP = $Probe
@@ -55,7 +55,7 @@ public static class SignatureTest {
     }
 } finally {
     try { Close-BirdeskSigner $Signer } finally {
-        foreach ($Name in $Saved.Keys) { [Environment]::SetEnvironmentVariable($Name,$Saved[$Name],'Process') }
+        foreach ($Name in $Saved.Keys) { Set-BirdeskProcessVariable $Name $Saved[$Name] }
         if (-not $Sign -and (Test-Path -LiteralPath $Probe)) {
             $Resolved = (Resolve-Path -LiteralPath $Probe).Path
             if ((Split-Path $Resolved -Parent) -ne $TempRoot -or (Split-Path $Resolved -Leaf) -cnotmatch '^signing-probe-[a-f0-9]{32}$') {

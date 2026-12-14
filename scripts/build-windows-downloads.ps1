@@ -20,8 +20,8 @@ function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
     & $Executable @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($Executable)) failed (exit $LASTEXITCODE)." }
 }
-function Set-BuildValue([string]$Name, [string]$Value) {
-    [Environment]::SetEnvironmentVariable($Name, $Value, 'Process')
+function Set-BuildValue([string]$Name, $Value) {
+    Set-BirdeskProcessVariable $Name $Value
 }
 function Get-Digest([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -206,7 +206,12 @@ try {
         if ($LlvmRoot -and (Test-Path -LiteralPath (Join-Path $LlvmRoot 'bin/libclang.dll') -PathType Leaf)) {
             $FrbArgs += @('--llvm-path', $LlvmRoot.Replace('\','/'))
         }
-        Invoke-Checked 'flutter_rust_bridge_codegen' $FrbArgs
+        # Version 1.80.1 accepts only info or debug, unlike other Rust tools.
+        $PriorLog = [Environment]::GetEnvironmentVariable('RUST_LOG')
+        try {
+            Set-BuildValue 'RUST_LOG' 'info'
+            Invoke-Checked 'flutter_rust_bridge_codegen' $FrbArgs
+        } finally { Set-BuildValue 'RUST_LOG' $PriorLog }
     } finally { Pop-Location }
     # Each builder gets its own process so compiler overrides cannot leak into the next product.
     foreach ($Name in @('SODIUM_LIB_DIR','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) { Set-BuildValue $Name $null }
@@ -278,7 +283,7 @@ try {
     Write-Output 'No customer database was included. Windows installation and remote-session acceptance are still pending.'
 } finally {
     foreach ($Name in @([Environment]::GetEnvironmentVariables('Process').Keys)) {
-        if (-not $OriginalEnvironment.Contains($Name)) { [Environment]::SetEnvironmentVariable($Name,$null,'Process') }
+        if (-not $OriginalEnvironment.Contains($Name)) { Set-BuildValue $Name $null }
     }
     foreach ($Name in $OriginalEnvironment.Keys) { [Environment]::SetEnvironmentVariable($Name,$OriginalEnvironment[$Name],'Process') }
 }
