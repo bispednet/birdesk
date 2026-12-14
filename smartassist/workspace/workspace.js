@@ -632,6 +632,26 @@ window.BirdeskWorkspace = (function () {
     byId('deviceEditForm').addEventListener('submit', singleSubmission(saveDevice));
   }
 
+  function syncFullscreen() {
+    const button = byId('optFullscreen');
+    if (!button) return;
+    const active = Boolean(document.fullscreenElement);
+    button.hidden = !document.fullscreenEnabled;
+    button.textContent = active
+      ? (isEn() ? 'Exit full screen · Esc' : 'Esci da schermo intero · Esc')
+      : (isEn() ? 'Full screen · F11' : 'Schermo intero · F11');
+    button.onclick = toggleFullscreen;
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      notify(isEn() ? 'Full screen is unavailable in this window.' : 'Schermo intero non disponibile in questa finestra.', 'error');
+    }
+  }
+
   function initShell() {
     renderRemoteShell();
     renderReportsShell();
@@ -647,6 +667,7 @@ window.BirdeskWorkspace = (function () {
     byId('refreshWorkspace').addEventListener('click', () => refreshCurrent());
     document.addEventListener('click', onAction);
     document.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', syncFullscreen);
     window.chrome?.webview?.addEventListener?.('message', onLaunchResult);
     window.addEventListener('focus', () => { if (BirdeskAuth.authenticated && view === 'remote') refreshRemote(); });
     window.addEventListener('hashchange', () => {
@@ -700,6 +721,7 @@ window.BirdeskWorkspace = (function () {
   }
 
   function suspend() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     releaseTechnician();
     clearTimeout(pairTimeout); localTimeState = 'idle'; reportLoadedAt = 0; loadedQuery = '';
     generation++; reportVersion++; securityVersion++; knownDeviceIds = null; clearInterval(poller); poller = null; user = null;
@@ -1334,7 +1356,7 @@ window.BirdeskWorkspace = (function () {
       ${mustMfa ? `<section class="panel security-card" style="margin-bottom:18px" role="status"><h2>${en ? 'Two-factor setup required' : 'Attiva il secondo fattore'}</h2><p>${en ? 'Your account must complete authenticator enrollment before opening shop records. Use Enable 2FA below, save the recovery codes and sign in again.' : 'Per aprire i dati del negozio devi completare l’attivazione dell’autenticatore. Premi Attiva secondo fattore, salva i codici di recupero e accedi nuovamente.'}</p></section>` : ''}
       <div class="options-layout">
         <aside class="options-sidebar panel" role="tablist" aria-label="${esc(tr('nav_options', 'Opzioni'))}">
-          ${!mustMfa ? navBtn('general', en ? 'General & Shop' : 'Generale e Laboratorio', en ? 'Language, theme, receipts' : 'Lingua, tema e dati negozio') : ''}
+          ${!mustMfa ? navBtn('general', en ? 'General & Shop' : 'Generale e Laboratorio', en ? 'Zoom, language, theme, receipts' : 'Zoom, lingua, tema e ricevute') : ''}
           ${admin && !mustMfa ? navBtn('users', en ? 'Users & Technicians' : 'Utenti e Tecnici', en ? 'Create, edit, reset passwords' : 'Crea operatori e password') : ''}
           ${navBtn('account', en ? 'Account & Security' : 'Account e Sicurezza', en ? 'Password and 2FA' : 'Password personale e 2FA')}
           ${admin && !mustMfa ? navBtn('archive', en ? 'Backup, LAN & Service' : 'Archivio, LAN e Servizio', en ? '.bsa backups, mode, Windows service' : 'Backup .bsa, rete LAN, servizio') : ''}
@@ -1368,6 +1390,26 @@ window.BirdeskWorkspace = (function () {
                       <option value="100" ${curPageSize === 100 ? 'selected' : ''}>${esc(tr('page_size_100', '100 per pagina'))}</option>
                     </select>
                   </div>
+                </div>
+                <div class="zoom-setting">
+                  <label for="optZoom">${en ? 'Interface zoom' : 'Zoom interfaccia'}</label>
+                  <div class="zoom-controls">
+                    <span class="zoom-scale">
+                      <span aria-hidden="true">A</span>
+                      <input id="optZoom" type="range" min="80" max="150" step="5" value="100" aria-describedby="optZoomHint optZoomLimit">
+                      <span aria-hidden="true">A</span>
+                    </span>
+                    <output id="optZoomValue" for="optZoom">100%</output>
+                    <button id="optZoomReset" class="btn btn-secondary btn-sm" type="button">${en ? 'Reset to 100%' : 'Ripristina 100%'}</button>
+                    <button id="optFullscreen" class="btn btn-secondary btn-sm" type="button" aria-keyshortcuts="F11" hidden></button>
+                  </div>
+                  <p class="field-help" id="optZoomHint">${en ? 'Adjust text and controls on this device. Printed receipts keep their original size.' : 'Regola testi e comandi su questo dispositivo. Le ricevute mantengono le dimensioni di stampa.'}</p>
+                  <p class="field-help" id="optZoomLimit" hidden>${en ? 'Widen the window to restore your saved zoom level.' : 'Allarga la finestra per tornare allo zoom salvato.'}</p>
+                </div>
+                <div class="print-preference">
+                  <label><input id="optPrintCredentials" type="checkbox" aria-describedby="optPrintHelp" ${hidePrintedCredentials() ? '' : 'checked'}>
+                    ${en ? 'Print device PINs and passwords' : 'Stampa PIN e password del dispositivo'}</label>
+                  <p class="field-help" id="optPrintHelp">${en ? 'The unlock field appears on the workshop sheet. Text in the fault description appears on both copies. Turn off to mask recognised credentials on this device.' : 'Il campo di sblocco compare sulla scheda del laboratorio. Il difetto compare su entrambe le copie. Disattiva per oscurare le credenziali riconoscibili su questa postazione.'}</p>
                 </div>
               </div>
             </section>
@@ -1456,6 +1498,16 @@ window.BirdeskWorkspace = (function () {
       }
     }));
 
+    window.BirdeskZoom?.sync();
+    syncFullscreen();
+    byId('optPrintCredentials')?.addEventListener('change', ev => {
+      if (setHidePrintedCredentials(!ev.target.checked)) {
+        notify(tr('opt_saved', 'Preferenze salvate.'));
+      } else {
+        ev.target.checked = !hidePrintedCredentials();
+        notify(en ? 'Could not save your printing preference.' : 'Impossibile salvare la preferenza di stampa.', 'error');
+      }
+    });
     byId('optLangSelect')?.addEventListener('change', (ev) => {
       window.BirdeskI18n?.set?.(ev.target.value, true);
       notify(tr('opt_saved', 'Preferenze salvate.'));
@@ -1823,6 +1875,17 @@ window.BirdeskWorkspace = (function () {
   }
 
   function onKey(e) {
+    if (e.key === 'F11' && !e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey &&
+        window.__BIRDESK_DESKTOP_APP__ && BirdeskAuth.authenticated && document.fullscreenEnabled) {
+      e.preventDefault();
+      if (!e.repeat) toggleFullscreen();
+      return;
+    }
+    if (e.key === 'Escape' && document.fullscreenElement) {
+      e.preventDefault();
+      toggleFullscreen();
+      return;
+    }
     const modals = [...document.querySelectorAll('.modal-overlay.active')]; const top = modals.at(-1);
     if (e.key === 'Escape' && top) { e.preventDefault(); closeModal(top.id); return; }
     if (e.key === 'Tab' && top) {

@@ -1,5 +1,52 @@
 (() => {
   const STORAGE_KEY = "bisped-theme";
+  const ZOOM_KEY = "smartassist-zoom";
+
+  // The preference belongs to this browser or Windows WebView profile. Avoid
+  // changing it when a user temporarily shrinks or moves the window.
+  function readZoom(value) {
+    const number = Number(value);
+    return number >= 80 && number <= 150 && number % 5 === 0 ? number : 100;
+  }
+  let preferredZoom = 100;
+  try { preferredZoom = readZoom(window.localStorage.getItem(ZOOM_KEY)); } catch {}
+
+  function syncZoom() {
+    const max = Math.min(150, Math.max(100, Math.floor(window.innerWidth / 16) * 5));
+    const current = Math.min(max, preferredZoom);
+    document.documentElement.style.setProperty("--workspace-scale", String(current / 100));
+    const slider = document.getElementById("optZoom");
+    if (!slider) return;
+    slider.max = String(max);
+    slider.value = String(current);
+    const updateLabel = () => {
+      const percent = slider.value + "%";
+      document.getElementById("optZoomValue").value = percent;
+      slider.setAttribute("aria-valuetext", percent);
+    };
+    updateLabel();
+    document.getElementById("optZoomLimit").hidden = current === preferredZoom;
+    // Applying zoom during a drag moves the thumb under the pointer. Preview
+    // the percentage, then reflow once on release or each keyboard change.
+    slider.oninput = updateLabel;
+    slider.onchange = () => setZoom(slider.value);
+    document.getElementById("optZoomReset").onclick = () => setZoom(100);
+  }
+  function setZoom(value) {
+    preferredZoom = readZoom(value);
+    try { window.localStorage.setItem(ZOOM_KEY, String(preferredZoom)); } catch {}
+    syncZoom();
+    document.getElementById("optZoom")?.scrollIntoView({block:"nearest"});
+  }
+  window.BirdeskZoom = { sync: syncZoom };
+  window.addEventListener("resize", syncZoom);
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === ZOOM_KEY) {
+      preferredZoom = readZoom(ev.newValue);
+      syncZoom();
+    }
+  });
+  syncZoom();
   const prefersLight = () =>
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-color-scheme: light)").matches;

@@ -504,12 +504,13 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     await ui('[data-action="history-receipt"][data-id="R2"]').click();
     await ui('#doubleReceiptModal.active').waitFor();
     assert.match(await ui('#doubleReceiptContent').textContent(),/2\/2026/);
-    assert.doesNotMatch(await ui('#doubleReceiptContent').innerHTML(),/TEST-PIN-ONLY/);
-    assert.match(await ui('#doubleReceiptContent').textContent(),/Consulta il PIN in scheda/);
+    assert.equal(await ui('.receipt-lab .doc-unlock-value').textContent(),'TEST-PIN-ONLY');
+    assert.doesNotMatch(await ui('.receipt-customer').textContent(),/TEST-PIN-ONLY/);
     await ui('[data-bind-click="28"]').click();assert.equal(await menus.evaluate(()=>window.printCount),1);
     await close('doubleReceiptModal');
     await ui('[data-action="receipt"][data-id="R1"]').click();await ui('#doubleReceiptModal.active').waitFor();
-    assert.doesNotMatch(await ui('#doubleReceiptContent').innerHTML(),/TEST-PIN-ONLY/);
+    assert.equal(await ui('.receipt-lab .doc-unlock-value').textContent(),'TEST-PIN-ONLY');
+    assert.doesNotMatch(await ui('.receipt-customer').textContent(),/TEST-PIN-ONLY/);
     await ui('[data-bind-click="27"]').click();
     await ui('[data-action="whatsapp"][data-id="R1"]').click();await ui('#waModal.active').waitFor();
     assert.match(await ui('#waMsg').inputValue(),/Officina Alfa.*1\/2026.*90\.00/);

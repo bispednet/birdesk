@@ -751,8 +751,22 @@ async function submitWizard(e) {
 }
 
 // =====================================================================
-// DOUBLE RECEIPT A4 PRINTING (RICEVUTA CLIENTE + COPIA LAB DIVISO 2)
-// =====================================================================
+// A4 INTAKE RECEIPT. The workshop copy stays attached to the device.
+// Store only the preference, never a device credential. It is local to the
+// current desktop or browser profile, like the other display preferences.
+const printPrivacyKey = 'smartassist-hide-print-secrets';
+function hidePrintedCredentials() {
+  try { return window.localStorage.getItem(printPrivacyKey) === '1'; }
+  catch { return false; }
+}
+function setHidePrintedCredentials(hide) {
+  try {
+    if (hide) window.localStorage.setItem(printPrivacyKey, '1');
+    else window.localStorage.removeItem(printPrivacyKey);
+    return hidePrintedCredentials() === hide;
+  } catch { return false; }
+}
+
 async function openDoubleReceipt(repairId) {
   const version = ++receiptVersion;
   try {
@@ -761,159 +775,162 @@ async function openDoubleReceipt(repairId) {
     const r = await res.json();
     if (version !== receiptVersion) return;
     const shop = meta.shop || {};
-    const due = (r.total_amount - r.advance_amount).toFixed(2);
-    const barcodeSVG = generateBarcodeSVG(r.tracking_code || `SA-${r.number}`);
-    const dateFormatted = escapeHtml(r.created_at ? r.created_at.substring(0, 10) : '');
-    const catLabel = escapeHtml(r.device_category || 'Computer');
     const en = saIsEn();
-    const custTypeLabel = r.customer_type === 'Azienda'
-      ? (en ? 'BUSINESS' : 'AZIENDA / BUSINESS')
-      : (en ? 'PRIVATE / RETAIL' : 'PRIVATO / RETAIL');
-
-    const html = `
-      <!-- TOP HALF: CUSTOMER RECEIPT -->
-      <div class="receipt-half">
-        <div>
-          <div class="doc-header">
-            <div>
-              <div class="doc-title">${escapeHtml(shop.name || 'SmartAssist Lab')}</div>
-              <div style="font-size:10px; color:#444;">${escapeHtml(shop.address || '')}</div>
-              <div style="font-size:9px; color:#666;">${en ? 'VAT / Tax ID' : 'P.IVA/C.F'}: ${escapeHtml(shop.vat || '')} • ${en ? 'Phone/WhatsApp' : 'Tel/WhatsApp'}: ${escapeHtml(shop.phone || '')}</div>
-            </div>
-            <div style="text-align:right;">
-              <div style="font-size:10px; font-weight:bold; color:#555; text-transform:uppercase;">${en ? 'INTAKE RECEIPT (CUSTOMER COPY)' : 'RICEVUTA DI ACCETTAZIONE (COPIA CLIENTE)'}</div>
-              <div class="doc-ticket">${en ? 'TICKET' : 'SCHEDA'} #${r.number}/${r.year}</div>
-              <div style="font-size:9px; color:#444;">${en ? 'Date' : 'Data'}: <strong>${dateFormatted}</strong> • [${custTypeLabel}]</div>
-            </div>
+    const hideCredentials = hidePrintedCredentials();
+    const text = (value, customer = false) => escapeHtml(BirdeskCore.receiptText(value, r.pin || '', customer, hideCredentials));
+    // Never print a partial password that could be mistaken for a valid one.
+    const unlock = !hideCredentials && r.pin ? escapeHtml(r.pin) :
+      (r.pin_present || r.pin) ? (en ? 'See ticket for PIN' : 'Consulta il PIN in scheda') :
+        (en ? 'No PIN recorded' : 'Nessun PIN registrato');
+    const logo = '<img class="doc-logo" src="/smartassist/assets/bisped-original.svg" alt="BISP&amp;D" width="439" height="97">';
+    const ticket = `${en ? 'Ticket' : 'Scheda'} #${escapeHtml(String(r.number))}/${escapeHtml(String(r.year))}`;
+    const date = escapeHtml(String(r.created_at || '').slice(0, 10).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1'));
+    const type = r.customer_type === 'Azienda' ? (en ? 'Business' : 'Azienda') : (en ? 'Private' : 'Privato');
+    const code = String(r.tracking_code || `SA-${r.number}`);
+    const barcode = generateBarcodeSVG(code);
+    const money = n => BirdeskCore.money(Math.round(Number(n || 0) * 100));
+    const due = Math.round(Number(r.total_amount || 0) * 100) - Math.round(Number(r.advance_amount || 0) * 100);
+    const terms = en
+      ? 'Collect within 90 days of notice that the work is complete. After that date, the workshop may send the device for WEEE treatment only with the owner’s written consent.'
+      : 'Ritiro entro 90 giorni dall’avviso di fine intervento. Decorso il termine, il laboratorio potrà conferire il bene al circuito RAEE solo previa autorizzazione scritta del proprietario.';
+    const ticketHeader = `<div class="doc-number">
+      <div class="doc-ticket">${ticket}</div>
+      <div class="doc-date">${en ? 'Checked in' : 'Accettato il'} ${date} · ${type}</div>
+    </div>`;
+    const device = customer => `<div class="doc-box doc-device">
+      <div class="doc-label">${en ? 'Device' : 'Apparato'} · ${text(r.device_category || 'Computer', customer)}</div>
+      <strong class="doc-main">${text([r.brand, r.model].filter(Boolean).join(' ') || '—', customer)}</strong>
+      ${r.serial ? `<div class="doc-single">S/N ${text(r.serial, customer)}</div>` : ''}
+      <div class="doc-single">${en ? 'Accessories' : 'Accessori'} · <b>${text(r.accessories || (en ? 'Device only' : 'Solo apparato'), customer)}</b></div>
+    </div>`;
+    const issue = customer => `<div class="doc-box doc-fault">
+      <div class="doc-label">${en ? 'Reported fault' : 'Difetto dichiarato dal cliente'}</div>
+      <div class="doc-wrap">${text(r.defect || '—', customer)}</div>
+    </div>`;
+    document.getElementById('doubleReceiptContent').innerHTML = `
+      <section class="receipt-half receipt-lab">
+        <div class="doc-header">
+          ${logo}
+          <div class="doc-head-left">
+            <div class="doc-title">${en ? 'Workshop' : 'Laboratorio'}</div>
+            <div class="doc-subtitle">${en ? 'Bench sheet · Keep with the device' : 'Scheda tecnica da allegare all’apparato'}</div>
           </div>
-
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <div style="font-size:9px; font-family:monospace;">${en ? 'Online Tracking Code' : 'Cod. Tracciamento Online'}: <strong>${escapeHtml(r.tracking_code || '')}</strong></div>
-            <div style="transform:scale(0.85); transform-origin:right center;">${barcodeSVG}</div>
+          ${ticketHeader}
+        </div>
+        <div class="doc-box doc-contact">
+          <div>
+            <div class="doc-label">${en ? 'Customer' : 'Cliente'}</div>
+            <strong class="doc-main">${text(r.customer_name)}</strong>
+            ${r.email ? `<div class="doc-single">${text(r.email)}</div>` : ''}
           </div>
-
-          <div class="doc-grid">
-            <div class="doc-box">
-              <div class="doc-box-title">${en ? 'CUSTOMER / CONTACT' : 'INTESTATARIO / CONTATTO'}</div>
-              <div style="font-size:12px; font-weight:bold;">${escapeHtml(r.customer_name)}</div>
-              <div>${en ? 'Mobile' : 'Cellulare'}: <strong>${escapeHtml(r.mobile)}</strong></div>
-              ${r.email ? `<div>Email: ${escapeHtml(r.email)}</div>` : ''}
-            </div>
-
-            <div class="doc-box">
-              <div class="doc-box-title">${en ? `DEVICE CHECKED IN (${catLabel.toUpperCase()})` : `APPARATO IN ASSISTENZA (${catLabel.toUpperCase()})`}</div>
-              <div style="font-size:12px; font-weight:bold;">${escapeHtml(r.model)}</div>
-              <div>${en ? 'Brand' : 'Marca'}: ${escapeHtml(r.brand || 'N/A')} ${r.serial ? `• S/N: ${escapeHtml(r.serial)}` : ''}</div>
-              <div>${en ? 'Accessories' : 'Accessori'}: <strong>${escapeHtml(r.accessories || (en ? 'Device only' : 'Solo apparato'))}</strong></div>
-            </div>
-          </div>
-
-          <div class="doc-box" style="margin-bottom:8px;">
-            <div class="doc-box-title">${en ? 'REPORTED FAULT / SYMPTOMS' : 'DIFETTO / ANOMALIE DICHIARATE'}</div>
-            <div style="font-size:11px; padding:2px 0;">${escapeHtml(r.defect)}</div>
-            ${r.backup_data ? `<div style="margin-top:4px; font-size:10px; color:#333;"><strong>${en ? 'Backup Notes' : 'Note Dati / Backup'}:</strong> ${escapeHtml(r.backup_data)}</div>` : ''}
-          </div>
-
-          <div style="display:flex; justify-content:space-between; align-items:center; background:#f1f5f9; padding:6px 10px; border-radius:4px; font-size:11px; border:1px solid #cbd5e1;">
-            <div>${en ? 'Estimated Quote' : 'Preventivo Indicativo'}: € ${(r.quote_amount || 0).toFixed(2)} | ${en ? 'Deposit Paid' : 'Acconto Versato'}: € ${(r.advance_amount || 0).toFixed(2)}</div>
-            <div style="font-size:13px; font-weight:bold;">${en ? 'Balance Due at Pickup' : 'Saldo Dovuto al Ritiro'}: € ${due}</div>
+          <strong class="doc-phone">${text(r.mobile || r.phone || '—')}</strong>
+        </div>
+        <div class="doc-grid">
+          ${device(false)}
+          <div class="doc-box doc-unlock">
+            <div class="doc-label">${en ? 'Device unlock' : 'Sblocco dispositivo'}</div>
+            <strong class="doc-unlock-value${!hideCredentials && r.pin?.length > 32 ? ' long' : ''}" dir="auto">${unlock}</strong>
           </div>
         </div>
-
-        <div>
-          <div class="doc-terms">
-            <strong>${en ? 'Pickup & Privacy Terms' : 'Condizioni di Ritiro & Privacy'}:</strong> ${en
-              ? 'Keep this receipt and present it upon pickup. Quoted estimates and requested work are detailed above. Data handling terms are provided in the shop service notice.'
-              : 'Conservare questa ricevuta e presentarla per il ritiro. Preventivo e attività richieste sono riportati nella scheda. Il trattamento dei dati e le condizioni del servizio sono descritti nell’informativa consegnata dal laboratorio al cliente.'}
+        <div class="doc-box doc-backup">
+          <div class="doc-label">${en ? 'Data to back up' : 'Dati da salvare / backup richiesto'}</div>
+          <div class="doc-wrap">${text(r.backup_data || (en ? 'No backup specified' : 'Nessun backup specificato'))}</div>
+        </div>
+        ${issue(false)}
+        <div class="notes-lines">
+          <div class="doc-label">${en ? 'Technician notes · work performed · parts used' : 'Note del tecnico · lavori eseguiti · ricambi utilizzati'}</div>
+        </div>
+        <div class="doc-footer">
+          <div class="doc-totals">
+            <div>${en ? 'Estimate' : 'Preventivo'} <b>${money(r.quote_amount)}</b></div>
+            <div>${en ? 'Total' : 'Totale'} <b>${money(r.total_amount)}</b></div>
+            <div>${en ? 'Deposit' : 'Acconto'} <b>${money(r.advance_amount)}</b></div>
+            <div>${en ? 'Balance' : 'Saldo'} <b>${BirdeskCore.money(due)}</b></div>
           </div>
-
-          <div class="doc-signatures">
-            <div class="doc-sig-line">${en ? 'Customer Signature (Acceptance)' : 'Firma Cliente per Accettazione'}</div>
-            <div class="doc-sig-line">${en ? 'Lab Stamp & Intake Signature' : 'Timbro e Firma Ricezione Lab'}</div>
+          ${barcode}
+        </div>
+      </section>
+      <div class="cut-line" aria-hidden="true"><span>✂ ${en ? 'Customer copy' : 'Copia cliente'}</span></div>
+      <section class="receipt-half receipt-customer">
+        <div class="doc-header">
+          ${logo}
+          <div class="doc-head-left">
+            <div class="doc-shop">${text(shop.name || 'BISP&D', true)}</div>
+            ${shop.address ? `<div class="doc-single">${text(shop.address, true)}</div>` : ''}
+            <div class="doc-single">${[
+              shop.vat && `${en ? 'VAT' : 'P. IVA'} ${text(shop.vat, true)}`,
+              shop.phone && `${en ? 'Phone' : 'Tel.'} ${text(shop.phone, true)}`
+            ].filter(Boolean).join(' · ')}</div>
+          </div>
+          <div class="doc-customer-ticket">
+            <div class="doc-label">${en ? 'Intake receipt' : 'Ricevuta di accettazione'}</div>
+            ${ticketHeader}
           </div>
         </div>
-      </div>
-
-      <!-- SEPARATION CUT LINE -->
-      <hr class="cut-line">
-
-      <!-- BOTTOM HALF: LAB BENCH SHEET -->
-      <div class="receipt-half">
-        <div>
-          <div class="doc-header" style="border-bottom:2px solid #000;">
-            <div>
-              <div style="font-size:12px; font-weight:900; letter-spacing:0.04em;">${en ? `LAB BENCH COPY (${catLabel.toUpperCase()})` : `LABORATORIO - SCHEDA TECNICA BANCO (${catLabel.toUpperCase()})`}</div>
-              <div style="font-size:10px; color:#555;">${en ? 'Keep attached to device during service' : "Da allegare all'apparato durante la riparazione"}</div>
-            </div>
-            <div style="text-align:right;">
-              <div class="doc-ticket" style="font-size:20px;">${en ? 'TICKET' : 'SCHEDA'} #${r.number}/${r.year}</div>
-              <div style="font-size:9px; color:#444;">${en ? 'Checked in' : 'Accettato il'}: <strong>${dateFormatted}</strong> • [${custTypeLabel}]</div>
-            </div>
+        <div class="doc-track">
+          <div>
+            <div class="doc-label">${en ? 'Tracking code' : 'Codice di tracciamento'}</div>
+            <div class="doc-code">${escapeHtml(code)}</div>
           </div>
-
-          <div class="doc-box highlight-box" style="margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-            <div>
-              <div class="doc-box-title" style="color:#000;">${en ? 'CUSTOMER & DIRECT CONTACT' : 'CLIENTE & RECAPITO DIRETTO'}</div>
-              <div style="font-size:14px; font-weight:900;">${escapeHtml(r.customer_name)}</div>
-              ${r.email ? `<div style="font-size:10px; color:#444;">✉️ ${escapeHtml(r.email)}</div>` : ''}
-            </div>
-            <div style="font-size:16px; font-weight:900; font-family:monospace; background:#000; color:#fff; padding:3px 8px; border-radius:3px;">
-              📞 ${escapeHtml(r.mobile)}
-            </div>
-          </div>
-
-          <div class="doc-grid">
-            <div class="doc-box">
-              <div class="doc-box-title">${en ? `DEVICE [${catLabel}] & ACCESSORIES` : `APPARATO [${catLabel}] & ACCESSORI`}</div>
-              <div style="font-size:13px; font-weight:bold;">${escapeHtml(r.model)}</div>
-              <div>${en ? 'Brand' : 'Marca'}: <strong>${escapeHtml(r.brand || '-')}</strong></div>
-              <div style="margin-top:3px;">${en ? 'Accessories' : 'Accessori'}: <strong style="background:#eee; padding:1px 3px;">${escapeHtml(r.accessories || (en ? 'NONE' : 'NESSUNO'))}</strong></div>
-            </div>
-
-            <div class="doc-box highlight-box" style="background:#fffbeb; border:2px solid #b45309 !important;">
-              <div class="doc-box-title" style="color:#b45309; font-weight:900;">${en ? 'DEVICE UNLOCK' : 'SBLOCCO DISPOSITIVO'}</div>
-              <div class="highlight-text" style="color:#b45309 !important; font-size:13px !important;">
-                ${r.pin_present || r.pin
-                  ? (en ? 'See ticket for PIN' : 'Consulta il PIN in scheda')
-                  : (en ? 'No PIN recorded' : 'Nessun PIN registrato')}
-              </div>
-            </div>
-          </div>
-
-          <div class="doc-box" style="background:#f5f3ff; border:2px solid #6d28d9; margin-bottom:8px;">
-            <div class="doc-box-title" style="color:#6d28d9; font-weight:900;">${en ? '💾 BACKUP DATA / STORAGE INSTRUCTIONS' : '💾 DATI DA SALVARE / BACKUP RICHIESTO'}</div>
-            <div style="font-size:12px; font-weight:bold; color:#4c1d95;">
-              ${escapeHtml(r.backup_data || (en ? 'No backup specified / Standard service' : 'Nessun backup specificato / Pulizia normale'))}
-            </div>
-          </div>
-
-          <div class="doc-box" style="margin-bottom:8px;">
-            <div class="doc-box-title">${en ? 'CUSTOMER REPORTED FAULT' : 'DIFETTO / ANOMALIA DICHIARATA DAL CLIENTE'}</div>
-            <div style="font-size:11px; font-weight:600;">${escapeHtml(r.defect)}</div>
-          </div>
-
-          <div class="notes-lines">
-            <strong>${en ? 'BENCH TECH NOTES / WORK DONE / PARTS USED:' : 'NOTE TECNICO / LAVORI ESEGUITI / RICAMBI UTILIZZATI:'}</strong>
-          </div>
+          ${barcode}
         </div>
-
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:10px; border-top:1px solid #ddd; padding-top:4px;">
-          <div>${en ? 'Estimate' : 'Preventivo'}: € ${(r.quote_amount || 0).toFixed(2)} | ${en ? 'Deposit' : 'Acconto'}: € ${(r.advance_amount || 0).toFixed(2)} | <strong>${en ? 'Balance' : 'Saldo'}: € ${due}</strong></div>
-          <div style="transform:scale(0.8); transform-origin:right center;">${barcodeSVG}</div>
+        <div class="doc-grid">
+          <div class="doc-box">
+            <div class="doc-label">${en ? 'Customer' : 'Intestatario / contatto'}</div>
+            <strong class="doc-main">${text(r.customer_name, true)}</strong>
+            <div class="doc-single">${text(r.mobile || r.phone || '—', true)}</div>
+            ${r.email ? `<div class="doc-single">${text(r.email, true)}</div>` : ''}
+          </div>
+          ${device(true)}
         </div>
-      </div>
-    `;
-
-    document.getElementById('doubleReceiptContent').innerHTML = html;
+        ${issue(true)}
+        <div class="doc-terms">${terms}</div>
+        <div class="doc-signatures">
+          <div>${en ? 'Customer signature' : 'Firma del cliente'}</div>
+          <div>${en ? 'Received by' : 'Firma del laboratorio'}</div>
+        </div>
+      </section>`;
     openModal('doubleReceiptModal');
-
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
   }
 }
 
-// Vector Barcode SVG Generator
-function generateBarcodeSVG(text) { return BirdeskCore.code39SVG(text); }
+// Legacy short alphanumeric codes fit Code 39. New case-sensitive tracking
+// codes also contain lowercase letters and underscores. Encode those as
+// Code 128-B without altering the token, both on paper and in the label.
+const code128Patterns = (
+  '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 ' +
+  '221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 ' +
+  '221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 ' +
+  '212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 ' +
+  '231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 ' +
+  '231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 ' +
+  '314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 ' +
+  '112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 ' +
+  '111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 ' +
+  '214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 ' +
+  '114131 311141 411131 211412 211214 211232 2331112'
+).split(' ');
+
+function generateBarcodeSVG(code) {
+  if (/^[A-Z0-9 .$/+%-]{1,18}$/.test(code) || !/^[ -~]{1,64}$/.test(code))
+    return `<div class="doc-barcode doc-legacy">${BirdeskCore.code39SVG(code)}</div>`;
+  const values = Array.from(code, c => c.charCodeAt(0) - 32);
+  const checksum = values.reduce((sum, v, i) => sum + v * (i + 1), 104) % 103;
+  const bars = [];
+  let x = 12;
+  for (const value of [104, ...values, checksum, 106]) {
+    const pattern = code128Patterns[value];
+    for (let i = 0; i < pattern.length; i++) {
+      if (!(i % 2)) bars.push(`<rect x="${x}" width="${pattern[i]}" height="44"/>`);
+      x += Number(pattern[i]);
+    }
+  }
+  return `<div class="doc-barcode"><svg role="img" aria-label="${escapeHtml(code)}" xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 ${x + 12} 44" preserveAspectRatio="none" fill="#000">${bars.join('')}</svg>
+    <div class="doc-code">${escapeHtml(code)}</div></div>`;
+}
 
 // =====================================================================
 // GESTIONE SCHEDA (EDIT MODAL)

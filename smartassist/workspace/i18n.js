@@ -214,8 +214,9 @@
       ed_quote: 'Preventivo (€)',
       ed_return_notes: 'Note di riconsegna',
 
-      rcp_title: '📄 Stampa Ricevuta Doppia (A4 Diviso 2)',
-      rcp_print_btn: '🖨️ Stampa Foglio A4 (Cliente + Laboratorio)',
+      printed_defect_hint: 'Il difetto appare sulla ricevuta cliente. Usa i campi dedicati per PIN, password e importi.',
+      rcp_title: 'Scheda laboratorio e ricevuta cliente',
+      rcp_print_btn: 'Stampa su A4',
       hist_title: '📜 Storico Apparati Cliente',
       hist_title_for: '📜 Storico Apparati di {name}',
       hist_empty: 'Nessun apparato registrato nello storico per questo cliente.',
@@ -678,8 +679,9 @@
       ed_quote: 'Estimate (€)',
       ed_return_notes: 'Return / Pickup Notes',
 
-      rcp_title: '📄 Print Dual A4 Receipt (Customer + Lab)',
-      rcp_print_btn: '🖨️ Print A4 Sheet (Customer + Lab)',
+      printed_defect_hint: 'The fault description appears on the customer receipt. Use the separate fields for PINs, passwords and prices.',
+      rcp_title: 'Workshop sheet and customer receipt',
+      rcp_print_btn: 'Print on A4',
       hist_title: '📜 Customer Device History',
       hist_title_for: '📜 Device History for {name}',
       hist_empty: 'No devices recorded in history for this customer.',

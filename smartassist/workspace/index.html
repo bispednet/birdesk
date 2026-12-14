@@ -459,7 +459,8 @@
             <div class="form-group" style="margin-bottom: 0.85rem;">
               <label for="wzDefect" data-i18n="wz_defect_lbl">Difetto / Anomalia Riscontrata * (Click rapido sui guasti più frequenti):</label>
               <div class="chip-group" id="defectChips" style="margin-bottom: 0.4rem;"></div>
-              <textarea id="wzDefect" required rows="2" data-i18n-ph="wz_defect_ph" placeholder="Descrivi il guasto segnalato dal cliente..."></textarea>
+              <textarea id="wzDefect" required rows="2" aria-describedby="intakePrintHint" data-i18n-ph="wz_defect_ph" placeholder="Descrivi il guasto segnalato dal cliente..."></textarea>
+              <small id="intakePrintHint" class="field-help" data-i18n="printed_defect_hint">Il difetto appare sulla ricevuta cliente. Usa i campi dedicati per PIN, password e importi.</small>
             </div>
 
             <!-- Backup Data High Visibility -->
@@ -575,7 +576,8 @@
 
             <div class="form-group full">
               <label for="edDefect" data-i18n="ed_defect">Difetto Iniziale</label>
-                <textarea id="edDefect" rows="2"></textarea>
+                <textarea id="edDefect" rows="2" aria-describedby="editPrintHint"></textarea>
+                <small id="editPrintHint" class="field-help" data-i18n="printed_defect_hint">Il difetto appare sulla ricevuta cliente. Usa i campi dedicati per PIN, password e importi.</small>
             </div>
 
             <div class="form-group full">
@@ -624,12 +626,12 @@
   </div>
 
   <!-- ================================================================= -->
-  <!-- MODAL: STAMPA RICEVUTA DOPPIA (A4 DIVISO 2)                       -->
+  <!-- MODAL: STAMPA SCHEDA LABORATORIO E RICEVUTA CLIENTE SU A4 -->
   <!-- ================================================================= -->
   <div class="modal-overlay" role="dialog" aria-modal="true" id="doubleReceiptModal">
     <div class="modal large">
       <div class="modal-header">
-        <h3 data-i18n="rcp_title">📄 Stampa Ricevuta Doppia (A4 Diviso 2)</h3>
+        <h3 data-i18n="rcp_title">Scheda laboratorio e ricevuta cliente</h3>
         <button class="modal-close" data-bind-click="26">&times;</button>
       </div>
 
@@ -642,7 +644,7 @@
       <div class="modal-footer">
         <button class="btn btn-secondary" data-bind-click="27" data-i18n="btn_close">Chiudi</button>
         <button class="btn btn-primary" data-bind-click="28" style="font-size: 0.95rem;" data-i18n="rcp_print_btn">
-          🖨️ Stampa Foglio A4 (Cliente + Laboratorio)
+          Stampa su A4
         </button>
       </div>
     </div>

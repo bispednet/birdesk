@@ -1,5 +1,12 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.15 — 2026-12-14
+
+- In Opzioni puoi regolare lo zoom dell’interfaccia dall’80% al 150% e passare a schermo intero con F11. La stampa resta in formato A4.
+- La scheda superiore del laboratorio ha più spazio per scrivere. La ricevuta inferiore del cliente omette gli importi. Entrambe riportano il logo BISP&D e il codice a barre.
+- PIN e password sono visibili di default in stampa. In Opzioni puoi disattivare la stampa delle credenziali su questa postazione. Controlla sempre il testo del difetto, che compare su entrambe le copie.
+- Il termine di ritiro indicato in ricevuta è di 90 giorni dall’avviso di fine intervento. Il conferimento ai RAEE richiede l’autorizzazione scritta del proprietario secondo la procedura del negozio.
+
 ## SmartAssist 2.0.0-rc.14 — 2026-12-14
 
 - SmartAssist Desktop aspetta che la finestra Windows sia pronta prima di aprire il gestionale. Al primo accesso verifica anche quali funzioni offre il programma, così la console integrata e il conteggio locale sono disponibili fin dall’avvio.

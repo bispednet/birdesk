@@ -1,4 +1,4 @@
-/* Shared, deterministic presentation helpers. No browser storage or credentials. */
+/* Shared, deterministic presentation helpers. No browser storage. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -10,6 +10,56 @@
   const tr = (key, fb, vars) => i18n()?.t?.(key, vars) || fb;
   function escape(value) {
     return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+  }
+  // Only for free text on the two receipt copies. Keep the saved fields intact
+  // and escape the result at the HTML boundary, after masking and before display.
+  const hidden = '[…]';
+  const credentialName = /(?<![\p{L}\d_])(?:pin|pass(?:word|code)|psw|pwd|pw|codice\s+(?:di\s+)?(?:accesso|sblocco)|unlock\s+code)(?=\s|[:=#]|\d)/u;
+  const qualifier = /(?:\s+(?:(?:di|del|per|for)\s+)?(?:windows|bios|wi-?fi|accesso|sblocco|dispositivo|telefono|pc|admin|utente|email|sim)\b){0,2}/;
+  const separator = /\s*(?:(?:[:=#-]|è(?=\s)|is\b)\s*)?/;
+  const receiptLabel = new RegExp('(' + credentialName.source + qualifier.source + separator.source + ')', 'giu');
+  const receiptValue = /^(?:"[^"\r\n]*"|'[^'\r\n]*'|“[^”\r\n]*”|«[^»\r\n]*»|\d(?:[ \t]\d){3,11}(?!\d)|\S+)/u;
+  const prose = /^(?:non|not|da|di|del|della|per|to|is|e|and|con|with|dimenticat[ao]|forgotten|piegat[oi]|bent|rotto|broken|connector|cpu|pcie|atx)\b/i;
+  // A second mixed password is sometimes written next to a numeric PIN.
+  // Avoid swallowing an ordinary model name like XPS1510 after the PIN.
+  const adjacentPassword = /^[ \t]+(?=\S*[a-z])(?=\S*\d)(?=\S*[!@$%&*#?])\S+/i;
+  function maskAfterLabel(label, tail) {
+    const token = receiptValue.exec(tail)?.[0];
+    if (!token || (!/[:=#-]|\s(?:is|è)\s*$/i.test(label) && prose.test(token))) return tail;
+    let length = token.length;
+    if (/^pin/i.test(label) && (/^\d+$/.test(token) || token === hidden)) {
+      length += adjacentPassword.exec(tail.slice(length))?.[0].length || 0;
+    }
+    const punctuation = /[,;.]$/.test(tail[length - 1]) ? tail[length - 1] : '';
+    return hidden + punctuation + tail.slice(length);
+  }
+  // Match explicit prices only. Model numbers, capacity, serials and dates
+  // must remain useful when there is no currency sign or amount label.
+  const amount = /\d+(?:[ \u00a0]\d{3}){0,3}(?:[.,]\d+){0,4}(?!\d|\s*(?:gb|tb|mb|w|hz)\b)/.source;
+  const currency = /(?:[€$£]|(?:eur(?:o)?|usd|gbp)(?![a-z]))/.source;
+  const priceLabel = /\b(?:preventivo|acconto|anticipo|saldo|totale|prezzo|importo|costo|estimate|quote|deposit|balance|total|price|cost)\b\s*[:=]?/.source;
+  // Match "€ 15" before "15 €", e.g. in “USB 3.0 € 15”.
+  const labelledPrice = new RegExp(
+    '(?:' + priceLabel + '(?:\\s*' + currency + ')?|[€$£]|(?<!\\p{L})' + currency + ')\\s*' + amount +
+    '(?:\\s*' + currency + ')?', 'giu');
+  const trailingCurrency = new RegExp('(?<!\\d[.,]?)' + amount + '\\s*' + currency, 'giu');
+  function maskReceiptCredentials(text, pin) {
+    const known = String(pin ?? '').trim();
+    if (known) {
+      text = text.replaceAll(known, (match, pos) => {
+        const adjacent = (text[pos - 1] || '') + (text[pos + match.length] || '');
+        return /[\p{L}\d_]/u.test(adjacent) ? match : hidden;
+      });
+    }
+    // Process adjacent labels independently even if separated by just a comma.
+    const parts = text.split(receiptLabel);
+    for (let i = 1; i < parts.length; i += 2) parts[i + 1] = maskAfterLabel(parts[i], parts[i + 1]);
+    return parts.join('');
+  }
+  function receiptText(value, pin = '', customerCopy = false, hideCredentials = false) {
+    let text = String(value ?? '');
+    if (hideCredentials) text = maskReceiptCredentials(text, pin);
+    return customerCopy ? text.replace(labelledPrice, hidden).replace(trailingCurrency, hidden) : text;
   }
   function safeColor(value) { return /^#[a-fA-F0-9]{6}$/.test(value || '') ? value : '#62656A'; }
   function duration(seconds) {
@@ -136,5 +186,5 @@
     const aria = tr('barcode_aria', `Codice ${text}`, { code: text });
     return `<svg role="img" aria-label="${escape(aria)}" width="${width}" height="46" viewBox="0 0 ${width} 46" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#fff"/>${bars.join('')}<text x="${width / 2}" y="43" font-family="monospace" font-size="9" text-anchor="middle" fill="#000">${escape(text)}</text></svg>`;
   }
-  return { escape, safeColor, duration, hours, money, dateTime, normalizeId, supportId, pastedSupportId, openRequest, localStore, connectionUri, isAdmin, measuredSeconds, sessionLabel, verificationLabel, billingLabel, canEditBilling, reportQuery, beginSubmission, validPassword, code39SVG };
+  return { escape, receiptText, safeColor, duration, hours, money, dateTime, normalizeId, supportId, pastedSupportId, openRequest, localStore, connectionUri, isAdmin, measuredSeconds, sessionLabel, verificationLabel, billingLabel, canEditBilling, reportQuery, beginSubmission, validPassword, code39SVG };
 });

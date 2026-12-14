@@ -36,7 +36,7 @@
 #include "release_version.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.14"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.15"
 #endif
 
 namespace {
@@ -1006,6 +1006,41 @@ void HandleRecoveryCommand(RecoveryCommand command) {
     }
 }
 
+// A WebView fullscreen element normally fills only the client area. Keep
+// the normal placement (including a maximised window) for Esc and shutdown.
+bool g_workspaceFullscreen = false;
+WINDOWPLACEMENT g_normalPlacement{};
+LONG_PTR g_normalStyle = 0;
+HMENU g_normalMenu = nullptr;
+
+void SetWorkspaceFullscreen(bool enter) {
+    HWND hwnd = g_hwndMain;
+    if (!hwnd || enter == g_workspaceFullscreen) return;
+    if (enter) {
+        MONITORINFO info{};
+        info.cbSize = sizeof(info);
+        g_normalPlacement.length = sizeof(g_normalPlacement);
+        if (!GetWindowPlacement(hwnd, &g_normalPlacement) ||
+            !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info)) return;
+        g_workspaceFullscreen = true;
+        g_normalMenu = GetMenu(hwnd);
+        if (IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        g_normalStyle = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        SetMenu(hwnd, nullptr);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, g_normalStyle & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW));
+        const RECT& r = info.rcMonitor;
+        SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED);
+    } else {
+        g_workspaceFullscreen = false;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, g_normalStyle);
+        SetMenu(hwnd, g_normalMenu);
+        SetWindowPlacement(hwnd, &g_normalPlacement);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    ResizeWebView();
+}
+
 void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCommand) {
     if (!g_webview) return;
 
@@ -1038,6 +1073,15 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
             }),
         &tok);
 
+    g_webview->add_ContainsFullScreenElementChanged(
+        MakeComCallback<ICoreWebView2ContainsFullScreenElementChangedEventHandler, ICoreWebView2*, IUnknown*>(
+            [](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                BOOL full = FALSE;
+                if (SUCCEEDED(sender->get_ContainsFullScreenElement(&full)))
+                    SetWorkspaceFullscreen(full && g_appLoaded && IsTrustedSmartAssistOrigin(sender));
+                return S_OK;
+            }),
+        &tok);
     g_webview->add_DocumentTitleChanged(
         MakeComCallback<ICoreWebView2DocumentTitleChangedEventHandler, ICoreWebView2*, IUnknown*>(
             [](ICoreWebView2* sender, IUnknown*) -> HRESULT {
@@ -1456,6 +1500,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 MessageBoxW(hwnd, L"Attendi che Technician risponda e riprova.", L"SmartAssist", MB_OK | MB_ICONINFORMATION);
                 return 0;
             }
+            SetWorkspaceFullscreen(false);
             SaveWindowPlacement(hwnd);
             DestroyWindow(hwnd);
             return 0;

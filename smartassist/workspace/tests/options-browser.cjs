@@ -197,6 +197,46 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       await field('repairsView').waitFor();
     });
 
+    await check('interface zoom fits Full HD, persists, reflows at small widths and leaves printing unscaled', async () => {
+      const viewport = page.viewportSize();
+      const zoom = field('optZoom');
+      const scale = () => page.evaluate(() => Number(getComputedStyle(document.body).zoom));
+      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+      await page.setViewportSize({ width:1920, height:1080 });
+      await click('#optionsButton');
+      await tab('general');
+      assert.equal(await zoom.inputValue(), '100');
+      assert.ok((await field('workspaceMain').boundingBox()).width > 1800);
+      const normal = (await field('sectionTitle').boundingBox()).height;
+      await zoom.press('Home');
+      assert.equal(await zoom.getAttribute('aria-valuetext'), '80%');
+      await zoom.press('End');
+      assert.equal(await field('optZoomValue').textContent(), '150%');
+      assert.ok((await field('sectionTitle').boundingBox()).height > normal * 1.4);
+      assert.ok(await fits());
+      await page.reload();
+      await zoom.waitFor();
+      assert.equal(await scale(), 1.5);
+      await page.setViewportSize({ width:390, height:844 });
+      await field('optZoomLimit').waitFor();
+      assert.ok(await fits());
+      await page.setViewportSize(viewport);
+      await field('optZoomLimit').waitFor({ state:'hidden' });
+      assert.equal(await zoom.inputValue(), '150');
+      await zoom.press('ArrowLeft');
+      assert.equal(await zoom.inputValue(), '145');
+      await page.emulateMedia({media:'print'});
+      assert.equal(await scale(), 1);
+      await page.emulateMedia({media:'screen'});
+      assert.ok(Math.abs((await scale()) - 1.45) < .001);
+      await click('#optZoomReset');
+      assert.equal(await scale(), 1);
+      assert.equal(await zoom.inputValue(), '100');
+      await zoom.press('End');
+      await click('[data-view="repairs"]');
+      await field('repairsView').waitFor();
+    });
+
     await check('print menu and Ctrl+P require a receipt, print styles show both copies only', async () => {
       const print = () => page.evaluate(() => window.dispatchEvent(new Event('smartassist-print-receipt')));
       await print();
@@ -207,8 +247,12 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       await print();
       await page.keyboard.press('Control+p');
       assert.equal(await page.evaluate(() => window.printCount), 2);
+      assert.equal(await page.evaluate(() => Number(getComputedStyle(document.body).zoom)), 1.5);
       await page.emulateMedia({ media: 'print' });
+      assert.equal(await page.evaluate(() => Number(getComputedStyle(document.body).zoom)), 1);
       assert.equal(await el('#doubleReceiptContent .receipt-half:visible').count(), 2);
+      const pdf = await page.pdf({format:'A4', preferCSSPageSize:true});
+      assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length, 1);
       for (const selector of ['#workspaceMain', '.workspace-header', '#doubleReceiptModal .modal-footer', '#doubleReceiptModal .modal-header']) {
         assert.ok(await el(selector).isHidden(), selector);
       }
@@ -217,6 +261,8 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       await field('doubleReceiptModal').waitFor({ state: 'hidden' });
       await page.keyboard.press('Control+p');
       assert.equal(await page.evaluate(() => window.printCount), 2);
+      await click('#optionsButton');
+      await click('#optZoomReset');
     });
 
     await check('options save preferences and the Unicode shop header across reloads', async () => {

@@ -80,20 +80,49 @@ async function run() {
     await ui('#repairsView').waitFor();
     console.log('New synthetic intake and two-part receipt');
     const marker = randomUUID().slice(0,8);
-    const checkReceipt = async () => {
+    let printedHeight;
+    const checkReceipt = async (hide=false) => {
       await ui('#doubleReceiptModal.active .receipt-half').first().waitFor();
       assert.equal(await ui('#doubleReceiptContent .receipt-half').count(),2);
-      assert.ok(!(await ui('#doubleReceiptContent').innerHTML()).includes(marker));
-      assert.match(await ui('#doubleReceiptContent').textContent(),/Consulta il PIN in scheda/);
+      const lab=ui('#doubleReceiptContent .receipt-lab');
+      const client=ui('#doubleReceiptContent .receipt-customer');
+      assert.equal(await lab.locator('.doc-unlock-value').textContent(),hide?'Consulta il PIN in scheda':marker);
+      assert.ok(!(await client.textContent()).includes(marker));
+      for (const copy of [lab,client]) {
+        assert.equal((await copy.textContent()).includes('pin-demo!49'),!hide);
+      }
+      assert.match(await lab.textContent(),/127[,.]50/);
+      assert.match(await client.textContent(),/90 giorni dall’avviso di fine intervento/);
+      assert.match(await client.textContent(),/RAEE/);
+      assert.doesNotMatch(await client.textContent(),/127[,.]50|26[,.]40|€|preventivo|acconto|saldo/i);
+      for (const copy of [lab,client]) {
+        assert.match(await copy.textContent(),/Controllare la ventola/);
+        assert.equal(await copy.locator('svg').count()>=1,true);
+      }
+      await page.evaluate(()=>document.fonts.ready);
+      await page.emulateMedia({media:'print'});
+      const size=await page.evaluate(()=>{
+        const height=selector=>document.querySelector('#doubleReceiptContent '+selector).getBoundingClientRect().height;
+        const a=height('.receipt-lab'),b=height('.receipt-customer');
+        return {a,b,notes:height('.notes-lines'),scale:getComputedStyle(document.body).zoom};
+      });
+      assert.ok(size.a>size.b && size.notes>185);
+      assert.equal(Number(size.scale),1);
+      if(printedHeight)assert.equal(size.a+size.b,printedHeight);
+      printedHeight=size.a+size.b;
       const pdf = await page.pdf({format:'A4', preferCSSPageSize:true});
       assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length,1);
+      if(process.env.SMARTASSIST_TEST_PREVIEW==='1') fs.writeFileSync(path.join(tmp,hide?'SmartAssist-A4-private.pdf':'SmartAssist-A4-demo.pdf'),pdf);
+      await page.emulateMedia({media:'screen'});
       await page.keyboard.press('Escape');
     };
     await page.keyboard.press('Alt+n');
     await ui('#wzName').fill('Cliente di prova');
     await ui('#wzMobile').fill('0000000000');
     await ui('#wzModel').fill('Computer demo');
-    await ui('#wzDefect').fill('Prova di stampa');
+    await ui('#wzDefect').fill('Controllare la ventola. Password: pin-demo!49');
+    await ui('#wzQuote').fill('127.50');
+    await ui('#wzAdvance').fill('26.40');
     await ui('#wzPin').fill(marker);
     await ui('#wizardForm button[type=submit]').click();
     await checkReceipt();
@@ -190,6 +219,16 @@ async function run() {
       if(tab==='general') await page.waitForFunction(value=>document.getElementById('optShopName')?.value===value,shop);
     }
     console.log('Password change and sign in');
+    await ui('[data-opt-tab="general"]').click();
+    await ui('#optFullscreen').click();
+    await page.waitForFunction(()=>Boolean(document.fullscreenElement));
+    await ui('#optFullscreen').click();
+    await page.waitForFunction(()=>!document.fullscreenElement);
+    await ui('#optZoom').press('End');
+    await page.waitForFunction(()=>document.querySelector('#optZoomValue').value==='150%');
+    assert.equal(await ui('#optPrintCredentials').isChecked(),true);
+    await ui('#optPrintCredentials').uncheck();
+    await ui('[data-opt-tab="account"]').click();
     await ui('#currentPassword').fill(first);
     await ui('#newPassword').fill(second);
     await ui('#confirmPassword').fill(second);
@@ -214,6 +253,7 @@ async function run() {
     await page.goto(url+'/smartassist/');
     await login(second);
     console.log('Browse 21405 synthetic customers, filter a review group, verify link survived restart and unlink');
+    assert.equal(await page.evaluate(()=>Number(getComputedStyle(document.body).zoom)),1.5);
     await ui('[data-view="customers"]').click();
     await ui('#custPageSize').selectOption('100');
     await page.waitForFunction(()=>document.querySelector('#custJump').max==='215');
@@ -237,10 +277,12 @@ async function run() {
     await ui('[data-view="repairs"]').click();
     console.log('Reprint synthetic ticket after restarting');
     await ui('#repairsTableBody [data-action="receipt"]').click();
-    await checkReceipt();
+    await checkReceipt(true);
     await ui('#securityButton').click();
     await ui('[data-opt-tab="general"]').click();
     await page.waitForFunction(value=>document.getElementById('optShopName')?.value===value,shop);
+    assert.equal(await ui('#optPrintCredentials').isChecked(),false);
+    await ui('#optPrintCredentials').check();
     await ui('#logoutButton').click();
     await ui('#username').waitFor();
     assert.deepEqual(errors,[]);

@@ -52,6 +52,51 @@ test('untrusted display data and state colors cannot inject markup or CSS',()=>{
  assert.equal(C.escape('"<svg/onload=1>&'), '&quot;&lt;svg/onload=1&gt;&amp;');
  assert.equal(C.safeColor('#123456'),'#123456');assert.equal(C.safeColor('red;display:none'),'#62656A');
 });
+test('print credentials are visible by default and the dedicated field stays on the bench sheet',async()=>{
+ const sample='Qa+81<&>!';
+ const env=appEnv(()=>({customer_name:'Cliente Demo',tracking_code:'BTR-aBc_dEf-09',pin:sample,pin_present:true,defect:'PIN 8132 sostituire SSD',number:5,year:2026}));
+ await env.context.openDoubleReceipt('R1');
+ const [lab,customer]=env.node('doubleReceiptContent').innerHTML.split('class="receipt-half receipt-customer"');
+ assert.ok(lab.includes(C.escape(sample)));
+ assert.ok(!customer.includes(C.escape(sample)));
+ assert.ok([lab,customer].every(html=>html.includes('PIN 8132 sostituire SSD')));
+ assert.equal(C.receiptText('PIN 8132 e acconto 25 €','8132',true),'PIN 8132 e […]');
+});
+test('new tracking codes preserve lower case and include Code 128-B start, checksum and stop',()=>{
+ const {context}=appEnv();
+ const code='BTR-'+'aBc_09-'.repeat(6)+'Z';
+ const svg=context.generateBarcodeSVG(code);
+ assert.ok(svg.includes(code));
+ assert.equal((svg.match(/<rect x=/g)||[]).length,3*(code.length+2)+4);
+ assert.ok(!context.generateBarcodeSVG('<script>').includes('<script>'));
+ assert.ok(context.generateBarcodeSVG('TRK-2026-001').includes('doc-legacy'));
+});
+const maskedReceipt=(value,pin,client)=>C.receiptText(value,pin,client,true);
+test('optional privacy mode masks inline credentials and keep the original device description',()=>{
+ const item=Object.freeze({defect:'PIN 8132 Qa!0473 sostituire SSD da 512 GB',pin:'8132'});
+ for(const client of [false,true]){
+   for(const pin of ['',item.pin])assert.equal(maskedReceipt(item.defect,pin,client),'PIN […] sostituire SSD da 512 GB');
+   assert.equal(maskedReceipt('Nota “abc.*+” modello QC8132', 'abc.*+',client),'Nota “[…]” modello QC8132');
+   assert.equal(maskedReceipt('Accesso 8132 su QC8132',item.pin,client),'Accesso […] su QC8132');
+ }
+ assert.equal(item.defect,'PIN 8132 Qa!0473 sostituire SSD da 512 GB');
+ assert.equal(maskedReceipt(null),'');
+});
+test('receipt credentials support quotes, adjacent labels and Italian/English phrases',()=>{
+ assert.equal(maskedReceipt('Codice di sblocco: 5 1 4 2,PSW: «dato di prova»; scocca'), 'Codice di sblocco: […],PSW: […]; scocca');
+ assert.equal(maskedReceipt('Password Wi-Fi = "test only" and PIN: 0082.'), 'Password Wi-Fi = […] and PIN: […].');
+ assert.equal(maskedReceipt('Unlock code is demo\nPwd: s!7; backup'), 'Unlock code is […]\nPwd: […]; backup');
+ assert.equal(maskedReceipt('PIN di accesso Windows: 4312, password: Q!ab.'), 'PIN di accesso Windows: […], password: […].');
+ for (const phrase of ['PC PIN-1903 XPS1510', '6 pin PCIe 8 GB', 'Password non accettata', 'pin piegato', '4-pin ATX', 'SSD 500 GB, 15/01/2026'])assert.equal(maskedReceipt(phrase,'',true),phrase);
+});
+test('receipt price filtering is confined to the customer copy and explicit amounts',()=>{
+ const note='SSD 128 GB, preventivo: € 1.234,56, saldo 250 e ritiro il 16/12';
+ assert.equal(C.receiptText(note),note);
+ assert.equal(C.receiptText(note,'',true),'SSD 128 GB, […], […] e ritiro il 16/12');
+ for(const amount of ['15 EUR','30,60 euro','£25.90','USD 6','deposit: $30','€50','120€','acconto 15','estimate 15.95']){
+   assert.equal(C.receiptText('USB 3.0 '+amount+' 512 GB','',true),'USB 3.0 […] 512 GB');
+ }
+});
 test('report filters encode exact customer identity and ignore unexpected keys',()=>{
  assert.equal(C.reportQuery({from:'2026-12-01',to:'2026-12-03',customer_id:'QA/A&B',secret:'no'}),'from=2026-12-01&to=2026-12-03&customer_id=QA%2FA%26B');
 });

@@ -2,7 +2,7 @@
 
 SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle postazioni dei clienti. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
 
-**SmartAssist 2.0.0-rc.14 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
+**SmartAssist 2.0.0-rc.15 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
 
 | Se devi… | Apri |
 | --- | --- |
@@ -18,7 +18,7 @@ SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle
 
 ### Scegliere la postazione
 
-| Configurazione | Come si lavora | Teleassistenza nella rc.14 |
+| Configurazione | Come si lavora | Teleassistenza nella rc.15 |
 | --- | --- | --- |
 | **SmartAssist Standalone** | Apri SmartAssist sul PC che ospita l’archivio. | In **Teleassistenza** scegli **Apri Technician qui** per usare la console all’interno del gestionale. Accedi sul PC del tecnico per attivare il conteggio locale. |
 | **SmartAssist in rete LAN** | Un solo PC ospita l’archivio. Sulle altre postazioni configura l’indirizzo del negozio in Technician. | Il PC che ospita SmartAssist Desktop include il client. Le postazioni che usano il browser necessitano di Technician locale. |
@@ -71,7 +71,13 @@ La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazion
 4. Se l’intervento richiede lo sblocco dell’apparato e il cliente lo autorizza, usa il campo dedicato. Evita di trascrivere il PIN nelle note, nei messaggi o nelle richieste pubbliche.
 5. Registra preventivo e acconto. Seleziona **Salva & Genera Ricevuta Doppia**. Il programma crea la scheda e apre l’anteprima. Se l’anteprima manca, cerca la scheda prima di ripetere l’inserimento.
 
-**Ricevuta doppia.** Il foglio A4 contiene una metà per il cliente e una per il laboratorio. Nella rc.10 il campo PIN resta fuori da entrambe le copie. Il tecnico può consultarlo nella scheda. Nella rc.9 pubblica la metà del laboratorio può contenere il PIN. Separa sempre le copie prima della consegna. Per ristampare scegli **Stampa** sulla riga corretta.
+**Zoom e schermo intero.** Apri **Opzioni → Generale e Laboratorio → Zoom interfaccia**. Sposta il cursore dall’80% al 150% a passi del 5%. Rilascia per applicare il valore. Su finestre molto strette il limite può scendere temporaneamente. **Ripristina 100%** torna alla dimensione originale. Per usare l’intero monitor scegli **Schermo intero** o premi **F11**. Premi **Esc** o di nuovo **F11** per uscire.
+
+**Ricevuta doppia.** Stampa in A4 verticale al 100%, senza intestazioni del browser. Lo zoom dell’interfaccia non modifica il foglio. Taglia lungo la linea tratteggiata. Tieni in laboratorio la parte superiore con il campo di sblocco, le note a mano e gli importi. Consegna al cliente la parte inferiore. Per ristampare scegli **Stampa** sulla riga dell’intervento.
+
+**Stampa PIN e password del dispositivo** è attiva per impostazione predefinita in **Opzioni → Generale e Laboratorio**. Il campo dedicato compare sulla scheda del laboratorio. Il difetto compare anche sulla copia cliente, comprese eventuali credenziali scritte nella descrizione. Disattiva la casella per nascondere il campo e oscurare le credenziali riconoscibili nei testi. Zoom e preferenza di stampa sono salvati per profilo su questa postazione. Controlla l’anteprima di entrambe le copie, perché importi e credenziali nel testo libero possono sfuggire ai filtri. Custodisci la scheda tecnica con l’apparato.
+
+**Mancato ritiro.** Quando l’apparato è pronto, avvisa il cliente e conserva traccia della comunicazione. Il termine di 90 giorni in ricevuta parte dall’avviso di fine intervento. Lo stato **Chiusa / Riconsegnata** indica che il cliente ha già ritirato l’apparato. La scadenza da sola non autorizza lo smaltimento. Per il conferimento nel circuito RAEE il negozio richiede l’autorizzazione scritta del proprietario. Se manca, conserva il bene e verifica la procedura con il consulente legale. Vedi [Codice civile, artt. 1210 e 1211](https://www.gazzettaufficiale.it/eli/gu/1942/04/04/79/sg/pdf#page=123) e [D.Lgs. 49/2014 sui RAEE](https://www.gazzettaufficiale.it/eli/id/2014/03/28/14G00064/sg/).
 
 ### Lavorazione e riconsegna
 
