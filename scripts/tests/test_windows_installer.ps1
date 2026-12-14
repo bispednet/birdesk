@@ -117,6 +117,45 @@ try {
         [IO.File]::AppendAllText($Path, "BIRDESK_OTHER=duplicate`n")
         Assert-Rejected { Read-BirdeskEnvironment $Path }
     }
+    Run-Test 'automatic startup only accepts matching standalone records and a local listener' {
+        $Path = Join-Path $Temporary 'store.env'
+        $Origin = 'http://127.0.0.1:8095'
+        $Local = ('BIRDESK_STORE_MODE=standalone', 'BIRDESK_HTTP_BIND=127.0.0.1:8095', ('BIRDESK_PUBLIC_URL=' + $Origin)) -join [Environment]::NewLine
+        Assert-Rejected { Assert-BirdeskStandaloneStart Start store standalone $Origin $Temporary }
+        [IO.File]::WriteAllText($Path, $Local)
+        Assert-BirdeskStandaloneStart Start store standalone $Origin $Temporary
+        Assert-Rejected { Assert-BirdeskStandaloneStart Start store network $Origin $Temporary }
+        Assert-Rejected { Assert-BirdeskStandaloneStart Start monolith standalone $Origin $Temporary }
+        Assert-Rejected { Assert-BirdeskStandaloneStart Start store standalone 'https://shop.example' $Temporary }
+        Assert-Rejected { Assert-BirdeskStandaloneStart Restart store standalone $Origin $Temporary }
+        foreach ($Bad in @($Local.Replace('standalone', 'network'), $Local.Replace('BIND=127.0.0.1', 'BIND=0.0.0.0'), $Local.Replace($Origin, 'https://shop.example'))) {
+            [IO.File]::WriteAllText($Path, $Bad)
+            Assert-Rejected { Assert-BirdeskStandaloneStart Start store standalone $Origin $Temporary }
+        }
+    }
+    Run-Test 'interactive standalone starts after configuration and reports startup failures before opening the desktop' {
+        $IssText = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
+        $Post = [regex]::Match($IssText, '(?ms)procedure CurStepChanged\b.*?\r?\nend;').Value
+        $Run = [regex]::Match($IssText, '(?ms)\[Run\].*?(?=\r?\n\[)').Value
+        Assert-True ($Post -match '(?s)ssPostInstall.*ConfigureFailed.*if IsStandalone and \(\(not WizardSilent\) or StartExistingStore\).*GetManagerParameters\(''Start''\).* -RequireStandalone.*ExecPowerShell64.*ResultCode <> 0.*StartError :=.*Exit;.*Configured := True;') 'The standalone service must start and pass readiness before the app can be launched.'
+        Assert-True ($Run -match 'SmartAssist\.exe.*postinstall skipifsilent.*Check: CanOpenWorkspace') 'The desktop launch must wait for successful installation.'
+        foreach ($Line in ($Run -split '\r?\n')) {
+            if ($Line.Contains('GetStartParameters')) {
+                Assert-True ($Line -match 'postinstall skipifsilent.*unchecked; Check: CanStartNetworkOrServer') 'Only opt-in LAN/server service starts may use [Run].'
+            }
+        }
+        Assert-True ($IssText.Contains('if Configured then Result := 0 else Result := 1;')) 'Failed startup must return a nonzero setup exit code.'
+    }
+    Run-Test 'silent startup is opt-in and rejects fresh or non-standalone installs before service stop' {
+        $IssText = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
+        $Pre = [regex]::Match($IssText, '(?ms)function PrepareToInstall\b.*?\r?\nend;').Value
+        $Check = [regex]::Match($IssText, '(?ms)function ExistingStandaloneStore\b.*?\r?\nend;').Value
+        Assert-True ($Pre.Contains("WizardSilent and (ExpandConstant('{param:STARTSTORE|0}') = '1')")) 'Silent installs must not start by default.'
+        Assert-True ($Pre -match '(?s)StartExistingStore and not ExistingStandaloneStore.*Exit;.*GetManagerParameters\(''Stop''\)') 'An ineligible silent update must be refused before Stop.'
+        Assert-True ($Check -match '(?s)IsStandalone.*installation\.json.*"standalone".*installation-ready\.json.*"standalone"') 'Silent startup must require both standalone installation records.'
+        $Mgr = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/manage-native.ps1') -Raw
+        Assert-True ($Mgr -match '(?s)if \(\$RequireStandalone\).*Assert-BirdeskStandaloneStart.*Start-Service.*Wait-ApplicationReady') 'The actual preserved mode must be checked before automatic startup.'
+    }
     Run-Test 'Inno Setup script never expands {app} before initialization' {
         $IssPath = Join-Path $Repository 'infra/deploy/windows/setup-common.iss'
         $IssText = Get-Content -LiteralPath $IssPath -Raw

@@ -1,5 +1,11 @@
 # Changelog della distribuzione birdesk
 
+## SmartAssist 2.0.0-rc.11 — 2026-12-14
+
+- Il setup interattivo su postazione singola avvia il servizio dopo la configurazione e verifica che il gestionale risponda. Se il controllo fallisce, mostra un errore e lascia disponibili gli strumenti di ripristino.
+- A servizio fermo la schermata di recupero permette di avviare SmartAssist, riprovare la connessione e aprire la gestione del servizio. Segnala anche l'annullamento della richiesta di Windows.
+- L'aggiornamento riguarda il solo SmartAssist. Il Technician integrato, il Technician autonomo e Lite rimangono alla versione 2.0.0-rc.10.
+
 ## 2.0.0-rc.10 — 2026-12-14
 
 - Il setup SmartAssist Windows della suite contiene la stessa edizione Technician disponibile separatamente. La console si può aprire dentro il gestionale o in una finestra separata.

@@ -2,7 +2,7 @@
 
 SmartAssist raccoglie anagrafiche, interventi di laboratorio e richieste di assistenza. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
 
-**Guida alla 2.0.0-rc.10 per Windows.** Il setup SmartAssist della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Chi usa Technician separatamente deve aggiornare anche quel programma.
+**SmartAssist 2.0.0-rc.11 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.10. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Per questa correzione puoi tenere Technician e Lite alla rc.10.
 
 | Se devi… | Apri |
 | --- | --- |
@@ -199,7 +199,8 @@ Il servizio SmartAssist rende disponibile il gestionale. Fermarlo o riavviarlo i
 
 | Cosa succede | Cosa controllare |
 | --- | --- |
-| SmartAssist attende il servizio | Sul PC che lo ospita verifica **Servizio → Stato e Gestione Servizio**. Se è fermo e sei autorizzato, scegli **Avvia servizio**. Attendi, poi premi **Riprova connessione**. |
+| SmartAssist attende il servizio | Sul PC che lo ospita scegli **Avvia servizio SmartAssist** e conferma la richiesta di Windows se sei autorizzato. Il gestionale verifica la connessione dopo l'avvio. **Riprova connessione** controlla solo se il servizio risponde. **Gestione servizio Windows** apre i comandi e lo stato. |
+| Nella rc.10 «Avvia» rimane disabilitato | Nella barra dei menu apri **Servizio → Stato e Gestione Servizio → Avvia servizio**. Aggiorna SmartAssist alla rc.11 per correggere anche l'avvio dal setup. Conserva l'archivio esistente. |
 | Compare la prima configurazione su una postazione già usata | Verifica indirizzo, modalità e installazione con il sistemista. Evita di inizializzare un secondo archivio. |
 | La ricerca non restituisce una scheda | Controlla lo stato selezionato e il periodo. Premi **Reset** e cerca di nuovo per numero o telefono. |
 | Un collega ha modificato la scheda | Conserva le modifiche della bozza ancora aperta. Riapri la scheda, confronta le versioni e salva solo le variazioni necessarie. |

@@ -103,6 +103,14 @@ english.FirstAccess=Open credentials and first-access instructions
 italian.StartService=Avvia il servizio dopo configurazione e importazione
 english.StartService=Start the service after configuration and import
 #if ProductKind == "store"
+italian.StartExistingOnly=STARTSTORE=1 richiede una postazione singola SmartAssist gia configurata. Verificare installazione e modalita prima di aggiornare.
+english.StartExistingOnly=STARTSTORE=1 requires an existing standalone SmartAssist installation. Check the installation and mode before updating.
+italian.StartingStandalone=Avvio del servizio SmartAssist e verifica del gestionale in corso...
+english.StartingStandalone=Starting the SmartAssist service and checking workspace availability...
+italian.StartFailedTitle=SmartAssist installato. Avvio da verificare.
+english.StartFailedTitle=SmartAssist installed. Check service startup.
+italian.StartFailed=Il servizio SmartAssist non ha confermato l'avvio (codice %1). Apri SmartAssist dal desktop e scegli Servizio per controllare lo stato e riprovare. I dati sono stati conservati.
+english.StartFailed=The SmartAssist service did not confirm startup (code %1). Open SmartAssist from the desktop and use Service to check its status and retry. Your data has been preserved.
 italian.OpenWorkspace=Avvia SmartAssist
 english.OpenWorkspace=Launch SmartAssist
 #else
@@ -128,12 +136,10 @@ Name: "{group}\{cm:ReadManual}"; Filename: "{app}\README.md"
 
 [Run]
 #if ProductKind == "store"
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Flags: skipifsilent 64bit runascurrentuser runhidden waituntilterminated; Check: CanStartStandalone
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated unchecked; Check: CanStartNetworkOrServer
 Filename: "{app}\SmartAssist.exe"; Description: "{cm:OpenWorkspace}"; Flags: postinstall skipifsilent nowait runasoriginaluser; Check: CanOpenWorkspace
 #else
 Filename: "{sys}\notepad.exe"; Parameters: """{app}\FIRST-ACCESS.txt"""; Description: "{cm:FirstAccess}"; Flags: postinstall skipifsilent runasoriginaluser; Check: ConfigurationSucceeded
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated; Check: CanStartStandalone
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated unchecked; Check: CanStartNetworkOrServer
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; Description: "{cm:OpenWorkspace}"; Flags: postinstall skipifsilent 64bit runasoriginaluser unchecked; Check: CanOpenWorkspace
 #endif
@@ -151,6 +157,10 @@ var
   OriginPage, RelayPage: TInputQueryWizardPage;
   ImportPage: TInputFileWizardPage;
   Configured: Boolean;
+#if ProductKind == "store"
+  StartExistingStore: Boolean;
+  StartError: String;
+#endif
 
 function QuoteArgument(Value: String): String;
 begin
@@ -190,11 +200,6 @@ end;
 function HasWorkspace: Boolean;
 begin
   Result := GetProfile('') <> 'relay';
-end;
-
-function CanStartStandalone: Boolean;
-begin
-  Result := Configured and IsStandalone;
 end;
 
 function ConfigurationSucceeded: Boolean;
@@ -247,6 +252,26 @@ function GetFixedAppDir: String;
 begin
   Result := ExpandConstant('{autopf}\Birdesk\{#ProductDirectory}');
 end;
+
+#if ProductKind == "store"
+function ExistingStandaloneStore: Boolean;
+var Installed, Ready: AnsiString;
+begin
+  Result := IsStandalone and
+    LoadStringFromFile(GetFixedAppDir + '\installation.json', Installed) and
+    (Pos('"standalone"', String(Installed)) > 0) and
+    LoadStringFromFile(ExpandConstant('{commonappdata}\Birdesk\store\installation-ready.json'), Ready) and
+    (Pos('"standalone"', String(Ready)) > 0);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and (StartError <> '') then begin
+    WizardForm.FinishedHeadingLabel.Caption := CustomMessage('StartFailedTitle');
+    WizardForm.FinishedLabel.Caption := StartError;
+  end;
+end;
+#endif
 
 procedure InitializeWizard;
 var Existing: AnsiString;
@@ -328,6 +353,14 @@ begin
     Result := CustomMessage('FixedDirectory');
     Exit;
   end;
+#if ProductKind == "store"
+  { Refuse an ineligible unattended upgrade before stopping the old service. }
+  StartExistingStore := WizardSilent and (ExpandConstant('{param:STARTSTORE|0}') = '1');
+  if StartExistingStore and not ExistingStandaloneStore then begin
+    Result := CustomMessage('StartExistingOnly');
+    Exit;
+  end;
+#endif
   if FileExists(ExpandConstant('{app}\manage-native.ps1')) then
     if not ExecPowerShell64(GetManagerParameters('Stop'), ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then
       Result := CustomMessage('StopFailed');
@@ -351,6 +384,21 @@ begin
     if ImportPage.Values[0] <> '' then Parameters := Parameters + ' -ImportZip ' + QuoteArgument(ImportPage.Values[0]);
     if not ExecPowerShell64(Parameters, ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then
       RaiseException(CustomMessage('ConfigureFailed'));
+#if ProductKind == "store"
+    { Non-postinstall [Run] entries execute before ssPostInstall. Only start
+      after Configure has registered the service and written both records. }
+    if IsStandalone and ((not WizardSilent) or StartExistingStore) then begin
+      WizardForm.StatusLabel.Caption := CustomMessage('StartingStandalone');
+      WizardForm.FilenameLabel.Caption := '';
+      Parameters := GetManagerParameters('Start') + ' -RequireStandalone';
+      if not ExecPowerShell64(Parameters, ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then begin
+        StartError := FmtMessage(CustomMessage('StartFailed'), [IntToStr(ResultCode)]);
+        Log(StartError);
+        if not WizardSilent then MsgBox(StartError, mbError, MB_OK);
+        Exit;
+      end;
+    end;
+#endif
     Configured := True;
   end;
 end;

@@ -54,7 +54,16 @@ Prima di aggiornare chiudere entrambi i programmi dopo aver concluso le sessioni
    relay non contiene un gestionale e non accetta un ZIP dati. Non si importa
    sopra un database gia inizializzato: non cancellare configurazione o chiavi
    per aggirare questo controllo.
-5. Per SmartAssist, avviare il servizio e aprire il collegamento sulla macchina
+5. Dalla rc.11 il setup interattivo SmartAssist su postazione singola avvia
+   il servizio dopo la configurazione e attende la risposta di `/readyz`.
+   In caso di errore controllare **Servizio → Stato e Gestione Servizio**.
+   In modalità LAN l'avvio è una scelta esplicita. Il setup silenzioso
+   lascia il servizio fermo per impostazione predefinita. Per aggiornare
+   una postazione singola già configurata e avviarla usare
+   `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /STARTSTORE=1`. Controllare
+   il codice di uscita prima di aprire SmartAssist. Questa opzione richiede
+   che i dati e i marcatori di installazione della postazione siano presenti.
+   Aprire il collegamento sulla macchina
    che ospita i dati. Al primo accesso seguire la procedura guidata per creare
    l'amministratore e configurare il negozio. Su un PC condiviso lasciare
    disattivato l'accesso automatico. Per il server Birdesk consultare invece

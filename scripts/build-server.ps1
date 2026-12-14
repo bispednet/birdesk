@@ -11,7 +11,8 @@ param(
     [ValidatePattern('^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$')][string]$DevelopmentLabel,
     [switch]$Check,
     [switch]$Offline,
-    [switch]$AllowHostedCiBuild
+    [switch]$AllowHostedCiBuild,
+    [string]$TechnicianVersion = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -65,9 +66,18 @@ function Assert-NativePe64([string]$Path) {
     } finally { $Reader.Dispose(); $Stream.Dispose() }
 }
 
-function Get-IntegratedTechnician([string]$Path, [string]$Sha256, [string]$ClientVersion, [string]$BuildMode) {
+function Get-IntegratedTechnician([string]$Path, [string]$Sha256, [string]$ClientVersion, [string]$BuildMode, [string]$PinnedVersion = '') {
     if (-not $Path -or $Sha256 -cnotmatch '^[a-f0-9]{64}$') {
         throw 'Bundling Technician requires both its path and the SHA-256 from the client build.'
+    }
+    # A Store-only preview can reuse the previously published Technician portable.
+    # Preserve the client's actual version, filename and digest in the inventory.
+    if ($PinnedVersion) {
+        if ($BuildMode -ne 'Development' -or $ClientVersion.Contains('+') -or
+            $PinnedVersion -cnotmatch '\A\d+\.\d+\.\d+(?:-rc\.\d+)?\z') {
+            throw 'An explicit Technician version requires an unlabelled preview build and a release or rc version.'
+        }
+        $ClientVersion = $PinnedVersion
     }
     $Signed = $BuildMode -eq 'Production'
     $Suffix = if ($Signed) { 'release-candidate' } else { 'UNSIGNED-DEVELOPMENT' }
@@ -199,11 +209,13 @@ try {
         $Problems.Add('The compile-time SQLx fixture does not match the reviewed synthetic database.')
     }
     $Technician = $null
-    if ($TechnicianPath -or $TechnicianSha256) {
+    if ($TechnicianVersion -and $Product -ne 'Store') { throw '-TechnicianVersion is only available for Store-only builds.' }
+    if ($TechnicianPath -or $TechnicianSha256 -or $TechnicianVersion) {
         if ($Product -eq 'Server') { throw 'Only SmartAssist Store can bundle Technician.' }
+        if (-not $TechnicianPath) { throw 'Bundling Technician requires -TechnicianPath.' }
         $TechnicianPath = [IO.Path]::GetFullPath($TechnicianPath)
         $ClientVersion = if ($DevelopmentLabel) { "$Version+$DevelopmentLabel" } else { $Version }
-        $Technician = Get-IntegratedTechnician $TechnicianPath $TechnicianSha256 $ClientVersion $Mode
+        $Technician = Get-IntegratedTechnician $TechnicianPath $TechnicianSha256 $ClientVersion $Mode $TechnicianVersion
     }
     if ($Check) {
         @{ok = ($Problems.Count -eq 0); mode = $Mode; product = $Product; source_version = $Version; target = $Target;

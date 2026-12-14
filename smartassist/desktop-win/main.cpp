@@ -36,7 +36,7 @@
 #include "release_version.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.10"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.11"
 #endif
 
 namespace {
@@ -110,6 +110,9 @@ bool g_darkTheme = true;
 bool g_appLoaded = false;
 bool g_probeRunning = false;
 bool g_serviceActionBusy = false;
+// NavigateToString uses about:blank. Only the current, host-generated recovery
+// document receives this per-page identifier. Never trust about:blank globally.
+std::wstring g_recoveryId;
 
 std::wstring TrimWide(const std::wstring& s) {
     size_t a = 0;
@@ -584,9 +587,14 @@ bool ConfirmServiceInterruption(HWND owner, bool restart) {
                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
 }
 
+void NavigateToSplash(const std::wstring& message);
+
 void RunServiceActionAsync(const std::wstring& actionName) {
     if (g_serviceActionBusy) return;
     g_serviceActionBusy = true;
+    if (!g_recoveryId.empty()) {
+        NavigateToSplash(L"Operazione in corso. Se Windows chiede conferma, autorizza la modifica del servizio.");
+    }
     std::wstring script = g_cfg.appDir + L"\\manage-native.ps1";
     std::wstring args = L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script +
                         L"\" -Action " + actionName + L" -Profile store -AppDir \"" + g_cfg.appDir + L"\" -ShowErrors";
@@ -607,8 +615,9 @@ void RunServiceActionAsync(const std::wstring& actionName) {
         DWORD exitCode = 1;
         if (ShellExecuteExW(&sei)) {
             if (sei.hProcess) {
-                WaitForSingleObject(sei.hProcess, 120000);
-                GetExitCodeProcess(sei.hProcess, &exitCode);
+                const DWORD wait = WaitForSingleObject(sei.hProcess, 300000);
+                if (wait == WAIT_OBJECT_0) GetExitCodeProcess(sei.hProcess, &exitCode);
+                else exitCode = wait == WAIT_TIMEOUT ? ERROR_TIMEOUT : GetLastError();
                 CloseHandle(sei.hProcess);
             } else {
                 exitCode = 0;
@@ -621,8 +630,10 @@ void RunServiceActionAsync(const std::wstring& actionName) {
     }).detach();
 }
 
-void NavigateToSplash() {
+void NavigateToSplash(const std::wstring& message) {
     if (!g_webview) return;
+    g_recoveryId.clear();
+    g_appLoaded = false;
     std::wstring html =
         L"<!DOCTYPE html><html lang='it'><head><meta charset='UTF-8'><style>"
         L"*{box-sizing:border-box;margin:0;padding:0}"
@@ -636,16 +647,19 @@ void NavigateToSplash() {
         L"</style></head><body><div class='card'>"
         L"<div class='spinner'></div>"
         L"<div class='logo'>Smart<span>Assist</span></div>"
-        L"<div class='sub'>Avvio applicazione e connessione al servizio locale...</div>"
+        L"<div class='sub' role='status'>" + HtmlEscape(message) + L"</div>"
         L"</div></body></html>";
     g_webview->NavigateToString(html.c_str());
 }
 
-void NavigateToRecoveryScreen() {
-    if (!g_webview) return;
-    g_appLoaded = false;
-    ServiceStatusInfo svc = QueryOwnedServiceStatus();
-    std::wstring html =
+std::wstring RecoveryPage(const ServiceStatusInfo& svc, const std::wstring& feedback, const std::wstring& pageId) {
+    const bool stopped = svc.kind == ServiceStateKind::Stopped;
+    const bool missing = svc.kind == ServiceStateKind::NotInstalled;
+    const std::wstring hint = stopped
+        ? L"Avvia il servizio su questo PC. Se Windows chiede conferma, autorizza l'avvio."
+        : missing ? L"Verifica di essere sul PC del negozio che ospita SmartAssist e ripara l'installazione."
+                  : L"Il gestionale non risponde ancora. Riprova la connessione o controlla il servizio Windows.";
+    return
         L"<!DOCTYPE html><html lang='it'><head><meta charset='UTF-8'><style>"
         L"*{box-sizing:border-box;margin:0;padding:0}"
         L"body{background:#0A0A0F;color:#EEEDF0;font-family:'Segoe UI',system-ui,sans-serif;height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}"
@@ -658,31 +672,68 @@ void NavigateToRecoveryScreen() {
         L"button{border:0;border-radius:8px;padding:11px 16px;font-size:13px;font-weight:600;cursor:pointer}"
         L".primary{background:#D11920;color:#fff}.primary:hover{background:#B01419}"
         L".secondary{background:#232338;color:#EEEDF0;border:1px solid rgba(255,255,255,.14)}.secondary:hover{background:#2D2D46}"
+        L"button:disabled{opacity:.55;cursor:progress}#feedback{margin:14px 0 0;color:#ffdb9c}#feedback:empty{margin:0}"
         L"</style></head><body><div class='card'>"
-        L"<h1>Servizio SmartAssist non attivo</h1>"
-        L"<p>SmartAssist non riesce ancora a raggiungere il database locale su questo computer. Puoi avviare il servizio con un clic qui sotto.</p>"
+        L"<h1>SmartAssist " + std::wstring(stopped ? L"&middot; servizio fermo" : L"non disponibile") + L"</h1>"
+        L"<p>" + HtmlEscape(hint) + L"</p>"
         L"<div class='info'>"
         L"<div><strong>Stato servizio Windows (" + HtmlEscape(g_cfg.serviceName) + L"):</strong> " + HtmlEscape(svc.label) + L"</div>"
-        L"<div><strong>Modalita:</strong> " + HtmlEscape(g_cfg.storeMode) + L"</div>"
+        L"<div><strong>Modalit&agrave;</strong> " + HtmlEscape(g_cfg.storeMode) + L"</div>"
         L"<div><strong>Indirizzo:</strong> " + HtmlEscape(g_cfg.targetUrl) + L"</div>"
         L"</div>"
         L"<div class='actions'>"
-        L"<button class='primary' id='btnStart'>Avvia servizio SmartAssist</button>"
-        L"<button class='secondary' id='btnRetry'>Riprova connessione</button>"
+        L"<button class='primary' id='btnStart'" + (stopped || svc.kind == ServiceStateKind::Unknown ? std::wstring() : L" hidden") + L">Avvia servizio SmartAssist</button>"
+        L"<button class='" + std::wstring(stopped ? L"secondary" : L"primary") + L"' id='btnRetry'>Riprova connessione</button>"
         L"<button class='secondary' id='btnMgr'>Gestione servizio Windows</button>"
-        L"</div></div>"
-        L"<script>"
-        L"document.getElementById('btnStart').onclick=function(){this.disabled=true;window.chrome.webview.postMessage(JSON.stringify({type:'service',action:'start'}));};"
-        L"document.getElementById('btnRetry').onclick=function(){this.disabled=true;window.chrome.webview.postMessage(JSON.stringify({type:'retry'}));};"
-        L"document.getElementById('btnMgr').onclick=function(){window.chrome.webview.postMessage(JSON.stringify({type:'service',action:'dialog'}));};"
-        L"</script></body></html>";
-    g_webview->NavigateToString(html.c_str());
+        L"</div><p id='feedback' role='status' aria-live='polite'>" + HtmlEscape(feedback) + L"</p></div>"
+        L"<script>(()=>{const page='" + pageId + LR"js(';
+        const status=document.getElementById('feedback');
+        const buttons=document.querySelectorAll('button');
+        let timer;
+        function reset(text) {
+            clearTimeout(timer);
+            buttons.forEach(b=>b.disabled=false);
+            status.textContent=text;
+        }
+        function fallback() {
+            reset('Comando senza risposta. Usa il menu Servizio > Stato e Gestione Servizio.');
+        }
+        window.chrome?.webview?.addEventListener('message', e=>{
+            if(e.data==='service-dialog') reset('');
+        });
+        function send(action, text) {
+            buttons.forEach(b=>b.disabled=true);
+            status.textContent=text;
+            timer=setTimeout(fallback, 4000);
+            try { window.chrome.webview.postMessage('recovery:'+page+':'+action); }
+            catch { fallback(); }
+        }
+        document.getElementById('btnStart').onclick=()=>send('start','Avvio del servizio in corso…');
+        document.getElementById('btnRetry').onclick=()=>send('retry','Verifica della connessione in corso…');
+        document.getElementById('btnMgr').onclick=()=>send('dialog','Apertura della gestione servizio…');
+        })();</script></body></html>)js";
+}
+
+void ShowServiceDialog();
+
+void NavigateToRecoveryScreen(const std::wstring& feedback = {}) {
+    if (!g_webview) return;
+    g_appLoaded = false;
+    GUID id{};
+    wchar_t text[40]{};
+    if (SUCCEEDED(CoCreateGuid(&id)) && StringFromGUID2(id, text, _countof(text))) {
+        g_recoveryId = text;
+        const auto html = RecoveryPage(QueryOwnedServiceStatus(), feedback, g_recoveryId);
+        if (SUCCEEDED(g_webview->NavigateToString(html.c_str()))) return;
+    }
+    g_recoveryId.clear();
+    ShowServiceDialog();
 }
 
 void StartReadinessProbe(int maxWaitMs) {
     if (g_probeRunning) return;
     g_probeRunning = true;
-    NavigateToSplash();
+    NavigateToSplash(L"Connessione al servizio SmartAssist in corso…");
     std::thread([maxWaitMs]() {
         ULONGLONG start = GetTickCount64();
         bool ok = false;
@@ -797,7 +848,6 @@ LRESULT CALLBACK SvcDialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             addBtn(L"Chiudi", 340, 200, 90, 30, IDC_SVC_CLOSE);
 
             SetTimer(hwnd, kSvcRefreshTimerId, 1500, nullptr);
-            UpdateServiceDialogStatus();
             return 0;
         }
         case WM_TIMER:
@@ -864,6 +914,12 @@ void ShowServiceDialog() {
     g_hwndSvcDlg = CreateWindowExW(
         WS_EX_DLGMODALFRAME, kSvcDialogClass, L"SmartAssist - Servizio Windows",
         style, x, y, w, h, g_hwndMain, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!g_hwndSvcDlg) {
+        EnableWindow(g_hwndMain, TRUE);
+        MessageBoxW(g_hwndMain, L"Impossibile aprire la gestione del servizio Windows.", L"SmartAssist", MB_OK | MB_ICONWARNING);
+        return;
+    }
+    UpdateServiceDialogStatus();
     ShowWindow(g_hwndSvcDlg, SW_SHOW);
 }
 
@@ -912,12 +968,26 @@ void ResizeWebView() {
     g_controller->put_Bounds(bounds);
 }
 
-void SetupWebViewHandlers() {
+enum class RecoveryCommand { Start, Retry, Dialog };
+
+void HandleRecoveryCommand(RecoveryCommand command) {
+    switch (command) {
+        case RecoveryCommand::Start: RunServiceActionAsync(L"Start"); break;
+        case RecoveryCommand::Retry: StartReadinessProbe(5000); break;
+        case RecoveryCommand::Dialog:
+            g_webview->PostWebMessageAsString(L"service-dialog");
+            ShowServiceDialog();
+            break;
+    }
+}
+
+void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCommand) {
     if (!g_webview) return;
 
     ICoreWebView2Settings* settings = nullptr;
     if (SUCCEEDED(g_webview->get_Settings(&settings)) && settings) {
         settings->put_IsStatusBarEnabled(FALSE);
+        settings->put_IsWebMessageEnabled(TRUE);
         settings->put_IsBuiltInErrorPageEnabled(FALSE);
         settings->put_AreDevToolsEnabled(FALSE);
         settings->put_IsZoomControlEnabled(FALSE);
@@ -983,9 +1053,24 @@ void SetupWebViewHandlers() {
 
     g_webview->add_WebMessageReceived(
         MakeComCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
-            [](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+            [onRecovery](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR raw = nullptr;
                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                    if (wcsncmp(raw, L"recovery:", 9) == 0) {
+                        const std::wstring request(raw);
+                        CoTaskMemFree(raw);
+                        if (g_recoveryId.empty() || g_appLoaded || g_probeRunning || g_serviceActionBusy) return S_OK;
+                        LPWSTR source = nullptr;
+                        if (FAILED(args->get_Source(&source)) || !source) return S_OK;
+                        const bool local = wcscmp(source, L"about:blank") == 0;
+                        CoTaskMemFree(source);
+                        if (!local) return S_OK;
+                        const std::wstring prefix = L"recovery:" + g_recoveryId + L":";
+                        if (request == prefix + L"start") onRecovery(RecoveryCommand::Start);
+                        else if (request == prefix + L"retry") onRecovery(RecoveryCommand::Retry);
+                        else if (request == prefix + L"dialog") onRecovery(RecoveryCommand::Dialog);
+                        return S_OK;
+                    }
                     std::string json = WideToUtf8(raw);
                     CoTaskMemFree(raw);
                     std::string type = ExtractJsonStringField(json, "type");
@@ -1007,8 +1092,6 @@ void SetupWebViewHandlers() {
                         else if (action == "restart") RunServiceActionAsync(L"Restart");
                         else if (action == "stop") RunServiceActionAsync(L"Stop");
                         else if (action == "dialog") ShowServiceDialog();
-                    } else if (type == "retry") {
-                        StartReadinessProbe(5000);
                     } else if (type == "open-external") {
                         std::wstring u = Utf8ToWide(ExtractJsonStringField(json, "url"));
                         LaunchBirdeskUri(sender, u);
@@ -1064,6 +1147,7 @@ void SetupWebViewHandlers() {
                 }
                 if (currentUri.rfind(L"http", 0) == 0) {
                     if (success) {
+                        g_recoveryId.clear();
                         g_appLoaded = true;
                     } else {
                         NavigateToRecoveryScreen();
@@ -1102,7 +1186,7 @@ void InitWebView(HWND hwnd) {
                             ResizeWebView();
                             g_controller->put_IsVisible(TRUE);
                             SetupWebViewHandlers();
-                            StartReadinessProbe(15000);
+                            StartReadinessProbe(QueryOwnedServiceStatus().kind == ServiceStateKind::Stopped ? 0 : 15000);
                             return S_OK;
                         }));
                 return S_OK;
@@ -1262,10 +1346,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         }
         case WM_APP_READY_PROBE:
             g_probeRunning = false;
+            if (g_serviceActionBusy) return 0;
             if (wParam == 1 && g_webview) {
-                g_webview->Navigate(g_cfg.targetUrl.c_str());
+                if (FAILED(g_webview->Navigate(g_cfg.targetUrl.c_str()))) NavigateToRecoveryScreen();
             } else {
-                NavigateToRecoveryScreen();
+                NavigateToRecoveryScreen(L"Connessione non riuscita. Controlla lo stato del servizio e riprova.");
             }
             return 0;
         case WM_APP_SERVICE_DONE:
@@ -1273,12 +1358,18 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             UpdateServiceDialogStatus();
             if (lParam != ERROR_SUCCESS) {
                 const bool cancelled = lParam == ERROR_CANCELLED;
-                MessageBoxW(g_hwndSvcDlg ? g_hwndSvcDlg : hwnd,
-                    cancelled ? L"Operazione annullata. Il gestionale resta aperto."
-                              : L"Operazione non completata. Verifica lo stato del servizio e riprova.",
-                    L"SmartAssist - Servizio Windows", MB_OK | (cancelled ? MB_ICONINFORMATION : MB_ICONWARNING));
+                const std::wstring reason = cancelled ? L"Operazione annullata. Puoi riprovare e confermare la richiesta di Windows."
+                    : lParam == ERROR_TIMEOUT ? L"Tempo di attesa terminato. Controlla lo stato prima di riprovare."
+                    : L"Operazione non completata (codice " + std::to_wstring(lParam) + L"). Verifica lo stato del servizio e riprova.";
+                if (!g_appLoaded && !g_probeRunning) NavigateToRecoveryScreen(reason);
+                if (g_appLoaded || g_hwndSvcDlg || g_probeRunning) {
+                    MessageBoxW(g_hwndSvcDlg ? g_hwndSvcDlg : hwnd, reason.c_str(),
+                        L"SmartAssist - Servizio Windows", MB_OK | (cancelled ? MB_ICONINFORMATION : MB_ICONWARNING));
+                }
             } else if (wParam == 1 || wParam == 2) {
                 StartReadinessProbe(15000);
+            } else {
+                NavigateToRecoveryScreen(L"Servizio arrestato. Puoi riavviarlo da questa schermata.");
             }
             return 0;
         case WM_APP_BIRDESK_LAUNCH_FAILED:

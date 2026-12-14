@@ -63,6 +63,16 @@ try {
     $Record = @{edition='technician';file=$PortableName;sha256=$Digest;signed=$false;native_features='flutter,hwcodec'}
     [IO.File]::WriteAllText($RecordPath,($Record | ConvertTo-Json))
     $Technician = Get-IntegratedTechnician $Portable $Digest $Version 'Development'
+    $PatchVersion = '2.0.0-rc.11'
+    $Reused = Get-IntegratedTechnician $Portable $Digest $PatchVersion 'Development' $Version
+    if ($Reused.version -cne $Version -or $Reused.sha256 -cne $Digest -or $Reused.source_file -cne $PortableName) {
+        throw 'A Store-only update must preserve the actual Technician version, digest and source file.'
+    }
+    Rejects { Get-IntegratedTechnician $Portable $Digest $PatchVersion 'Development' }
+    Rejects { Get-IntegratedTechnician $Portable $Digest $PatchVersion 'Development' '2.0.0-rc.9' }
+    Rejects { Get-IntegratedTechnician $Portable $OtherDigest $PatchVersion 'Development' $Version }
+    Rejects { Get-IntegratedTechnician $Portable $Digest "$PatchVersion+lab" 'Development' $Version }
+    Rejects { Get-IntegratedTechnician $Portable $Digest $PatchVersion 'Production' $Version }
     Rejects { Get-IntegratedTechnician $Portable '' $Version 'Development' }
     Rejects { Get-IntegratedTechnician '' $Digest $Version 'Development' }
     Rejects { Get-IntegratedTechnician $Portable $OtherDigest $Version 'Development' }

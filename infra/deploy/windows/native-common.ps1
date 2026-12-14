@@ -76,6 +76,19 @@ function Read-BirdeskEnvironment([string]$Path) {
     return $Values
 }
 
+function Assert-BirdeskStandaloneStart([string]$Action, [string]$Profile, [string]$StoreMode, [string]$PublicUrl, [string]$DataDir) {
+    if ($Action -ne 'Start' -or $Profile -ne 'store' -or $StoreMode -ne 'standalone' -or
+        $PublicUrl -ne 'http://127.0.0.1:8095') {
+        throw 'Automatic startup requires the standalone SmartAssist installation.'
+    }
+    # A preserved profile may differ from the mode recorded by an old installer.
+    $Values = Read-BirdeskEnvironment (Join-Path $DataDir 'store.env')
+    if ($Values['BIRDESK_STORE_MODE'] -ne 'standalone' -or
+        $Values['BIRDESK_PUBLIC_URL'] -ne $PublicUrl -or $Values['BIRDESK_HTTP_BIND'] -ne '127.0.0.1:8095') {
+        throw 'Automatic startup refused because the saved profile is not local standalone.'
+    }
+}
+
 function Expand-BirdeskImportZip([string]$ZipPath, [string]$Destination) {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem

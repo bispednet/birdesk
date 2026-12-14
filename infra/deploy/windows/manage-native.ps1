@@ -10,7 +10,8 @@ param(
     [string]$RelayHost = '',
     [string]$ImportZip = '',
     [string]$AppDir = '',
-    [switch]$ShowErrors
+    [switch]$ShowErrors,
+    [switch]$RequireStandalone
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -209,6 +210,9 @@ try {
         $DataDir = Join-Path $DataParent $Profile
     }
     $null = Assert-BirdeskNoReparsePath $DataDir
+    if ($RequireStandalone) {
+        Assert-BirdeskStandaloneStart $Action $Profile $StoreMode $PublicUrl $DataDir
+    }
     switch ($Action) {
         'Status' {
             $Existing = Get-OwnedService
