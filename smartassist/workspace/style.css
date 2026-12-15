@@ -270,7 +270,8 @@ tr:hover td { background-color: rgba(255, 255, 255, 0.02); }
   padding: 1rem;
   opacity: 0;
   visibility: hidden;
-  transition: all 0.2s ease;
+  /* The dialog must be focusable even before the first animation frame. */
+  transition: opacity 0.2s ease;
 }
 .modal-overlay.active { opacity: 1; visibility: visible; }
 .modal {
