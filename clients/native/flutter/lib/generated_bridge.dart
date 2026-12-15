@@ -13925,6 +13925,15 @@ class RustdeskWire implements FlutterRustBridgeWireBase {
   late final _rustdesk_core_main_args = _rustdesk_core_main_argsPtr.asFunction<
       ffi.Pointer<ffi.Pointer<ffi.Char>> Function(ffi.Pointer<ffi.Int>)>();
 
+  int birdesk_is_technician() {
+    return _birdesk_is_technician();
+  }
+
+  late final _birdesk_is_technicianPtr =
+      _lookup<ffi.NativeFunction<ffi.Int Function()>>('birdesk_is_technician');
+  late final _birdesk_is_technician =
+      _birdesk_is_technicianPtr.asFunction<int Function()>();
+
   int rustdesk_is_disable_installation() {
     return _rustdesk_is_disable_installation();
   }

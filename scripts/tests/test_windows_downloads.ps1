@@ -2,6 +2,7 @@
 # Portable packaging tests use synthetic PE headers, never real executables/data.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot '../windows-version.ps1')
 $Tokens = $null
 $Errors = $null
 $Path = Join-Path $PSScriptRoot '../build-windows-downloads.ps1'
@@ -56,6 +57,19 @@ try {
     Rejects { Set-PackagedServiceHash $InstallScript $Upstream $Packaged }
     $Pe = Join-Path $Temp 'synthetic.exe'
     FakePe $Pe $true
+    foreach ($Case in @(@('2.0.0-rc.21','2.0.0.21'), @('3.12.45-rc.22+lab.2','3.12.45.22'), @('3.1.9','3.1.9.0'))) {
+        if ((Get-BirdeskWindowsVersion $Case[0]) -cne $Case[1]) { throw 'Incorrect suite version fields.' }
+    }
+    foreach ($Invalid in @('1.2','1.2.3-rc.x','2.0.0-rc.65536','65536.0.0','1.2.3"')) {
+        Rejects { Get-BirdeskWindowsVersion $Invalid }
+    }
+    Rejects { Assert-BirdeskWindowsVersion $Pe '2.0.0-rc.21' }
+    # Remaining fake executables model valid or stale resources without
+    # relying on a previously built portable being present on the test PC.
+    $script:ResourceVersion = '2.0.0-rc.10'
+    function Assert-BirdeskWindowsVersion([string]$Path,[string]$Version) {
+        if ($Version -cne $script:ResourceVersion) { throw 'Stale product version.' }
+    }
     Assert-WindowsPe $Pe $true
     FakePe $Pe $false
     Assert-WindowsPe $Pe $false
@@ -75,8 +89,11 @@ try {
     $Record = @{edition='technician';file=$PortableName;sha256=$Digest;signed=$false;native_features='flutter,hwcodec'}
     [IO.File]::WriteAllText($RecordPath,($Record | ConvertTo-Json))
     $Technician = Get-IntegratedTechnician $Portable $Digest $Version 'Development'
+    $script:ResourceVersion = '1.5.3'
+    Rejects { Get-IntegratedTechnician $Portable $Digest $Version 'Development' }
     $PatchVersion = '2.0.0-rc.11'
     $Reused = Get-IntegratedTechnician $Portable $Digest $PatchVersion 'Development' $Version
+    $script:ResourceVersion = $Version
     if ($Reused.version -cne $Version -or $Reused.sha256 -cne $Digest -or $Reused.source_file -cne $PortableName) {
         throw 'A Store-only update must preserve the actual Technician version, digest and source file.'
     }

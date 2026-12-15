@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $Repo = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'signing-common.ps1')
+. (Join-Path $PSScriptRoot 'windows-version.ps1')
 $Client = Join-Path $Repo 'clients/native'
 if (-not $Output) { $Output = Join-Path $Repo "dist/native/$($Edition.ToLowerInvariant())" }
 $Output = [IO.Path]::GetFullPath($Output)
@@ -21,6 +22,7 @@ if ($DevelopmentLabel) {
     $AppVersion += "+$DevelopmentLabel"
 }
 $env:BIRDESK_APP_VERSION = $AppVersion
+$env:BIRDESK_WINDOWS_VERSION = Get-BirdeskWindowsVersion $AppVersion
 $Features = if ($Edition -eq 'Lite') { 'flutter,hwcodec,birdesk-lite' } else { 'flutter,hwcodec' }
 $SigningEnvironment = @{}
 $Signer = $null
@@ -87,7 +89,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows compilation failed' }
     } finally { Pop-Location }
     $Payload = Join-Path $Client 'flutter/build/windows/x64/runner/Release'
-    if (-not (Test-Path (Join-Path $Payload 'birdesk.exe'))) { throw 'Expected birdesk executable missing' }
+    Assert-BirdeskWindowsVersion (Join-Path $Payload 'birdesk.exe') $AppVersion
     if ($Signer) {
         # Both editions use the same incremental Flutter cache. Keep signatures out of it.
         $TempRoot = [IO.Directory]::CreateDirectory((Join-Path $Repo 'runtime/tmp')).FullName
@@ -127,6 +129,7 @@ try {
     $Version = $AppVersion
     $Final = Join-Path $Output "birdesk-$($Edition.ToLowerInvariant())-$Version-windows-x64-$Suffix.exe"
     Copy-Item 'target/release/rustdesk-portable-packer.exe' $Final -Force
+    Assert-BirdeskWindowsVersion $Final $AppVersion
     Sign-BirdeskFile $Final
     $Hash = (Get-FileHash $Final -Algorithm SHA256).Hash.ToLowerInvariant()
     @{file=(Split-Path -Leaf $Final);edition=$env:BIRDESK_EDITION;native_features=$Features;native_dependencies=$NativeDependencies;sha256=$Hash;signed=($Mode -eq 'Production');windows_acceptance='pending';production_released=$false} |

@@ -274,9 +274,20 @@ Questa barra appartiene all’app **SmartAssist Desktop**. Chi lavora nel browse
 | **Gestionale** | **Interventi**, **Clienti**, **Teleassistenza**, **Report laboratorio**. |
 | **Opzioni** | **Generale e Laboratorio**, **Utenti e Tecnici**, **Account e Sicurezza (2FA)**, **Archivio (.bsa) e Rete LAN**, **Registro Attività**. I permessi dell’account determinano le funzioni accessibili. |
 | **Servizio** | **Stato e Gestione Servizio**, **Riavvia servizio SmartAssist**, **Apri cartella dati**. La finestra di gestione mostra stato, modalità, indirizzo e cartella. Permette di aggiornare lo stato, avviare, fermare o riavviare il servizio. |
-| **Aiuto** | **Informazioni su SmartAssist** mostra la versione. **Verifica aggiornamenti** consulta il sito e può proporre di aprire la pagina dei download. L’installazione del pacchetto è un passaggio separato. |
+| **Aiuto** | **Informazioni su SmartAssist** mostra la versione. **Verifica aggiornamenti** cerca una versione firmata e permette di scaricarla direttamente dal gestionale. |
 
 Il servizio SmartAssist rende disponibile il gestionale. Fermarlo o riavviarlo interrompe anche il lavoro delle altre postazioni LAN e può richiedere l’autorizzazione di Windows. Nella rc.10 viene chiesta conferma prima di arrestare o riavviare il servizio. Avvisa i colleghi e fai salvare le schede in corso. Per i collegamenti remoti si usa il servizio separato di Birdesk.
+
+### Aggiornare SmartAssist sul PC del negozio
+
+Dalla RC21 SmartAssist Desktop controlla gli aggiornamenti all’avvio e ogni sei ore. Se trova una nuova versione compatibile, mostra un avviso. Chi usa una versione stabile riceve solo versioni stabili. Le anteprime possono ricevere anche anteprime firmate.
+
+1. Scegli **Scarica** per continuare a lavorare durante il download. **Più tardi** rimanda l’avviso. Puoi ritrovarlo da **Aiuto → Verifica aggiornamenti**.
+2. Prima di installare verifica di avere una copia di sicurezza, salva le schede, chiudi le finestre aperte e termina la teleassistenza. Se il negozio lavora in rete, avvisa le altre postazioni e attendi che abbiano salvato.
+3. Premi **Installa aggiornamento**. Conferma la versione e segui le indicazioni di Windows. SmartAssist controlla il pacchetto e lascia al tecnico la scelta del momento in cui interrompere il servizio.
+4. Dopo l’aggiornamento controlla la versione in **Aiuto → Informazioni su SmartAssist**. Le postazioni che usano il browser devono solo ricaricare la pagina.
+
+Per passare dalla RC20 o da una versione precedente alla RC21, chiudi SmartAssist e usa una volta il [setup dal sito ufficiale](https://rd.bisped.net/). Se l’installer non riconosce l’archivio esistente, fermati e verifica la postazione prima di proseguire.
 
 ## Problemi frequenti
 

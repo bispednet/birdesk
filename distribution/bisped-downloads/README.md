@@ -75,6 +75,19 @@ Un catalogo assente o non valido restituisce HTTP 503; un catalogo valido senza 
 - Risposte senza cache, nessun token nell'URL, nessuna chiamata esterna, nessun cookie o tracciamento del modulo. I log di accesso del sito restano gestiti dall'hosting. Errori pubblici generici; i log PHP riportano solo un codice diagnostico, senza percorsi o chiavi.
 - Il web server deve servire PHP correttamente, usare HTTPS e mantenere il processo web senza permessi di scrittura su codice e catalogo. Per file grandi o traffico elevato, dimensiona timeout e limiti di richiesta del sito: ogni richiesta di download calcola l'hash completo. Il server PHP integrato è usato esclusivamente nei test.
 
+## Aggiornamenti desktop
+
+`GET /api/latest.php` mantiene l’elenco per i client precedenti. Il filtro
+`?channel=stable` restituisce le ultime versioni stabili firmate per Windows x64.
+`?channel=signed` include anche le anteprime firmate. Il filtro si applica al
+catalogo verificato prima della scelta della pubblicazione più recente per
+edizione. Le edizioni prive di pacchetti compatibili vengono omesse. Un filtro
+sconosciuto restituisce HTTP 400.
+
+SmartAssist ricava dal record `editions.store` l’identificativo del download.
+Il client controlla inoltre versione, canale, nome del prodotto, dimensione,
+SHA-256, firma Authenticode e marca temporale prima di proporre l’installazione.
+
 ## Verifica riproducibile
 
 ```sh

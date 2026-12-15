@@ -13,6 +13,7 @@ $Repo = Split-Path -Parent $PSScriptRoot
 $OriginalEnvironment = [Environment]::GetEnvironmentVariables('Process')
 $Version = (Get-Content -LiteralPath (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
 . (Join-Path $PSScriptRoot 'signing-common.ps1')
+. (Join-Path $PSScriptRoot 'windows-version.ps1')
 $VcpkgCommit = '9e593bb18ea69cc5095e012465dcd675a822ed0d'
 $Problems = [Collections.Generic.List[string]]::new()
 
@@ -216,6 +217,7 @@ try {
     # Each builder gets its own process so compiler overrides cannot leak into the next product.
     foreach ($Name in @('SODIUM_LIB_DIR','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) { Set-BuildValue $Name $null }
     Invoke-Checked $HostShell @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Repo 'scripts/tests/test_windows_installer.ps1'))
+    Invoke-Checked $HostShell @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Repo 'scripts/tests/test_windows_downloads.ps1'))
     Invoke-Checked $HostShell @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Repo 'scripts/tests/test_signing_common.ps1'))
     $Artifacts = @()
     $ClientSuffix = if ($Mode -eq 'Production') { 'release-candidate' } else { 'UNSIGNED-DEVELOPMENT' }
@@ -254,6 +256,7 @@ try {
         $Path = Join-Path $Stage $Artifact.file
         # Inno Setup may use an x86 bootstrapper around a verified x64 payload.
         Assert-WindowsPe $Path ($Artifact.edition -ne 'store')
+        Assert-BirdeskWindowsVersion $Path $Version
         if ((Get-Digest $Path) -cne $Artifact.sha256) { throw 'Artifact digest differs from its builder record.' }
         if ($Artifact.signed -ne ($Mode -eq 'Production')) { throw 'Unexpected signing attestation.' }
         $Signature = Get-AuthenticodeSignature -FilePath $Path

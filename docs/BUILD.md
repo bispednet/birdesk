@@ -139,6 +139,15 @@ Il client Lite è un eseguibile portatile con la propria funzione di installazio
 Il pacchetto di Technician incorpora l'interfaccia operatore. I nomi e i digest
 degli artefatti sono registrati in `dist/native/<edizione>/artifact.json`.
 
+Per entrambe le edizioni `scripts/build-client.ps1` ricava la versione dal
+`package.json` della suite. Il lanciatore portatile e il relativo `birdesk.exe`
+espongono la stessa stringa nei campi Versione file e Versione prodotto.
+Per esempio, `2.0.0-rc.21` corrisponde a `2.0.0.21` nei quattro campi numerici.
+Le etichette locali compaiono solo nel testo. Il numero di versione del motore
+resta separato per la compatibilità del protocollo. La build interrompe la
+firma se le risorse Windows differiscono da quelle attese. Lo stesso controllo
+si applica al Technician integrato di pari versione.
+
 ## Verifiche e consegna
 
 ```sh

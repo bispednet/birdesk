@@ -123,6 +123,15 @@ senza aprire database. Non avviare una seconda istanza contro i dati del servizi
 
 ### Aggiornamento, backup e disinstallazione
 
+Dalla RC21 SmartAssist Desktop controlla le pubblicazioni all’avvio e ogni
+sei ore. Il tecnico sceglie quando scaricare e installare. L’aggiornamento
+guidato usa `/UPDATEONLY=1` e un riscontro monouso fra desktop e installer.
+Prima di fermare il servizio verifica l’installazione, la presenza dei due
+database, la configurazione e la modalità salvata. Se la verifica fallisce
+interrompe l’operazione. Per le installazioni LAN concordare il fermo con tutti
+gli operatori. Il setup interattivo ripristina lo stato precedente del servizio.
+La prima installazione e l’opzione silenziosa `/STARTSTORE=1` restano separate.
+
 Prima di aggiornare eseguire un backup verificato. Il setup ferma il servizio,
 aggiorna i file del programma e riusa i dati. Non importa nuovamente il ZIP e non
 rigenera chiavi. Se la nuova versione applica migrazioni, ripristinare insieme

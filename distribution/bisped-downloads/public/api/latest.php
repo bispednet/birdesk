@@ -14,10 +14,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     return;
 }
 
+// Older clients still need the default listing. Automatic updates opt in
+// to signed Windows x64 downloads, filtered before choosing each edition.
+$channel = $_GET['channel'] ?? null;
+if ($channel !== null && !in_array($channel, ['signed', 'stable'], true)) {
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'error' => 'invalid_channel']);
+    return;
+}
+
 try {
     $catalog = Http::catalog();
     $editions = [];
     foreach ($catalog->releases() as $release) {
+        $track = $release->channel ?? 'stable';
+        if ($channel !== null && (!$release->code_signed
+            || $release->architecture !== 'x86_64'
+            || ($channel === 'stable' && $track !== 'stable')
+            || !preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?\z/D', $release->version)
+            || ($track === 'stable' && str_contains($release->version, '-')))) {
+            continue;
+        }
         if (!isset($editions[$release->edition])) {
             $editions[$release->edition] = [
                 'id' => $release->id,
@@ -30,7 +47,7 @@ try {
                 'sha256' => $release->sha256,
                 'published_at' => $release->published_at,
                 'code_signed' => $release->code_signed,
-                'channel' => $release->channel,
+                'channel' => $track,
                 'download_url' => '../download.php?id=' . rawurlencode($release->id),
             ];
         }
@@ -41,7 +58,7 @@ try {
         'editions' => (object) $editions,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 } catch (Throwable $e) {
-    error_log('BISPED api/latest: ' . $e->getMessage());
+    error_log('BISPED api/latest: catalog_unavailable');
     http_response_code(503);
     echo json_encode(['ok' => false, 'error' => 'catalog_unavailable']);
 }

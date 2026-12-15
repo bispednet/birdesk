@@ -713,3 +713,38 @@ html[data-theme="light"] #reportsView{--lab-a:#2559b6;--lab-b:#04795f}
   .workspace-account{gap:4px}
   .workspace-nav{gap:15px}
 }
+
+/* Shown only by SmartAssist for Windows. Never cover the current ticket. */
+#desktopUpdate{
+  --update-ink:#91ccff;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px 14px;
+  margin-bottom:18px;
+  padding:12px 16px;
+  color:var(--text-primary);
+  background:var(--bg-card);
+  border:1px solid var(--border);
+  border-inline-start:4px solid var(--update-ink);
+  border-radius:10px;
+}
+html[data-theme="light"] #desktopUpdate{--update-ink:#125d91}
+#desktopUpdate[data-state="error"]{--update-ink:#ffbc83}
+html[data-theme="light"] #desktopUpdate[data-state="error"]{--update-ink:#914600}
+body > #desktopUpdate{margin:12px}
+#desktopUpdate svg{color:var(--update-ink);flex:none}
+.update-copy{flex:1 1 270px;min-width:0;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+#desktopUpdateHint{display:block;color:var(--text-secondary);font-size:13px}
+#desktopUpdateProgress{display:block;margin-top:5px;width:min(100%,360px);height:9px;accent-color:var(--update-ink)}
+.update-actions,.update-check{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.update-actions{margin-left:auto}
+.update-actions .text-button{color:var(--text-primary);min-height:36px;font-size:13px}
+.update-check{margin-top:16px;border-top:1px solid var(--border);padding-top:16px}
+.update-check .field-help{flex:1 1 200px;min-width:0;margin:0;font-size:13px}
+@container surface (max-width:570px){
+  #desktopUpdate{padding:12px}
+  #desktopUpdate svg{display:none}
+  .update-actions{margin-left:0}
+}
+@media print{#desktopUpdate{display:none!important}}

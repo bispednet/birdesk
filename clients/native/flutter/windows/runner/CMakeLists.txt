@@ -21,7 +21,21 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
-# Add preprocessor definitions for the build version.
+# Use the suite release for Runner.rc. Standalone Flutter builds retain
+# Flutter's defaults. These overrides are local to the Windows runner.
+if(DEFINED ENV{BIRDESK_WINDOWS_VERSION})
+  if(NOT "$ENV{BIRDESK_APP_VERSION}" MATCHES "^[0-9A-Za-z.+-]+$")
+    message(FATAL_ERROR "Missing or invalid Birdesk suite version")
+  endif()
+  if(NOT "$ENV{BIRDESK_WINDOWS_VERSION}" MATCHES "^([0-9]+)[.]([0-9]+)[.]([0-9]+)[.]([0-9]+)$")
+    message(FATAL_ERROR "Invalid Birdesk numeric Windows version")
+  endif()
+  set(FLUTTER_VERSION "$ENV{BIRDESK_APP_VERSION}")
+  set(FLUTTER_VERSION_MAJOR "${CMAKE_MATCH_1}")
+  set(FLUTTER_VERSION_MINOR "${CMAKE_MATCH_2}")
+  set(FLUTTER_VERSION_PATCH "${CMAKE_MATCH_3}")
+  set(FLUTTER_VERSION_BUILD "${CMAKE_MATCH_4}")
+endif()
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MINOR=${FLUTTER_VERSION_MINOR}")

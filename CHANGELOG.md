@@ -1,7 +1,9 @@
 # Changelog della distribuzione birdesk
 
-## SmartAssist 2.0.0-rc.21 — 2026-12-14
+## Birdesk e SmartAssist 2.0.0-rc.21 — 2026-12-15
 
+- **Aggiornamenti SmartAssist**. Il desktop verifica automaticamente le nuove versioni firmate all’avvio e ogni sei ore. Il tecnico può scaricare in secondo piano e installare dopo aver salvato il lavoro. Il setup verifica l’installazione esistente prima di interrompere il servizio e ne conserva lo stato.
+- Le proprietà Windows di Lite e Technician mostrano la versione della suite sia sul portatile sia sul programma interno. SmartAssist include lo stesso Technician firmato. Anche l’installer e il desktop di SmartAssist espongono la versione della suite nei campi testuali e numerici.
 - **Interventi → Avvisi** mostra il numero di pratiche da avviare, in lavorazione, in attesa di preventivo o ricambi e di clienti da avvisare, sollecitare o richiamare per verifica. Seleziona un conteggio per aprire il relativo elenco paginato.
 - La data di passaggio di stato si conserva quando cambiano le note. Le schede storiche prive di una data certa riportano una stima. Le scadenze di laboratorio sono di 3 giorni dalla presa in carico o dall’inizio della lavorazione, 7 giorni in attesa di conferma e 15 giorni in attesa di ricambi.
 - Gli avvisi di ritiro e i filtri usano il calendario italiano dal giorno 90 incluso. La verifica al giorno 120 richiede un sollecito registrato dal giorno 90. Tutte le decisioni e gli invii restano al tecnico.

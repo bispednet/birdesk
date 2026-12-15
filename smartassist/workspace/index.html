@@ -12,6 +12,20 @@
 </head>
 <body>
   <a class="skip-link" href="#workspaceMain" data-i18n="skip_to_content">Vai al contenuto</a>
+  <aside id="desktopUpdate" aria-labelledby="desktopUpdateTitle" hidden>
+    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+    <div class="update-copy">
+      <div role="status" aria-live="polite" aria-atomic="true">
+        <strong id="desktopUpdateTitle"></strong>
+        <span id="desktopUpdateHint"></span>
+      </div>
+      <progress id="desktopUpdateProgress" max="100" aria-labelledby="desktopUpdateTitle" hidden></progress>
+    </div>
+    <div class="update-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="desktopUpdateAction" aria-describedby="desktopUpdateHint" hidden></button>
+      <button type="button" class="text-button" id="desktopUpdateLater"></button>
+    </div>
+  </aside>
   <div id="authScreen"></div>
   <div id="workspace" hidden>
 

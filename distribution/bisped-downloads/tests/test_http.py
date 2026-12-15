@@ -213,10 +213,8 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertNotIn(str(self.webroot).encode(), body)
 
-    def test_manifest_refresh_is_visible_without_restarting_php(self) -> None:
-        # Sign a second release using the test-only seed, then atomically replace catalog.
-        document = json.loads(self.original_manifest)
-        document["payload"]["releases"][0]["version"] = "1.1.0"
+    def replace_fixture(self, document: dict) -> None:
+        # Sign using the test-only seed, then atomically replace the catalog.
         changed = self.private / "changed.json"
         changed.write_text(json.dumps(document["payload"], ensure_ascii=False))
         code = (
@@ -232,6 +230,43 @@ class DownloadHTTPTests(unittest.TestCase):
         staged = self.private / "catalog/new-manifest.json"
         staged.write_bytes(result.stdout)
         staged.replace(self.private / "catalog/manifest.json")
+
+    def test_update_channels_filter_before_selecting_latest_per_edition(self) -> None:
+        def editions(query: str) -> dict:
+            status, _, body = self.request("api/latest.php" + query)
+            self.assertEqual(status, 200)
+            return json.loads(body)["editions"]
+
+        self.assertNotIn("store", editions("?channel=signed"))
+        self.assertEqual(editions("?channel=stable")["lite"]["channel"], "stable")
+        for invalid in ("preview", "unknown", "", "stable&channel[]=signed"):
+            self.assertEqual(self.request("api/latest.php?channel=" + invalid)[0], 400)
+        document = json.loads(self.original_manifest)
+        releases = document["payload"]["releases"]
+        store = next(row for row in releases if row["edition"] == "store")
+        for day, version, track, arch in (
+            (3, "2.0.0", "stable", "x86_64"),
+            (4, "2.1.0-rc.2", "preview", "x86_64"),
+            (5, "2.2.0", "stable", "aarch64"),
+        ):
+            name = f"setup-{day}.exe"
+            (self.private / "catalog" / name).write_bytes(self.binary)
+            releases.append(dict(store, id=f"store-{day}", file=name, version=version,
+                                 architecture=arch, code_signed=True, channel=track,
+                                 published_at=f"2025-01-0{day}T08:00:00Z"))
+        store["published_at"] = "2025-01-06T08:00:00Z"
+        self.replace_fixture(document)
+        self.assertFalse(editions("")["store"]["code_signed"])
+        self.assertEqual(editions("?channel=stable")["store"]["version"], "2.0.0")
+        preview = editions("?channel=signed")["store"]
+        self.assertEqual(preview["version"], "2.1.0-rc.2")
+        self.assertEqual(preview["download_url"], "../download.php?id=store-4")
+        self.assertEqual(preview["sha256"], hashlib.sha256(self.binary).hexdigest())
+
+    def test_manifest_refresh_is_visible_without_restarting_php(self) -> None:
+        document = json.loads(self.original_manifest)
+        document["payload"]["releases"][0]["version"] = "1.1.0"
+        self.replace_fixture(document)
         status, _, body = self.request()
         self.assertEqual(status, 200)
         self.assertIn(b"1.1.0", body)

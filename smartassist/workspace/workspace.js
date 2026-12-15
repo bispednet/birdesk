@@ -60,6 +60,189 @@ window.BirdeskWorkspace = (function () {
   }
 
   const isShop = () => C.localStore(BirdeskAuth.capabilities);
+
+  // Only hosts with the update protocol can opt in. The renderer never
+  // chooses an installer, URL, version or path for the native process.
+  const hasUpdater = () => window.__BIRDESK_DESKTOP_APP__ === true &&
+    window.__SMARTASSIST_UPDATES__ === true && typeof window.chrome?.webview?.postMessage === 'function' &&
+    typeof window.chrome.webview.addEventListener === 'function';
+  let update = {state:'idle'}, updateManual = false, updateLater = false, updatePending = '';
+  let updateTimer;
+
+  function updateBlocker() {
+    if (!hasUpdater() || document.hidden || document.querySelector('.modal-overlay.active, dialog[open], form[aria-busy="true"]')) return 'busy';
+    if (!BirdeskAuth.authenticated) {
+      const login = byId('loginForm');
+      return login && !login.hidden && byId('mfaFields')?.hidden &&
+        !byId('username').value && !byId('password').value && !byId('loginSubmit').disabled ? '' : 'login';
+    }
+    if (recoveryMustAcknowledge || enrollmentRequired() || byId('confirmMfaForm')) return 'security';
+    if (handover || !byId('pickupPrompt').hidden || document.querySelector('[data-billing-session]:checked')) return 'busy';
+    if (technicianOpen || launching) return 'session';
+    if (!lastLaunch && (byId('connectionNote')?.value || byId('remoteId')?.value || selectedCustomer || launchSource)) return 'connection';
+    // Include drafts in hidden tabs. Compare the controls in place, without
+    // copying passwords or passphrases into the update state.
+    for (const field of document.querySelectorAll('#securityView form :is(input,textarea,select)')) {
+      const changed = field.type === 'checkbox' ? field.checked !== field.defaultChecked
+        : field.tagName === 'SELECT' ? field.selectedIndex !== Math.max(0, Array.from(field.options).findIndex(o => o.defaultSelected))
+        : field.value !== field.defaultValue;
+      if (changed) return 'options';
+    }
+    return '';
+  }
+  // Queried again by the desktop immediately before the final handoff.
+  function canInstallUpdate() {
+    return !updateBlocker() && !sessions.some(s => s.state === 'active' && !s.ended_at);
+  }
+
+  function updateHint(reason, en) {
+    const text = {
+      network: en ? 'Check your internet connection and retry.' : 'Controlla la connessione a Internet e riprova.',
+      signature: en ? 'The installer did not pass verification. Installation blocked.' : 'Il file non ha superato la verifica. Installazione bloccata.',
+      catalog: en ? 'The update list is unavailable. Try again later.' : 'Elenco aggiornamenti non disponibile. Riprova più tardi.',
+      disk: en ? 'Check disk space and permissions.' : 'Controlla lo spazio libero e i permessi sul disco.',
+      installer: en ? 'Windows could not start the installer.' : 'Windows non è riuscito ad avviare l’installazione.',
+      busy: en ? 'Finish the current task and close any open tickets or dialogs.' : 'Completa le operazioni in corso e chiudi le schede o finestre aperte.',
+      cancelled: en ? 'Installation cancelled. You can try again when ready.' : 'Installazione annullata. Puoi riprovare quando vuoi.',
+      login: en ? 'Finish signing in or clear the sign-in fields.' : 'Completa l’accesso o svuota i campi di accesso.',
+      security: en ? 'Complete two-factor setup and save your recovery codes.' : 'Completa la verifica in due passaggi e salva i codici di recupero.',
+      options: en ? 'Save or undo changes in Options first.' : 'Prima salva o annulla le modifiche in Opzioni.',
+      connection: en ? 'Complete or clear the connection form in Remote support.' : 'Completa o svuota il modulo in Teleassistenza.',
+      session: en ? 'End remote sessions and close Technician first.' : 'Termina le sessioni remote e chiudi Technician prima di procedere.',
+      service: en ? 'Could not check active sessions. Check the service and retry.' : 'Impossibile verificare le sessioni attive. Controlla il servizio e riprova.',
+      timeout: en ? 'SmartAssist did not respond. Try again from Help.' : 'SmartAssist non ha risposto. Riprova dal menu Aiuto.'
+    };
+    return Object.hasOwn(text, reason) ? text[reason] : '';
+  }
+
+  function renderUpdate() {
+    if (!hasUpdater()) return;
+    const {state, version, current, percent, reason} = update;
+    const panel = byId('desktopUpdate'), en = isEn();
+    const active = BirdeskAuth.authenticated && !enrollmentRequired() && !recoveryMustAcknowledge;
+    const busy = updatePending || state === 'checking' || state === 'downloading' || state === 'installing';
+    const check = byId('checkDesktopUpdate');
+    if (check) check.disabled = !!updatePending || state === 'installing';
+    if (byId('desktopVersion')) byId('desktopVersion').textContent = current ? 'SmartAssist ' + current + ' · ' : '';
+    panel.hidden = updateLater || state === 'idle' || !(updateManual || (active && ['available','ready'].includes(state)));
+    if (panel.hidden) return;
+    if (active && panel.parentElement !== byId('workspaceMain')) byId('workspaceMain').prepend(panel);
+    if (!active && panel.parentElement !== document.body) byId('authScreen').before(panel);
+    const product = 'SmartAssist' + (version ? ' ' + version : '');
+    const titles = {
+      checking:en ? 'Checking for updates…' : 'Verifica aggiornamenti…',
+      current:en ? 'SmartAssist is up to date' : 'SmartAssist è aggiornato',
+      available:en ? product + ' is available' : product + ' disponibile',
+      downloading:en ? 'Downloading ' + product : 'Download di ' + product,
+      ready:en ? product + ' is ready to install' : product + ' pronto da installare',
+      installing:en ? 'Starting the installer…' : 'Avvio dell’installazione…',
+      error:en ? 'SmartAssist update unavailable' : 'Aggiornamento SmartAssist non disponibile'
+    };
+    const details = {
+      current:current || '',
+      available:en ? 'Keep working while the update downloads.' : 'Puoi continuare a lavorare durante il download.',
+      downloading:en ? 'SmartAssist will verify the downloaded file.' : 'SmartAssist verificherà il file scaricato.',
+      ready:en ? 'File verified. SmartAssist will close after confirmation.' : 'File verificato. SmartAssist si chiuderà dopo la conferma.',
+      error:en ? 'Please try again later.' : 'Riprova più tardi.'
+    };
+    panel.dataset.state = state;
+    const title = byId('desktopUpdateTitle'), hint = byId('desktopUpdateHint');
+    const detail = updatePending === 'sessions' ? (en ? 'Checking active sessions…' : 'Controllo sessioni attive…')
+      : updateHint(reason,en) || details[state] || '';
+    if (title.textContent !== titles[state]) title.textContent = titles[state];
+    if (hint.textContent !== detail) hint.textContent = detail;
+    const progress = byId('desktopUpdateProgress');
+    progress.hidden = !['checking','downloading'].includes(state);
+    if (state === 'downloading' && Number.isFinite(percent) && percent >= 0 && percent <= 100) progress.value = percent;
+    else progress.removeAttribute('value');
+    const action = byId('desktopUpdateAction'), later = byId('desktopUpdateLater');
+    action.hidden = !['available','ready','error'].includes(state);
+    action.disabled = !!busy;
+    action.textContent = state === 'ready' ? (en ? 'Install update' : 'Installa aggiornamento')
+      : state === 'available' ? (en ? 'Download' : 'Scarica') : (en ? 'Retry' : 'Riprova');
+    later.hidden = state === 'installing' || updatePending === 'install';
+    later.textContent = state === 'current' || state === 'error' ? (en ? 'Dismiss' : 'Chiudi')
+      : state === 'downloading' || state === 'checking' ? (en ? 'Hide' : 'Nascondi') : (en ? 'Later' : 'Più tardi');
+  }
+
+  function receiveUpdate({data}) {
+    if (!hasUpdater() || data?.type !== 'smartassist-update' ||
+        !['idle','checking','current','available','downloading','ready','installing','error'].includes(data.state)) return;
+    const safeVersion = value => typeof value === 'string' && /^[0-9][0-9a-zA-Z.+-]{0,62}$/.test(value) ? value : '';
+    const version = safeVersion(data.version);
+    if (['available','ready'].includes(data.state) && !version) return;
+    // Reveal the result of an explicit menu action. A completed background
+    // download must not pull the operator away from the task in progress.
+    const reveal = data.manual === true && (updatePending === 'check' || data.state === 'checking' ||
+      byId('desktopUpdate').hidden || (data.state === 'ready' && update.state === 'ready'));
+    clearTimeout(updateTimer);
+    updatePending = '';
+    update = {state:data.state, version, current:safeVersion(data.current) || update.current,
+      percent:data.percent, reason:typeof data.reason === 'string' ? data.reason : ''};
+    if (typeof data.manual === 'boolean') updateManual = data.manual;
+    if (updateManual) updateLater = false;
+    renderUpdate();
+    if (reveal && !document.querySelector('.modal-overlay.active')) {
+      byId('desktopUpdate').scrollIntoView({block:'nearest'});
+    }
+  }
+
+  function sendUpdate(action) {
+    if (!hasUpdater() || !['check','status','install','download','later'].includes(action)) return;
+    if (!['later','status'].includes(action)) {
+      updatePending = action;
+      updateLater = false; updateManual = true;
+      clearTimeout(updateTimer);
+      updateTimer = setTimeout(() => receiveUpdate({data:{type:'smartassist-update', state:'error', reason:'timeout'}}), 30000);
+      renderUpdate();
+    }
+    try { window.chrome.webview.postMessage('smartassist:update:' + action); }
+    catch { receiveUpdate({data:{type:'smartassist-update', state:'error', reason:'timeout'}}); }
+  }
+
+  async function requestInstall() {
+    const candidate = update, epoch = generation;
+    let reason = updateBlocker();
+    if (!reason && BirdeskAuth.authenticated) {
+      updatePending = 'sessions';
+      renderUpdate();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const result = await (await BirdeskAuth.fetch('/birdesk/v2/sessions?state=active', {signal:controller.signal})).json();
+        const rows = Array.isArray(result) ? result : result.items;
+        if (!Array.isArray(rows) || rows.some(s => typeof s?.state !== 'string')) reason = 'service';
+        else if (rows.some(s => s.state === 'active' && !s.ended_at)) reason = 'session';
+        else if (isShop() && view !== 'remote') sessions = []; // Clear a stale, unpolled timer.
+      } catch { reason = 'service'; }
+      finally { clearTimeout(timer); }
+    }
+    if (update !== candidate || epoch !== generation || updateLater) return;
+    updatePending = '';
+    reason ||= updateBlocker();
+    if (reason) { update.reason = reason; renderUpdate(); return; }
+    sendUpdate('install');
+  }
+
+  function initUpdates() {
+    if (!hasUpdater()) return;
+    window.chrome.webview.addEventListener('message', receiveUpdate);
+    window.addEventListener('birdesk:langchange', renderUpdate);
+    byId('desktopUpdateAction').addEventListener('click', () => {
+      if (updatePending || updateLater) return;
+      if (update.state === 'available') return sendUpdate('download');
+      if (update.state === 'ready') return requestInstall();
+      if (update.state === 'error') return sendUpdate('check');
+    });
+    byId('desktopUpdateLater').addEventListener('click', () => {
+      if (updatePending === 'install') return;
+      updateManual = false; updateLater = true; updatePending = '';
+      clearTimeout(updateTimer);
+      renderUpdate();
+      sendUpdate('later');
+    });
+    sendUpdate('status');
+  }
   // On a cold start the document may load before an older desktop host
   // registers its scripts. Ask the host before rendering the connection form.
   async function resolveDesktopHost() {
@@ -788,6 +971,7 @@ window.BirdeskWorkspace = (function () {
     if (epoch !== generation || !BirdeskAuth.authenticated) return;
     if (!initialized) { initShell(); initialized = true; }
     else { renderRemoteShell(); renderReportsShell(); renderLabControls(); }
+    renderUpdate();
     document.querySelectorAll('[data-view], [data-bind-click="0"]').forEach(button => { button.disabled = enrollmentRequired(); });
     if (!enrollmentRequired()) {
       pairLocalTime();
@@ -816,6 +1000,9 @@ window.BirdeskWorkspace = (function () {
 
   function suspend() {
     closeAccountMenu();
+    clearTimeout(updateTimer);
+    updatePending = ''; updateManual = false;
+    byId('desktopUpdate').hidden = true;
     clearTimeout(resumeTimer); repairsDate = '';
     securityTab = 'general';
     resetHandover();
@@ -1651,6 +1838,15 @@ window.BirdeskWorkspace = (function () {
     businessChoice.value = settings.business_document || 'none';
     code.value = settings.vat_code || '';
     rate.value = settings.vat_percent ?? 22;
+    const markSaved = () => {
+      for (const select of [privateChoice,businessChoice]) {
+        const selected = select.selectedIndex;
+        Array.from(select.options).forEach((option,i) => { option.defaultSelected = i === selected; });
+      }
+      code.defaultValue = code.value;
+      rate.defaultValue = rate.value;
+    };
+    markSaved();
     const values = () => ({
       private_document:privateChoice.value, business_document:businessChoice.value,
       vat_code:code.value.trim(), vat_percent:rate.valueAsNumber
@@ -1679,6 +1875,7 @@ window.BirdeskWorkspace = (function () {
         const result = await BirdeskAuth.request('/smartassist/api/handover-settings', 'POST', body);
         if (generation !== epoch) return;
         meta.handover = settings = result;
+        markSaved();
         feedback.textContent = en ? 'Settings saved.' : 'Opzioni salvate.';
       } catch (error) {
         if (stillCurrent()) feedback.textContent = error.status === 400
@@ -1767,6 +1964,10 @@ window.BirdeskWorkspace = (function () {
                     ${en ? 'Print device PINs and passwords' : 'Stampa PIN e password del dispositivo'}</label>
                   <p class="field-help" id="optPrintHelp">${en ? 'The unlock field appears on the workshop sheet. Text in the fault description appears on both copies. Turn off to mask recognised credentials on this device.' : 'Il campo di sblocco compare sulla scheda del laboratorio. Il difetto compare su entrambe le copie. Disattiva per oscurare le credenziali riconoscibili su questa postazione.'}</p>
                 </div>
+                ${hasUpdater() && !mustMfa ? `<div class="update-check">
+                  <p class="field-help"><strong id="desktopVersion"></strong>${en ? 'SmartAssist checks for updates at startup. You choose when to install.' : 'SmartAssist cerca aggiornamenti all’avvio. Scegli tu quando installarli.'}</p>
+                  <button type="button" class="btn btn-secondary btn-sm" aria-controls="desktopUpdate" id="checkDesktopUpdate">${en ? 'Check for updates' : 'Verifica aggiornamenti'}</button>
+                </div>` : ''}
               </div>
             </section>
             ${admin && !mustMfa ? `
@@ -1819,6 +2020,8 @@ window.BirdeskWorkspace = (function () {
       btn.addEventListener('click', () => activateSecurityTab(btn.dataset.optTab));
     });
     byId('refreshAuditBtn')?.addEventListener('click', loadAuditEvents);
+    byId('checkDesktopUpdate')?.addEventListener('click', () => sendUpdate('check'));
+    renderUpdate();
     byId('desktopSvcDialogBtn')?.addEventListener('click', () => {
       try { window.chrome?.webview?.postMessage(JSON.stringify({ type: 'service', action: 'dialog' })); } catch {}
     });
@@ -1830,6 +2033,7 @@ window.BirdeskWorkspace = (function () {
     bindHandoverSettings(stillCurrent, en);
     byId('inlineShopForm')?.addEventListener('submit', singleSubmission(async () => {
       const saveBtn = byId('saveInlineShopBtn');
+      const submitted = Array.from(byId('inlineShopForm').querySelectorAll('input,textarea'), field => [field,field.value]);
       saveBtn.disabled = true;
       try {
         const res = await BirdeskAuth.fetch('/smartassist/api/meta', {
@@ -1846,6 +2050,7 @@ window.BirdeskWorkspace = (function () {
           })
         });
         if (res.ok) {
+          for (const [field,value] of submitted) field.defaultValue = value;
           if (typeof loadMetadata === 'function') await loadMetadata();
           notify(en ? 'Shop details saved.' : 'Dati del laboratorio salvati.');
         }
@@ -2279,6 +2484,6 @@ window.BirdeskWorkspace = (function () {
     byId('remoteHours').scrollIntoView({block:'start'});
   }
   function openCustomerReport(customer) { reportFilters.customer_id = customer.id; byId('reportCustomerButton').textContent = customer.name; openHours(); }
-  document.addEventListener('DOMContentLoaded', () => BirdeskAuth.boot());
-  return { start, suspend, clearLocalTime, switchView, openRemote, openHours, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, fromRecord, download };
+  document.addEventListener('DOMContentLoaded', () => { initUpdates(); BirdeskAuth.boot(); });
+  return { start, suspend, clearLocalTime, switchView, openRemote, openHours, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, fromRecord, download, canInstallUpdate };
 })();

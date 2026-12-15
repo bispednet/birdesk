@@ -756,6 +756,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
   }finally{session=priorSession;await menus.close();}
   await require('./pickup-browser.cjs')({context,base,check});
   await require('./alerts-browser.cjs')({context,base,check});
+  await require('./update-browser.cjs')({context,base,check});
   await require('./customer-devices-browser.cjs')({context,base,check});
   await require('./access-browser.cjs')({context,base,check});
   await require('./options-browser.cjs')({context,base,check});

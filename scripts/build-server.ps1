@@ -18,6 +18,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $Repo = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'signing-common.ps1')
+. (Join-Path $PSScriptRoot 'windows-version.ps1')
 $Rust = '1.100.1'
 $Target = 'x86_64-pc-windows-msvc'
 $Version = (Get-Content (Join-Path $Repo 'package.json') -Raw | ConvertFrom-Json).version
@@ -108,6 +109,8 @@ function Get-IntegratedTechnician([string]$Path, [string]$Sha256, [string]$Clien
         throw 'The Technician portable differs from its build record or the requested digest.'
     }
     Assert-NativePe64 $File.FullName
+    # A pinned historical preview may still carry the old engine resources.
+    if (-not $PinnedVersion) { Assert-BirdeskWindowsVersion $File.FullName $ClientVersion }
     $ExpectedStatus = if ($Signed) { 'Valid' } else { 'NotSigned' }
     if ((Get-AuthenticodeSignature -LiteralPath $File.FullName).Status -ne $ExpectedStatus) {
         throw 'Unexpected Authenticode status for the integrated Technician.'
@@ -131,7 +134,7 @@ function Inspect-NativeExecutable([string]$Path) {
         'imm32.dll','iphlpapi.dll','kernel32.dll','kernelbase.dll','msvcrt.dll','ncrypt.dll','netapi32.dll','normaliz.dll',
         'ntdll.dll','ole32.dll','oleaut32.dll','powrprof.dll','psapi.dll','rpcrt4.dll','secur32.dll','setupapi.dll',
         'shell32.dll','shlwapi.dll','user32.dll','userenv.dll','ucrtbase.dll','uxtheme.dll','version.dll','wevtapi.dll',
-        'winhttp.dll','wininet.dll','winmm.dll','winspool.drv','wldap32.dll','ws2_32.dll','wtsapi32.dll')
+        'winhttp.dll','wininet.dll','winmm.dll','winspool.drv','wintrust.dll','wldap32.dll','ws2_32.dll','wtsapi32.dll')
     $Records = @()
     foreach ($Dependency in $Dependencies) {
         if ($Dependency -like 'api-ms-win-*.dll' -or $Dependency -like 'ext-ms-win-*.dll') {
@@ -326,6 +329,7 @@ try {
         }
         Invoke-Checked 'rustup' $CargoArgs
     } finally { Pop-Location }
+    $WindowsVersion = Get-BirdeskWindowsVersion $Version
     if ($Products -contains 'store') {
         $DesktopObj = Join-Path $Cache 'desktop-win-obj'
         $DesktopOutDir = Join-Path $Cache "$Target/release"
@@ -334,7 +338,7 @@ try {
         $ResDir = Join-Path $Repo 'clients/native/res'
         $DesktopRes = Join-Path $DesktopObj 'SmartAssist.res'
         $DesktopExe = Join-Path $DesktopOutDir 'SmartAssist.exe'
-        Invoke-Checked 'rc.exe' @('/nologo', '/c65001', '/I', $ResDir, '/I', $DesktopSrc, "/DSMARTASSIST_VERSION_STR=\`"$Version\`"", '/fo', $DesktopRes, (Join-Path $DesktopSrc 'SmartAssist.rc'))
+        Invoke-Checked 'rc.exe' @('/nologo', '/c65001', '/I', $ResDir, '/I', $DesktopSrc, "/DSMARTASSIST_VERSION_STR=\`"$Version\`"", "/DSMARTASSIST_VERSION_NUM=$($WindowsVersion.Replace('.',','))", '/fo', $DesktopRes, (Join-Path $DesktopSrc 'SmartAssist.rc'))
         Invoke-Checked 'cl.exe' @(
             '/nologo', '/utf-8', '/O2', '/W4', '/WX-', '/EHsc', '/MT', '/std:c++17', '/DUNICODE', '/D_UNICODE',
             "/DSMARTASSIST_VERSION_WSTR=L\`"$Version\`"",
@@ -345,6 +349,7 @@ try {
             'user32.lib', 'gdi32.lib', 'shell32.lib', 'shlwapi.lib', 'ole32.lib', 'oleaut32.lib', 'advapi32.lib', 'dwmapi.lib', 'version.lib', 'winhttp.lib',
             (Join-Path $WebView2.lib_dir 'WebView2LoaderStatic.lib')
         )
+        Assert-BirdeskWindowsVersion $DesktopExe $Version
     }
     foreach ($Relative in $LockHashes.Keys) {
         if ((Get-Hash (Join-Path $Repo $Relative)) -cne $LockHashes[$Relative]) { throw "Locked build input changed: $Relative" }
@@ -420,11 +425,12 @@ try {
         $Manifest.database_initialization = 'first-start'
         [IO.File]::WriteAllText((Join-Path $Payload 'runtime-manifest.json'), ($Manifest | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
         $InstallerSource = Join-Path $Repo "infra/deploy/windows/$Item.iss"
-        Invoke-Checked $Inno @("/DPayloadDir=$Payload", "/DSourceVersion=$Version", "/DOutputPath=$Staging", "/DBuildSuffix=$Suffix", $InstallerSource)
+        Invoke-Checked $Inno @("/DPayloadDir=$Payload", "/DSourceVersion=$Version", "/DWindowsVersion=$WindowsVersion", "/DOutputPath=$Staging", "/DBuildSuffix=$Suffix", $InstallerSource)
         $ProductName = if ($Item -eq 'store') { 'SmartAssist' } else { 'BirdeskServer' }
         $SetupName = "$ProductName-Setup-$Version-windows-x64$Suffix.exe"
         $Setup = Join-Path $Staging $SetupName
         if (-not (Test-Path -LiteralPath $Setup)) { throw 'Inno Setup did not produce the expected installer.' }
+        Assert-BirdeskWindowsVersion $Setup $Version
         Sign-OwnFile $Setup
         $Artifacts += @{file = $SetupName; sha256 = (Get-Hash $Setup); product = $Item; signed = ($Mode -eq 'Production'); data_included = $false; database_initialization = 'first-start'; windows_acceptance = 'pending'; production_released = $false}
     }

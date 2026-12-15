@@ -6,6 +6,9 @@
 #ifndef SourceVersion
   #error SourceVersion is required
 #endif
+#ifndef WindowsVersion
+  #error WindowsVersion is required
+#endif
 #ifndef OutputPath
   #error OutputPath is required
 #endif
@@ -17,6 +20,10 @@
 AppId={{{#ProductGuid}}
 AppName={#ProductName}
 AppVersion={#SourceVersion}
+VersionInfoVersion={#WindowsVersion}
+VersionInfoProductVersion={#WindowsVersion}
+VersionInfoTextVersion={#SourceVersion}
+VersionInfoProductTextVersion={#SourceVersion}
 AppPublisher=Birdesk
 DefaultDirName={autopf}\Birdesk\{#ProductDirectory}
 DefaultGroupName=Birdesk\{#ProductDirectory}
@@ -105,6 +112,14 @@ english.StartService=Start the service after configuration and import
 #if ProductKind == "store"
 italian.StartExistingOnly=STARTSTORE=1 richiede una postazione singola SmartAssist gia configurata. Verificare installazione e modalita prima di aggiornare.
 english.StartExistingOnly=STARTSTORE=1 requires an existing standalone SmartAssist installation. Check the installation and mode before updating.
+italian.UpdateNotReady=Aggiornamento sospeso. Controlla che il servizio, la configurazione e gli archivi di SmartAssist siano presenti e coerenti sul PC del negozio. Il servizio non e stato fermato.
+english.UpdateNotReady=Update paused. Check the SmartAssist service, configuration and databases on the store computer. The service has not been stopped.
+italian.DesktopBusy=SmartAssist e ancora aperto. Salva il lavoro e chiudi le altre finestre di SmartAssist prima di riprovare. Il servizio non e stato fermato.
+english.DesktopBusy=SmartAssist is still open. Save your work and close other SmartAssist windows before retrying. The service has not been stopped.
+italian.StoreKeptOff=Il servizio SmartAssist era fermo ed e rimasto fermo. Puoi riavviarlo dal menu Servizio.
+english.StoreKeptOff=The SmartAssist service was stopped before the update and remains stopped. You can start it from the Service menu.
+italian.RestoreFailed=Impossibile ripristinare il servizio dopo l'interruzione. Verifica l'installazione e lo stato del servizio SmartAssist sul PC del negozio.
+english.RestoreFailed=Could not restore the service after interruption. Check the installation and the SmartAssist service on the store computer.
 italian.StartingStandalone=Avvio del servizio SmartAssist e verifica del gestionale in corso...
 english.StartingStandalone=Starting the SmartAssist service and checking workspace availability...
 italian.StartFailedTitle=SmartAssist installato. Avvio da verificare.
@@ -159,6 +174,8 @@ var
   Configured: Boolean;
 #if ProductKind == "store"
   StartExistingStore: Boolean;
+  InteractiveUpgrade, StoreWasRunning, ResumeOnCancel, CanRelaunch: Boolean;
+  PreviousManifest: String;
   StartError: String;
 #endif
 
@@ -210,11 +227,18 @@ end;
 function CanStartNetworkOrServer: Boolean;
 begin
   Result := Configured and IsNetworkOrServer;
+#if ProductKind == "store"
+  { The upgrade already restored the previous state. No second Start action. }
+  Result := Result and not InteractiveUpgrade;
+#endif
 end;
 
 function CanOpenWorkspace: Boolean;
 begin
   Result := Configured and HasWorkspace;
+#if ProductKind == "store"
+  if InteractiveUpgrade then Result := Result and StoreWasRunning and CanRelaunch;
+#endif
 end;
 
 function GetManagerParameters(ActionName: String): String;
@@ -254,6 +278,73 @@ begin
 end;
 
 #if ProductKind == "store"
+function InspectStore(var WasRunning: Boolean): Boolean;
+var Parameters, Mode: String; Code: Integer;
+begin
+  { No user-supplied path, URL, service name or command line enters the probe.
+    Only the exit code crosses the process boundary. Never open either database. }
+  Result := False;
+  WasRunning := False;
+  if not FileExists(GetFixedAppDir + '\manage-native.ps1') or
+     not FileExists(GetFixedAppDir + '\runtime-manifest.json') or
+     not FileExists(GetFixedAppDir + '\SmartAssist.exe') then Exit;
+  if IsStandalone then Mode := 'standalone' else Mode := 'network';
+  Parameters := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
+    '$ErrorActionPreference=''Stop''; $mode=''' + Mode + '''; ' +
+    '$app=Join-Path ([Environment]::GetFolderPath(''ProgramFiles'')) ''Birdesk\SmartAssist''; ' +
+    '$data=Join-Path ([Environment]::GetFolderPath(''CommonApplicationData'')) ''Birdesk\store''; ' +
+    '. (Join-Path $app ''native-common.ps1''); ' +
+    '$i=Get-Content -Raw -LiteralPath (Assert-BirdeskNoReparsePath (Join-Path $app ''installation.json'')) | ConvertFrom-Json; ' +
+    '$r=Get-Content -Raw -LiteralPath (Assert-BirdeskNoReparsePath (Join-Path $data ''installation-ready.json'')) | ConvertFrom-Json; ' +
+    'foreach($m in @($i,$r)){if($m.schema -ne 1 -or $m.profile -ne ''store'' -or $m.store_mode -ne $mode){exit 1}}; ' +
+    'if($i.service -ne ''BirdeskStore'' -or $i.data_dir -ne $data){exit 1}; ' +
+    'foreach($name in @(''smartassist.sqlite3'',''store-auth.sqlite3'',''store.env'')){' +
+    '$item=Get-Item -LiteralPath (Assert-BirdeskNoReparsePath (Join-Path $data $name)); ' +
+    'if($item.PSIsContainer -or $item.Length -eq 0){exit 1}}; ' +
+    '$cfg=Read-BirdeskEnvironment (Join-Path $data ''store.env''); ' +
+    'if($cfg.BIRDESK_STORE_MODE -ne $mode -or $cfg.BIRDESK_PUBLIC_URL -ne $i.public_url){exit 1}; ' +
+    'if($mode -eq ''network''){$null=Assert-BirdeskPublicOrigin $i.public_url} ' +
+    'else{Assert-BirdeskStandaloneStart Start store standalone $i.public_url $data}; ' +
+    '$s=Get-Service -Name BirdeskStore; if($s.Status -eq ''Running''){exit 20}; ' +
+    'if($s.Status -eq ''Stopped''){exit 21}; exit 1"';
+  if not ExecPowerShell64(Parameters, GetFixedAppDir, Code) then Exit;
+  WasRunning := Code = 20;
+  Result := WasRunning or (Code = 21);
+end;
+
+function CloseUpdateDesktop(const AckText: String): Boolean;
+var Wnd: HWND; Ack, Attempt: Integer;
+begin
+  Result := False;
+  Ack := StrToIntDef(AckText, 0);
+  if (Ack <= 0) or (IntToStr(Ack) <> AckText) then Exit;
+  Wnd := FindWindowByClassName('BirdeskSmartAssistMainWindow');
+  if Wnd <> 0 then begin
+    { The originating desktop validates the one-time acknowledgement. }
+    if not PostMessage(Wnd, $8000 + 20, Ack, 0) then Exit;
+    for Attempt := 1 to 100 do begin
+      Sleep(100);
+      if FindWindowByClassName('BirdeskSmartAssistMainWindow') = 0 then Break;
+    end;
+  end;
+  Result := FindWindowByClassName('BirdeskSmartAssistMainWindow') = 0;
+end;
+
+function OriginalUserIsStandard: Boolean;
+var Code: Integer;
+begin
+  { runasoriginaluser inherits elevation if Setup itself was started elevated. }
+  Result := False;
+  try
+    if ExecAsOriginalUser(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -Command "$p=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()); ' +
+      'if(-not $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){exit 20}; exit 1"',
+      GetFixedAppDir, SW_HIDE, ewWaitUntilTerminated, Code) then Result := Code = 20;
+  except
+    Result := False;
+  end;
+end;
+
 function ExistingStandaloneStore: Boolean;
 var Installed, Ready: AnsiString;
 begin
@@ -269,7 +360,8 @@ begin
   if (CurPageID = wpFinished) and (StartError <> '') then begin
     WizardForm.FinishedHeadingLabel.Caption := CustomMessage('StartFailedTitle');
     WizardForm.FinishedLabel.Caption := StartError;
-  end;
+  end else if (CurPageID = wpFinished) and InteractiveUpgrade and not StoreWasRunning then
+    WizardForm.FinishedLabel.Caption := CustomMessage('StoreKeptOff');
 end;
 #endif
 
@@ -347,6 +439,9 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var ResultCode: Integer;
+#if ProductKind == "store"
+    UpdateFlag, AckText: String;
+#endif
 begin
   Result := '';
   if Lowercase(ExpandConstant('{app}')) <> Lowercase(GetFixedAppDir) then begin
@@ -360,11 +455,62 @@ begin
     Result := CustomMessage('StartExistingOnly');
     Exit;
   end;
+  UpdateFlag := ExpandConstant('{param:UPDATEONLY|0}');
+  AckText := ExpandConstant('{param:DESKTOPACK|}');
+  if ((UpdateFlag <> '0') and (UpdateFlag <> '1')) or
+     ((AckText <> '') and (UpdateFlag <> '1')) or
+     ((UpdateFlag = '1') and WizardSilent) then begin
+    Result := CustomMessage('UpdateNotReady');
+    Exit;
+  end;
+  if not WizardSilent and ((UpdateFlag = '1') or FileExists(GetFixedAppDir + '\installation.json')) then begin
+    if not ResumeOnCancel then begin
+      if not InspectStore(StoreWasRunning) then begin
+        Result := CustomMessage('UpdateNotReady');
+        Exit;
+      end;
+      PreviousManifest := GetSHA256OfFile(GetFixedAppDir + '\runtime-manifest.json');
+      InteractiveUpgrade := True;
+    end;
+    if (AckText <> '') and not CloseUpdateDesktop(AckText) then begin
+      Result := CustomMessage('DesktopBusy');
+      Exit;
+    end;
+    if FindWindowByClassName('BirdeskSmartAssistMainWindow') <> 0 then begin
+      Result := CustomMessage('DesktopBusy');
+      Exit;
+    end;
+  end;
 #endif
-  if FileExists(ExpandConstant('{app}\manage-native.ps1')) then
-    if not ExecPowerShell64(GetManagerParameters('Stop'), ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then
+  if FileExists(ExpandConstant('{app}\manage-native.ps1')) then begin
+    if not ExecPowerShell64(GetManagerParameters('Stop'), ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then begin
       Result := CustomMessage('StopFailed');
+      Exit;
+    end;
+#if ProductKind == "store"
+    ResumeOnCancel := InteractiveUpgrade and StoreWasRunning;
+#endif
+  end;
 end;
+
+#if ProductKind == "store"
+procedure DeinitializeSetup;
+var ResultCode: Integer; Manifest: String; Restored: Boolean;
+begin
+  { If Setup rolled back a cancelled copy, start ONLY the previous, verified
+    runtime. Never start a partial payload or retry a failed migration. }
+  if not ResumeOnCancel then Exit;
+  Restored := False;
+  try
+    Manifest := GetFixedAppDir + '\runtime-manifest.json';
+    if FileExists(Manifest) and (GetSHA256OfFile(Manifest) = PreviousManifest) then
+      Restored := ExecPowerShell64(GetManagerParameters('Start'), GetFixedAppDir, ResultCode) and (ResultCode = 0);
+  except
+    Restored := False;
+  end;
+  if not Restored then MsgBox(CustomMessage('RestoreFailed'), mbError, MB_OK);
+end;
+#endif
 
 function GetCustomSetupExitCode: Integer;
 begin
@@ -375,6 +521,9 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var Parameters: String; ResultCode: Integer;
 begin
   if CurStep = ssPostInstall then begin
+#if ProductKind == "store"
+    ResumeOnCancel := False;
+#endif
     Parameters := GetManagerParameters('Configure');
 #if ProductKind == "store"
     if IsStandalone then Parameters := Parameters + ' -StoreMode standalone' else Parameters := Parameters + ' -StoreMode network';
@@ -387,10 +536,12 @@ begin
 #if ProductKind == "store"
     { Non-postinstall [Run] entries execute before ssPostInstall. Only start
       after Configure has registered the service and written both records. }
-    if IsStandalone and ((not WizardSilent) or StartExistingStore) then begin
+    if (InteractiveUpgrade and StoreWasRunning) or
+       (not InteractiveUpgrade and IsStandalone and ((not WizardSilent) or StartExistingStore)) then begin
       WizardForm.StatusLabel.Caption := CustomMessage('StartingStandalone');
       WizardForm.FilenameLabel.Caption := '';
-      Parameters := GetManagerParameters('Start') + ' -RequireStandalone';
+      Parameters := GetManagerParameters('Start');
+      if IsStandalone then Parameters := Parameters + ' -RequireStandalone';
       if not ExecPowerShell64(Parameters, ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then begin
         StartError := FmtMessage(CustomMessage('StartFailed'), [IntToStr(ResultCode)]);
         Log(StartError);
@@ -398,6 +549,7 @@ begin
         Exit;
       end;
     end;
+    if InteractiveUpgrade and StoreWasRunning then CanRelaunch := OriginalUserIsStandard;
 #endif
     Configured := True;
   end;

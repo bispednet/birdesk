@@ -34,10 +34,11 @@
 #include "../../clients/native/flutter/windows/runner/technician_dock.h"
 #include "resource.h"
 #include "release_version.h"
+#include "desktop_update.h"
 #include "whatsapp_url.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.17"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.21"
 #endif
 
 namespace {
@@ -49,7 +50,6 @@ constexpr wchar_t kCredTarget[] = L"BirdeskSmartAssistDesktop:Login";
 
 constexpr UINT WM_APP_READY_PROBE = WM_APP + 10;
 constexpr UINT WM_APP_SERVICE_DONE = WM_APP + 11;
-constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 12;
 constexpr UINT WM_APP_BIRDESK_LAUNCH_FAILED = WM_APP + 13;
 constexpr UINT WM_APP_CREDENTIAL_CLEAR_FAILED = WM_APP + 14;
 constexpr UINT_PTR kSvcRefreshTimerId = 1;
@@ -453,7 +453,8 @@ bool WriteLocalTimeKey(const std::wstring& value) {
     const auto temp = file + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64());
     HANDLE out = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE) return false;
-    std::string bytes(value.begin(), value.end());
+    std::string bytes = WideToUtf8(value);
+    if (bytes.size() != 64) { CloseHandle(out); DeleteFileW(temp.c_str()); return false; }
     DWORD written = 0;
     bool ok = WriteFile(out, bytes.data(), 64, &written, nullptr) && written == 64;
     SecureZeroMemory(&bytes[0], bytes.size());
@@ -817,53 +818,6 @@ void ExecWebScript(const std::wstring& js) {
     g_webview->ExecuteScript(js.c_str(), nullptr);
 }
 
-void CheckForUpdatesAsync() {
-    std::thread([]() {
-        HINTERNET session = WinHttpOpen(L"SmartAssistDesktop/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-        std::wstring remoteVer;
-        if (session) {
-            WinHttpSetTimeouts(session, 5000, 5000, 8000, 8000);
-            HINTERNET conn = WinHttpConnect(session, L"rd.bisped.net", INTERNET_DEFAULT_HTTPS_PORT, 0);
-            if (conn) {
-                HINTERNET req = WinHttpOpenRequest(conn, L"GET", L"/api/latest.php", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-                if (req) {
-                    if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-                        WinHttpReceiveResponse(req, nullptr)) {
-                        DWORD status = 0;
-                        DWORD len = sizeof(status);
-                        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX);
-                        if (status == 200) {
-                            std::string body;
-                            DWORD avail = 0;
-                            while (WinHttpQueryDataAvailable(req, &avail) && avail > 0) {
-                                std::string chunk(avail, '\0');
-                                DWORD got = 0;
-                                if (!WinHttpReadData(req, chunk.data(), avail, &got) || got == 0) break;
-                                chunk.resize(got);
-                                body += chunk;
-                                if (body.size() > 65536) break;
-                            }
-                            size_t storePos = body.find("\"store\"");
-                            if (storePos != std::string::npos) {
-                                remoteVer = Utf8ToWide(ExtractJsonStringField(body.substr(storePos), "version"));
-                            }
-                        }
-                    }
-                    WinHttpCloseHandle(req);
-                }
-                WinHttpCloseHandle(conn);
-            }
-            WinHttpCloseHandle(session);
-        }
-        auto* verCopy = new std::wstring(remoteVer);
-        if (g_hwndMain) {
-            PostMessageW(g_hwndMain, WM_APP_UPDATE_RESULT, 0, reinterpret_cast<LPARAM>(verCopy));
-        } else {
-            delete verCopy;
-        }
-    }).detach();
-}
-
 void UpdateServiceDialogStatus() {
     if (!g_hwndSvcDlg) return;
     ServiceStatusInfo svc = QueryOwnedServiceStatus();
@@ -1077,6 +1031,8 @@ void SetWorkspaceFullscreen(bool enter) {
     ResizeWebView();
 }
 
+#include "update_workspace.h"
+
 void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCommand) {
     if (!g_webview) return;
 
@@ -1161,6 +1117,18 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
             [onRecovery](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR raw = nullptr;
                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                    constexpr std::wstring_view updatePrefix = L"smartassist:update:";
+                    if (wcsncmp(raw, updatePrefix.data(), updatePrefix.size()) == 0) {
+                        LPWSTR source = nullptr;
+                        if (SUCCEEDED(args->get_Source(&source)) && source &&
+                            IsTrustedSmartAssistOrigin(sender) &&
+                            std::wstring_view(source).substr(0, g_cfg.targetUrl.size()) == g_cfg.targetUrl) {
+                            updater::message(raw + updatePrefix.size());
+                        }
+                        CoTaskMemFree(source);
+                        CoTaskMemFree(raw);
+                        return S_OK;
+                    }
                     if (wcscmp(raw, L"smartassist:capabilities") == 0) {
                         CoTaskMemFree(raw);
                         if (IsTrustedSmartAssistOrigin(sender)) {
@@ -1291,6 +1259,7 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
 void StartDesktopWorkspace() {
     std::wstring script =
         L"window.__BIRDESK_DESKTOP_APP__ = true;"
+        L"window.__SMARTASSIST_UPDATES__ = true;"
         L"if (document.documentElement) { document.documentElement.classList.add('desktop-app'); }"
         L"else { document.addEventListener('DOMContentLoaded', function() { if (document.documentElement) document.documentElement.classList.add('desktop-app'); }, { once: true }); }";
     if (HasTechnician()) script += L"window.__BIRDESK_TECHNICIAN__ = true;";
@@ -1440,6 +1409,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             return 0;
         case WM_TIMER:
             if (wParam == kDockTimer) CheckTechnician();
+            if (wParam == updater::refreshTimer) updater::check(false);
+            if (wParam == updater::jobTimer) updater::poll();
+            if (wParam == updater::installTimer) updater::pollInstall();
             return 0;
         case WM_SETFOCUS:
             if (Docked()) return 0;
@@ -1458,6 +1430,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             }
             break;
         case WM_COMMAND: {
+            if (updater::confirming) return 0;
             if ((g_waitUntil || g_technician) && !RestoreWorkspace(LOWORD(wParam) == kSeparateTechnician)) return 0;
             if (LOWORD(wParam) == kReturnToStore || LOWORD(wParam) == kSeparateTechnician) return 0;
             switch (LOWORD(wParam)) {
@@ -1489,7 +1462,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                     if (ConfirmServiceInterruption(hwnd, true)) RunServiceActionAsync(L"Restart");
                     break;
                 case IDM_SVC_DATADIR: ShellExecuteW(hwnd, L"open", g_cfg.dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
-                case IDM_HELP_UPDATES: CheckForUpdatesAsync(); break;
+                case IDM_HELP_UPDATES: updater::check(true); break;
                 case IDM_HELP_ABOUT: {
                     std::wstring msgText = L"SmartAssist Desktop v" + std::wstring(SMARTASSIST_VERSION_WSTR) +
                         L"\nGestionale laboratorio e assistenza tecnica Bisped\n\n"
@@ -1541,27 +1514,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 L"Impossibile avviare Birdesk Technician automaticamente.\n\nApri o installa Birdesk Technician su questo PC e riprova.",
                 L"SmartAssist - Teleassistenza", MB_OK | MB_ICONWARNING);
             return 0;
-        case WM_APP_UPDATE_RESULT: {
-            auto* ver = reinterpret_cast<std::wstring*>(lParam);
-            std::wstring remote = ver ? *ver : L"";
-            delete ver;
-            const auto update = smartassist::CheckRelease(SMARTASSIST_VERSION_WSTR, remote);
-            if (update == smartassist::UpdateStatus::unavailable) {
-                MessageBoxW(hwnd, L"Impossibile verificare gli aggiornamenti su rd.bisped.net al momento.", L"Aggiornamento SmartAssist", MB_OK | MB_ICONWARNING);
-            } else if (update == smartassist::UpdateStatus::upToDate) {
-                std::wstring okMsg = L"Nessun aggiornamento disponibile per SmartAssist " SMARTASSIST_VERSION_WSTR L".";
-                MessageBoxW(hwnd, okMsg.c_str(), L"Aggiornamento SmartAssist", MB_OK | MB_ICONINFORMATION);
-            } else {
-                std::wstring upMsg = L"\u00C8 disponibile una versione aggiornata di SmartAssist: " + remote +
-                    L"\nVersione attuale: " + std::wstring(SMARTASSIST_VERSION_WSTR) +
-                    L"\n\nVuoi aprire rd.bisped.net per scaricarla?";
-                if (MessageBoxW(hwnd, upMsg.c_str(), L"Aggiornamento disponibile", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
-                    ShellExecuteW(hwnd, L"open", L"https://rd.bisped.net/", nullptr, nullptr, SW_SHOWNORMAL);
-                }
-            }
-            return 0;
-        }
+        case updater::confirmMessage: updater::confirm(); return 0;
+        case updater::launchMessage: updater::launch(); return 0;
+        case updater::installAck: updater::acknowledge(wParam); return 0;
         case WM_CLOSE:
+            if (updater::confirming) return 0;
             if (!RestoreWorkspace()) {
                 MessageBoxW(hwnd, L"Attendi che Technician risponda e riprova.", L"SmartAssist", MB_OK | MB_ICONINFORMATION);
                 return 0;
@@ -1667,6 +1624,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     ShowWindow(g_hwndMain, maximized ? SW_SHOWMAXIMIZED : nCmdShow);
     UpdateWindow(g_hwndMain);
+    updater::check(false);
+    SetTimer(g_hwndMain, updater::refreshTimer, 6 * 60 * 60 * 1000, nullptr);
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

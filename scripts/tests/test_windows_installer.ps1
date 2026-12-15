@@ -137,7 +137,7 @@ try {
         $IssText = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
         $Post = [regex]::Match($IssText, '(?ms)procedure CurStepChanged\b.*?\r?\nend;').Value
         $Run = [regex]::Match($IssText, '(?ms)\[Run\].*?(?=\r?\n\[)').Value
-        Assert-True ($Post -match '(?s)ssPostInstall.*ConfigureFailed.*if IsStandalone and \(\(not WizardSilent\) or StartExistingStore\).*GetManagerParameters\(''Start''\).* -RequireStandalone.*ExecPowerShell64.*ResultCode <> 0.*StartError :=.*Exit;.*Configured := True;') 'The standalone service must start and pass readiness before the app can be launched.'
+        Assert-True ($Post -match '(?s)ssPostInstall.*ConfigureFailed.*not InteractiveUpgrade and IsStandalone and \(\(not WizardSilent\) or StartExistingStore\).*GetManagerParameters\(''Start''\).*if IsStandalone then Parameters := Parameters \+ '' -RequireStandalone''.*ExecPowerShell64.*ResultCode <> 0.*StartError :=.*Exit;.*Configured := True;') 'The standalone service must start and pass readiness before the app can be launched.'
         Assert-True ($Run -match 'SmartAssist\.exe.*postinstall skipifsilent.*Check: CanOpenWorkspace') 'The desktop launch must wait for successful installation.'
         foreach ($Line in ($Run -split '\r?\n')) {
             if ($Line.Contains('GetStartParameters')) {
@@ -145,6 +145,75 @@ try {
             }
         }
         Assert-True ($IssText.Contains('if Configured then Result := 0 else Result := 1;')) 'Failed startup must return a nonzero setup exit code.'
+    }
+    Run-Test 'in-app updates require the existing store and desktop acknowledgement before Stop' {
+        $Iss = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
+        $Pre = [regex]::Match($Iss, '(?ms)function PrepareToInstall\b.*?\r?\nend;').Value
+        $Ack = [regex]::Match($Iss, '(?ms)function CloseUpdateDesktop\b.*?\r?\nend;').Value
+        Assert-True ($Pre -match '(?s)UPDATEONLY\|0.*DESKTOPACK\|.*UpdateFlag = ''1''\) and WizardSilent.*UpdateNotReady.*not WizardSilent and \(\(UpdateFlag = ''1''\) or FileExists.*InspectStore\(StoreWasRunning\).*CloseUpdateDesktop\(AckText\).*DesktopBusy.*GetManagerParameters\(''Stop''\)') 'An update can stop the service before validation or desktop shutdown.'
+        Assert-True ($Ack -match '(?s)Ack <= 0.*IntToStr\(Ack\) <> AckText.*BirdeskSmartAssistMainWindow.*PostMessage\(Wnd, \$8000 \+ 20, Ack, 0\).*for Attempt := 1 to 100.*Sleep\(100\).*Result := FindWindowByClassName.*= 0') 'An unrelated or busy desktop must not be forced closed.'
+    }
+    Run-Test 'synthetic upgrade probe distinguishes Running, Stopped and an incomplete installation' {
+        $Iss = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
+        $Probe = [regex]::Match($Iss, '(?ms)function InspectStore\b.*?Parameters := (.*?);[\r\n]+\s*if not ExecPowerShell64').Groups[1].Value
+        # Decode the Pascal string literals, substituting only the two known mode names.
+        $Literals = [regex]::Matches($Probe.Replace("' + Mode + '", 'MODE_FIXTURE'), "'((?:[^']|'')*)'")
+        $Command = ($Literals | ForEach-Object { $_.Groups[1].Value.Replace("''","'") }) -join ''
+        $Source = [regex]::Match($Command, ' -Command "(.*)"$').Groups[1].Value
+        Assert-True ($Source.Contains('MODE_FIXTURE')) 'Missing Store probe command.'
+        $Tokens = $null
+        $Errors = $null
+        $null = [Management.Automation.Language.Parser]::ParseInput($Source, [ref]$Tokens, [ref]$Errors)
+        Assert-True ($Errors.Count -eq 0) 'Invalid PowerShell syntax in the update probe.'
+        # Substitute in-memory fixtures for the entire filesystem root and SCM
+        # before creating the test block. Only synthetic files are referenced.
+        $Source = [regex]::Replace($Source, '\$app=Join-Path .*?\. \(Join-Path \$app ''native-common.ps1''\); ', '')
+        $Source = $Source.Replace('Get-Service -Name BirdeskStore', '$SyntheticService') -replace '\bexit (\d+)', 'return $1'
+        Assert-True ($Source -notmatch 'GetFolderPath|Get-Service|Get-CimInstance|native-common|[A-Za-z]:\\|\bexit\b') 'Probe must use only the test directories and fake service.'
+        $app = Join-Path $Temporary 'test app'
+        $data = Join-Path $Temporary 'test store'
+        $null = [IO.Directory]::CreateDirectory($app)
+        $null = [IO.Directory]::CreateDirectory($data)
+        $Installed = Join-Path $app 'installation.json'
+        $Ready = Join-Path $data 'installation-ready.json'
+        $Config = Join-Path $data 'store.env'
+        $Database = Join-Path $data 'smartassist.sqlite3'
+        $Auth = Join-Path $data 'store-auth.sqlite3'
+        foreach ($Mode in 'standalone','network') {
+            $Url = if ($Mode -eq 'standalone') { 'http://127.0.0.1:8095' } else { 'https://store.example' }
+            $Record = @{schema=1; profile='store'; store_mode=$Mode; public_url=$Url; service='BirdeskStore'; data_dir=$data}
+            $Json = $Record | ConvertTo-Json
+            [IO.File]::WriteAllText($Installed, $Json)
+            [IO.File]::WriteAllText($Ready, $Json)
+            [IO.File]::WriteAllLines($Config, [string[]]@("BIRDESK_STORE_MODE=$Mode","BIRDESK_PUBLIC_URL=$Url",'BIRDESK_HTTP_BIND=127.0.0.1:8095'))
+            [IO.File]::WriteAllText($Database, 'synthetic')
+            [IO.File]::WriteAllText($Auth, 'synthetic')
+            $Script = [scriptblock]::Create($Source.Replace('MODE_FIXTURE',$Mode))
+            $SyntheticService = @{Status='Running'}
+            Assert-True ((& $Script) -eq 20) 'Running service was not recognized.'
+            $SyntheticService.Status='Stopped'
+            Assert-True ((& $Script) -eq 21) 'Stopped service must not restart.'
+            $SyntheticService.Status='StopPending'
+            Assert-True ((& $Script) -eq 1) 'Pending service transition must block the upgrade.'
+            $SyntheticService.Status='Running'
+            [IO.File]::WriteAllText($Ready, $Json.Replace($Mode,'other'))
+            Assert-True ((& $Script) -eq 1) 'Inconsistent mode markers were accepted.'
+            [IO.File]::WriteAllText($Ready, $Json)
+            [IO.File]::WriteAllText($Auth, '')
+            Assert-True ((& $Script) -eq 1) 'Empty authentication archive was accepted.'
+            [IO.File]::Delete($Database)
+            Assert-Rejected { & $Script }
+        }
+    }
+    Run-Test 'interactive upgrades restore active services and only relaunch as a standard user' {
+        $Iss = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
+        $Post = [regex]::Match($Iss, '(?ms)procedure CurStepChanged\b.*?\r?\nend;').Value
+        $Rollback = [regex]::Match($Iss, '(?ms)procedure DeinitializeSetup\b.*?\r?\nend;').Value
+        Assert-True ($Iss.Contains('ResumeOnCancel := InteractiveUpgrade and StoreWasRunning;')) 'Cancellation restore must be limited to a previously running service.'
+        Assert-True ($Rollback -match '(?s)if not ResumeOnCancel then Exit;.*GetSHA256OfFile\(Manifest\) = PreviousManifest.*GetManagerParameters\(''Start''\).*RestoreFailed') 'A cancelled copy must only restart the verified previous service.'
+        Assert-True ($Post -match '(?s)ResumeOnCancel := False.*ConfigureFailed.*InteractiveUpgrade and StoreWasRunning.*GetManagerParameters\(''Start''\).*CanRelaunch := OriginalUserIsStandard.*Configured := True') 'A LAN upgrade must await readiness before relaunch.'
+        Assert-True ($Iss.Contains('Result := Result and not InteractiveUpgrade;')) 'An upgrade must not expose a second manual service start.'
+        Assert-True ($Iss -match '(?s)SmartAssist\.exe"; Description:.*runasoriginaluser; Check: CanOpenWorkspace.*StoreWasRunning and CanRelaunch.*ExecAsOriginalUser.*WindowsBuiltInRole\]::Administrator') 'Do not relaunch the desktop with administrative rights.'
     }
     Run-Test 'silent startup is opt-in and rejects fresh or non-standalone installs before service stop' {
         $IssText = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
