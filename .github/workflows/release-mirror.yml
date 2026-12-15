@@ -1,0 +1,56 @@
+name: Publish verified Windows preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/release-mirror.json']
+permissions:
+  contents: read
+concurrency: windows-preview-mirror
+jobs:
+  publish:
+    if: github.repository == 'bispednet/birdesk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fetch only the three approved binaries and verify their pinned hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest=.github/release-mirror.json
+          version=$(jq -er .version "$manifest")
+          commit=$(jq -er .commit "$manifest")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$commit" HEAD
+          git show "${commit}:package.json" | jq -e --arg v "$version" '.version == $v'
+          mkdir verified
+          for edition in lite technician store; do
+            expected=$(jq -er --arg key "$edition" '.sha256[$key]' "$manifest")
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            name="birdesk-$edition-$version-windows-x64-release-candidate.exe"
+            if [[ "$edition" == store ]]; then name="SmartAssist-Setup-$version-windows-x64.exe"; fi
+            curl --fail --silent --show-error --retry 2 --max-time 180 --max-filesize 536870912 \
+              "https://rd.bisped.net/download.php?id=windows-$edition-x64-$version-preview" -o "verified/$name"
+            echo "$expected  verified/$name" | sha256sum --strict -c -
+          done
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+          echo "TARGET=$commit" >> "$GITHUB_ENV"
+          printf '%s\n\n' 'Anteprima Windows x64 firmata BISP&D. SHA-256 dei file distribuiti su rd.bisped.net' > notes.md
+          (cd verified && sha256sum *.exe | sed 's/^/    /') >> notes.md
+      - name: Publish as prerelease without overwriting existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$TARGET"
+          fi
+          gh release create "$TAG" verified/*.exe --target "$TARGET" --prerelease --latest=false \
+            --title "Birdesk + SmartAssist $TAG" --notes-file notes.md
