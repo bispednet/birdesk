@@ -1,5 +1,9 @@
 # Changelog della distribuzione birdesk
 
+## Birdesk e SmartAssist 2.0.0-rc.22 — 2026-12-15
+
+- **Interventi → Avvisi → Cambia stato** seleziona subito il campo Stato anche sui PC che impiegano più tempo a disegnare la finestra. Si può scegliere il nuovo stato da tastiera senza un altro clic.
+
 ## Birdesk e SmartAssist 2.0.0-rc.21 — 2026-12-15
 
 - **Aggiornamenti SmartAssist**. Il desktop verifica automaticamente le nuove versioni firmate all’avvio e ogni sei ore. Il tecnico può scaricare in secondo piano e installare dopo aver salvato il lavoro. Il setup verifica l’installazione esistente prima di interrompere il servizio e ne conserva lo stato.

@@ -38,7 +38,7 @@
 #include "whatsapp_url.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.21"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.22"
 #endif
 
 namespace {

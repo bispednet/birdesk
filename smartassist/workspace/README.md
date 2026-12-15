@@ -2,7 +2,7 @@
 
 This directory contains the Italian and English operator interface served at `/smartassist/`. It runs in a browser and in the Windows SmartAssist desktop host. Birdesk Technician can also display the management page. The customer repair tracker lives at `/smartassist/track.html`.
 
-The coordinated **2.0.0-rc.21** Windows build includes the matching Technician portable. An isolated Store development build can reuse a pinned Technician version. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
+The coordinated **2.0.0-rc.22** Windows build includes the matching Technician portable. An isolated Store development build can reuse a pinned Technician version. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
 
 The repairs screen uses server-wide alert counts. Selecting a count opens a paginated queue. Status ages use the Rome calendar and reset only when the status changes. An estimated age on an old ticket is a lower bound. Collection follow-ups are due from day 90 and case review from day 120 after a recorded final reminder. The operator confirms each message and status change.
 
