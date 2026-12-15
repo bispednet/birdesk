@@ -139,7 +139,8 @@ final class Http
         return true;
     }
 
-    public static function catalog(): Catalog
+    /** @return array{storage_dir:string,public_key:string,cloudflare_cache:bool} */
+    public static function config(): array
     {
         $configFile = getenv('BISPED_DOWNLOADS_CONFIG');
         if (!is_string($configFile) || !str_starts_with($configFile, DIRECTORY_SEPARATOR)) {
@@ -167,7 +168,17 @@ final class Http
         foreach ($publicRoots as $public) {
             Files::outside($directory, $public);
         }
-        return new Catalog($directory, $config['public_key']);
+        return [
+            'storage_dir' => $directory,
+            'public_key' => $config['public_key'],
+            'cloudflare_cache' => ($config['cloudflare_cache'] ?? false) === true,
+        ];
+    }
+
+    public static function catalog(?array $config = null): Catalog
+    {
+        $config ??= self::config();
+        return new Catalog($config['storage_dir'], $config['public_key']);
     }
 
     public static function error(int $status, ?\Throwable $cause = null): void

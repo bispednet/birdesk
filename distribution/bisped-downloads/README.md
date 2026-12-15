@@ -72,8 +72,90 @@ Un catalogo assente o non valido restituisce HTTP 503; un catalogo valido senza 
 - Sono pubblici i rilasci Windows Lite, Technician e Store esplicitamente registrati, con sorgenti associati e stato di firma verificabile. Gli ID non registrati non sono serviti. I file precedenti restano indirizzabili per ID; la pagina mostra il più recente per prodotto, piattaforma e architettura.
 - I download accettano esclusivamente un ID registrato. Nomi con percorsi, attraversamenti, percent-escape e link simbolici sono rifiutati. Configurazione e archivio devono essere fuori dalla radice pubblica.
 - Il digest SHA-256 completo viene controllato **prima** dell'invio, sullo stesso descrittore usato per il download. I dati sono letti a blocchi; memoria costante. `GET` e `HEAD` sono supportati, i download parziali/range no. Il limite è 2 GiB per file, 1 MiB per manifest e 200 rilasci/sorgenti.
-- Risposte senza cache, nessun token nell'URL, nessuna chiamata esterna, nessun cookie o tracciamento del modulo. I log di accesso del sito restano gestiti dall'hosting. Errori pubblici generici; i log PHP riportano solo un codice diagnostico, senza percorsi o chiavi.
+- La pagina, le API e le risposte di errore richiedono `no-store`. Per i soli binari firmati è possibile abilitare la cache Cloudflare. La generazione dei collegamenti avviene localmente e non contatta GitHub durante la navigazione.
 - Il web server deve servire PHP correttamente, usare HTTPS e mantenere il processo web senza permessi di scrittura su codice e catalogo. Per file grandi o traffico elevato, dimensiona timeout e limiti di richiesta del sito: ogni richiesta di download calcola l'hash completo. Il server PHP integrato è usato esclusivamente nei test.
+
+## Scaricare da GitHub Releases
+
+Il sito funziona subito con il catalogo locale firmato. Quando è disponibile una
+copia verificata su GitHub, il pulsante principale della relativa edizione
+scarica direttamente da GitHub. Il collegamento **Scarica dal server BISPED**
+offre lo stesso file agli utenti con GitHub bloccato o indisponibile. La sezione
+**SHA-256 e codice sorgente** mostra l'impronta del catalogo firmato.
+
+1. Pubblica i pacchetti Windows x64 firmati nel catalogo come di consueto.
+2. Su `bispednet/birdesk` prepara una bozza con tag `vVERSIONE` e allega gli
+   stessi eseguibili pubblici con i medesimi nomi. Contrassegna le versioni
+   `-rc.N` come anteprime. Pubblica solo dopo l'autorizzazione prevista per il
+   rilascio. È preferibile attivare le [release immutabili di GitHub](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+   prima di pubblicare. Nessun archivio del gestionale va allegato.
+3. Esegui il controllo dalla cartella del modulo come utente proprietario
+   del catalogo, con PHP CLI e l'estensione `curl`. Usa il percorso della
+   configurazione privata del sito e la versione senza la `v` iniziale.
+
+   ```sh
+   export BISPED_DOWNLOADS_CONFIG=/home/funoy/birdesk/private/downloads/config.php
+   php tools/verify-github.php 2.0.0-rc.22
+   ```
+
+Il comando accede alla [API pubblica di GitHub](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name)
+senza credenziali. Verifica tag, stato pubblico, canale e metadati dei pacchetti.
+Per tutte le edizioni x64 della versione richiesta controlla la copia locale,
+riscarica gli eseguibili da GitHub e confronta dimensioni e SHA-256 con il
+catalogo. Solo al termine scrive atomicamente `github-mirror.json` accanto a
+`manifest.json`. Il file conserva le impronte delle voci verificate di una sola
+versione e gli identificativi degli allegati. La pagina ricostruisce i link
+dal catalogo firmato e dal nome fisso del repository. Una versione nuova
+usa automaticamente BISPED fino al completamento della propria verifica.
+
+### Release già pubblicate e modificabili
+
+Per una release modificabile serve l'opzione esplicita `--allow-mutable`. La
+prima verifica scarica tutti gli eseguibili. L'opzione `--refresh` ricontrolla
+gli identificativi e i digest tramite la sola API pubblica. Programma il
+rinnovo ogni 20 minuti sotto lo stesso utente e con la stessa configurazione.
+
+```sh
+php tools/verify-github.php 2.0.0-rc.22 --allow-mutable
+php tools/verify-github.php 2.0.0-rc.22 --refresh
+```
+
+Esempio per il crontab dell'utente di pubblicazione su questo host
+
+```cron
+*/20 * * * * cd /home/funoy/birdesk/distribution/bisped-downloads && BISPED_DOWNLOADS_CONFIG=/home/funoy/birdesk/private/downloads/config.php /usr/bin/php tools/verify-github.php 2.0.0-rc.22 --refresh >/dev/null
+```
+
+Un errore impedisce il rinnovo. Trascorsa un'ora dall'ultimo controllo riuscito,
+la pagina mostra i soli link locali. Un allegato modificabile può cambiare
+tra due controlli. Se un file cambia, sospendi subito il mirror e verifica
+la firma digitale e il codice SHA-256 prima di attivarlo nuovamente.
+Per disattivarlo, interrompi il rinnovo e sposta il solo `github-mirror.json`
+fuori dal catalogo. Il ripiego locale è immediato alla successiva apertura
+della pagina. Il rinnovo richiede un indice preesistente. Aggiorna la versione
+nel crontab o disabilita il rinnovo quando passi a una release immutabile.
+
+### Cache opzionale per i download diretti e gli aggiornamenti
+
+I client esistenti richiedono una risposta `200` dall'origine registrata.
+Il sito mantiene `download.php?id=…` e il campo `download_url` invariati per
+gli aggiornamenti. La cache Cloudflare può ridurre anche questo traffico.
+
+1. Con il dominio già servito da Cloudflare, crea una [Cache Rule](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/)
+   limitata a `(http.host eq "rd.bisped.net" and http.request.uri.path in {"/download.php" "/assistenza/download.php"})`.
+   Seleziona **Eligible for cache** e imposta la durata secondo le intestazioni
+   dell'origine. Mantieni **l'intera query string nella chiave della cache**.
+   Gli ID distinguono edizione e versione. Escludi da qualunque regola più
+   ampia la pagina, le API, gli account, i dati degli utenti e il relay.
+2. Nella configurazione privata dei download imposta `'cloudflare_cache' => true`.
+   Il server indica una durata di 24 ore tramite [Cloudflare-CDN-Cache-Control](https://developers.cloudflare.com/cache/concepts/cdn-cache-control/)
+   solo sui file firmati verificati per ID esatto, con eventuale lingua italiana
+   o inglese. I browser continuano a ricevere `Cache-Control: no-store, private`.
+3. Riscarica due volte dal dominio ogni URL diretto. Verifica SHA-256,
+   nome del file e `CF-Cache-Status` sulla seconda risposta dalla stessa zona.
+   Controlla che due ID diversi restituiscano i rispettivi file e che gli errori,
+   le API e le pagine di account restino fuori dalla cache. Per un ritiro urgente
+   disattiva la regola e svuota gli URL interessati incluse le varianti di lingua.
 
 ## Aggiornamenti desktop
 
@@ -113,6 +195,8 @@ Run the publication command above with one explicitly selected Lite, Technician 
 
 Deploy immutable binaries and source archives first, then atomically replace `manifest.json` last. The next page request shows the updated catalog without restarting PHP. The module does not upload files or modify the live website itself. It ships without real clients, private keys or credentials.
 
-Each download verifies the entire SHA-256 digest before sending any bytes through the same file descriptor. Requests use registered IDs, never file paths. Symlinks and path traversal are rejected. Only `GET` and `HEAD` are supported; there is no range/resume support. A catalog is limited to 1 MiB and 200 releases/sources; each artifact is limited to 2 GiB. Keep appropriate PHP/web-server request limits for the expected file size and traffic. Invalid catalogs fail closed with HTTP 503 and generic public errors. The test suites above use synthetic artifacts and a loopback PHP server; they do not prove a production site's deployment or the remote client's behavior.
+Local downloads verify the entire SHA-256 digest before sending any bytes through the same file descriptor. Requests use registered IDs, never file paths. Symlinks and path traversal are rejected. Only `GET` and `HEAD` are supported. A catalog is limited to 1 MiB and 200 releases/sources. Each artifact is limited to 2 GiB. Invalid catalogs return HTTP 503 and generic public errors. The test suites use synthetic artifacts and a loopback PHP server.
+
+To offload browser downloads, attach the same signed assets to a GitHub Release tagged `vVERSION` in `bispednet/birdesk`. Use `php tools/verify-github.php VERSION` with PHP cURL and the site's `BISPED_DOWNLOADS_CONFIG`. The command checks metadata and downloads every applicable asset to verify the bytes before activating the mirror. Immutable releases are preferred. Mutable releases require explicit `--allow-mutable` and a scheduled `--refresh` every 20 minutes to renew the one-hour check. The site keeps direct local links. Stop the scheduled job and move `github-mirror.json` outside the catalog to revert. Existing updaters always use the local endpoint with no redirects. Optional Cloudflare caching requires a narrowly scoped rule retaining the entire query string, as described above.
 
 All original files in this module are MIT-licensed. Downloaded product binaries and corresponding source retain their own licenses, including AGPL-3.0; this module does not relicense them.

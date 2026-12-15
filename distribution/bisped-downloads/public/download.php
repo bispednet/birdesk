@@ -14,7 +14,8 @@ if (!is_string($id) || !preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z/D', $i
     return;
 }
 try {
-    $catalog = Http::catalog();
+    $config = Http::config();
+    $catalog = Http::catalog($config);
     $artifact = $catalog->artifact($id);
     if ($artifact === null || !isset($artifact->edition)) {
         Http::error(404);
@@ -25,6 +26,14 @@ try {
 } catch (Throwable $error) {
     Http::error(503, $error);
     return;
+}
+// Keep the updater's 200 response, with the original no-store policy in browsers.
+// Only exact, version-specific public downloads can opt in to Cloudflare caching.
+$query = 'id=' . rawurlencode($id);
+if ($config['cloudflare_cache'] && $artifact->code_signed
+    && in_array($_SERVER['QUERY_STRING'] ?? '', [$query, $query . '&lang=it', $query . '&lang=en'], true)) {
+    header('Cloudflare-CDN-Cache-Control: public, max-age=86400');
+    header('ETag: "sha256-' . $artifact->sha256 . '"');
 }
 header('Content-Type: application/octet-stream');
 header('Content-Disposition: attachment; filename="' . $artifact->file . '"');

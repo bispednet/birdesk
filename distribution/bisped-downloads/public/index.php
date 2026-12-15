@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
 
+use Bisped\Downloads\GitHubMirror;
 use Bisped\Downloads\Http;
+
+require_once Http::appDir() . '/src/GitHubMirror.php';
 
 Http::headers();
 if (!Http::allowedMethod()) { return; }
 if (Http::handleTheme('./')) { return; }
 if (Http::handleConsent('./')) { return; }
 try {
-    $catalog = Http::catalog();
+    $config = Http::config();
+    $catalog = Http::catalog($config);
 } catch (Throwable $error) {
     Http::error(503, $error);
     return;
@@ -33,6 +37,9 @@ foreach ($catalog->releases() as $release) {
     $byEdition[$release->edition] ??= $release;
 }
 $releases = array_values($latest);
+$mirrors = GitHubMirror::links($config['storage_dir'], $releases);
+$local = static fn(stdClass $release): string =>
+    'download.php?id=' . rawurlencode($release->id) . ($english ? '&lang=en' : '');
 $lite = $byEdition['lite'] ?? null;
 $technician = $byEdition['technician'] ?? null;
 
@@ -94,15 +101,20 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
         <p class="lead"><?= $t('Scarica Birdesk Lite gratis e ricevi supporto sul tuo PC Windows senza installare nulla. Sessioni cifrate che autorizzi tu.', 'Download Birdesk Lite free for instant consented Windows support with zero setup. Encrypted sessions under your control.') ?></p>
         <div class="hero-actions">
           <?php if ($lite !== null): ?>
-            <a class="button" href="<?= $e('download.php?id=' . rawurlencode($lite->id) . '&lang=' . $lang) ?>"><?= $t('Scarica Birdesk Lite', 'Download Birdesk Lite') ?></a>
+            <a class="button" rel="noopener noreferrer" href="<?= $e($mirrors[$lite->id] ?? $local($lite)) ?>"><?= $t('Scarica Birdesk Lite', 'Download Birdesk Lite') ?></a>
           <?php else: ?>
             <a class="button" href="#downloads"><?= $t('Vai ai download', 'Find your download') ?></a>
           <?php endif; ?>
           <?php if ($technician !== null): ?>
-            <a class="button button-secondary" href="<?= $e('download.php?id=' . rawurlencode($technician->id) . '&lang=' . $lang) ?>">Birdesk Technician</a>
+            <a class="button button-secondary" rel="noopener noreferrer" href="<?= $e($mirrors[$technician->id] ?? $local($technician)) ?>">Birdesk Technician</a>
           <?php endif; ?>
         </div>
         <p class="hero-note">
+          <?php if (isset($mirrors[$lite->id ?? '']) || isset($mirrors[$technician->id ?? ''])): ?>
+            <?= $t('Se GitHub è bloccato, scarica da BISPED', 'If GitHub is blocked, download from BISPED') ?>
+            <?php if (isset($mirrors[$lite->id ?? ''])): ?><a href="<?= $e($local($lite)) ?>">Lite</a><?php endif; ?>
+            <?php if (isset($mirrors[$technician->id ?? ''])): ?><a href="<?= $e($local($technician)) ?>">Technician</a><?php endif; ?><br>
+          <?php endif; ?>
           <?php if ($lite !== null): ?>
             <?= $t('Versione', 'Version') ?> <?= $e($lite->version) ?> · Windows 64 bit · <?= $e(Http::size($lite->size_bytes)) ?> ·
             <?php if (!$lite->code_signed): ?><?= $t('Anteprima senza firma digitale', 'Unsigned preview') ?> ·<?php endif; ?>
@@ -154,7 +166,7 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
         <?php foreach ($releases as $release):
             $source = $catalog->artifact($release->source_id);
             $arch = ['x86_64' => '64 bit (x64)', 'aarch64' => 'ARM64', 'x86' => '32 bit (x86)'][$release->architecture];
-            $downloadUrl = 'download.php?id=' . rawurlencode($release->id) . '&lang=' . $lang;
+            $mirror = $mirrors[$release->id] ?? null;
             $product = ['lite' => 'Birdesk Lite', 'technician' => 'Birdesk Technician', 'store' => 'SmartAssist'][$release->edition];
             $cardDesc = match ($release->edition) {
                 'lite' => $t('Apri il file e comunica il tuo ID al tecnico che hai contattato. Per un intervento occasionale puoi usarlo senza installazione.', 'Open the file and share your ID with the technician you contacted. For a one-time support session, no installation is needed.'),
@@ -179,7 +191,12 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
             <p class="date" data-signature="<?= $release->code_signed ? 'signed' : 'unsigned' ?>"><?= $release->code_signed
               ? $t('Firma digitale Windows presente', 'Windows digital signature present')
               : $t('Eseguibile senza firma digitale', 'Unsigned executable') ?></p>
-            <a class="button" href="<?= $e($downloadUrl) ?>"><?= $t('Scarica per Windows', 'Download for Windows') ?><span class="sr-only"> <?= $e($product . ', ' . $arch . ', ' . $release->version) ?></span></a>
+            <a class="button" rel="noopener noreferrer" href="<?= $e($mirror ?? $local($release)) ?>"><?= $mirror
+                ? $t('Scarica da GitHub', 'Download from GitHub')
+                : $t('Scarica per Windows', 'Download for Windows') ?><span class="sr-only"> <?= $e($product . ', ' . $arch . ', ' . $release->version) ?></span></a>
+            <?php if ($mirror): ?>
+              <a class="text-link download-alternative" href="<?= $e($local($release)) ?>"><?= $t('Scarica dal server BISPED', 'Download from BISPED') ?><span class="sr-only"> <?= $e($product . ', ' . $arch . ', ' . $release->version) ?></span></a>
+            <?php endif; ?>
             <details class="details"><summary><?= $t('SHA-256 e codice sorgente', 'SHA-256 & source code') ?></summary>
               <p class="hash"><span>SHA-256</span><code><?= $e($release->sha256) ?></code></p>
               <p><a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer">GitHub</a> · <a href="https://github.com/bispednet/birdesk/releases" rel="noopener noreferrer">Releases</a> · <?= $e($source->license) ?> / MIT</p>

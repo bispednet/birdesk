@@ -73,6 +73,7 @@ class DownloadHTTPTests(unittest.TestCase):
         cls.temp.cleanup()
 
     def setUp(self) -> None:
+        (self.private / "catalog/github-mirror.json").unlink(missing_ok=True)
         (self.private / "catalog/manifest.json").write_bytes(self.original_manifest)
         (self.private / "catalog/client.exe").write_bytes(self.binary)
         (self.private / "config.php").write_bytes(self.config)
@@ -174,6 +175,66 @@ class DownloadHTTPTests(unittest.TestCase):
     def test_corresponding_source_download_is_disabled(self) -> None:
         status, _, _ = self.request("download.php?id=" + self.fixture["source_id"])
         self.assertEqual(status, 404)
+
+    def test_verified_mirror_changes_web_only_and_retains_local_alternative(self) -> None:
+        document = json.loads(self.original_manifest)
+        releases = document["payload"]["releases"]
+        lite = next(r for r in releases if r["edition"] == "lite")
+        lite.update(channel="preview", version="2.0.0-rc.22")
+        self.replace_fixture(document)
+        marker = self.private / "catalog/github-mirror.json"
+        marker.write_text("{")
+        self.assertNotIn(b"/releases/download/", self.request()[2])
+        fingerprints = [
+            hashlib.sha256(json.dumps(r, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            for r in releases
+        ]
+        marker.write_text(json.dumps({"schema": 1, "verified": fingerprints, "expires": int(time.time()) - 1}))
+        self.assertNotIn(b"/releases/download/", self.request()[2])
+        marker.write_text(json.dumps({"schema": 1, "verified": fingerprints, "expires": int(time.time()) + 600}))
+        url = b"https://github.com/bispednet/birdesk/releases/download/v2.0.0-rc.22/client.exe"
+        status, headers, body = self.request()
+        self.assertEqual(status, 200)
+        self.assertEqual(body.count(url), 2)  # hero + card
+        self.assertIn(b"Scarica dal server BISPED", body)
+        self.assertIn(b"Anteprima", body)
+        self.assertNotIn(b"/releases/download/v1.0.0/store.exe", body)  # unsigned preview
+        self.assertIn(b"Download from BISPED", self.request("index.php?lang=en")[2])
+        self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+        self.assertNotIn("Cloudflare-CDN-Cache-Control", headers)
+        local = "download.php?id=" + lite["id"]
+        self.assertIn(local.encode(), body)
+        status, headers, downloaded = self.request(local)
+        self.assertEqual((status, downloaded), (200, self.binary))
+        self.assertNotIn("Location", headers)
+        item = json.loads(self.request("api/latest.php?channel=signed")[2])["editions"]["lite"]
+        self.assertEqual(item["download_url"], "../" + local)
+        self.assertEqual(item["sha256"], lite["sha256"])
+        lite["version"] = "2.0.0-rc.23"
+        self.replace_fixture(document)
+        self.assertNotIn(b"/releases/download/v2.0.0-", self.request()[2])
+
+    def test_edge_caching_is_explicit_and_limited_to_verified_downloads(self) -> None:
+        url = "download.php?id=" + self.fixture["release_id"]
+        edge = "Cloudflare-CDN-Cache-Control"
+        self.assertNotIn(edge, self.request(url)[1])
+        config = self.config.replace(b"return array (", b"return array ('cloudflare_cache' => true,")
+        (self.private / "config.php").write_bytes(config)
+        for variant in (url, url + "&lang=it", url + "&lang=en"):
+            status, headers, body = self.request(variant)
+            self.assertEqual((status, body), (200, self.binary))
+            self.assertEqual(headers[edge], "public, max-age=86400")
+            self.assertIn("no-store", headers["Cache-Control"])
+            self.assertIn(hashlib.sha256(self.binary).hexdigest(), headers["ETag"])
+            self.assertNotIn("Set-Cookie", headers)
+        for other in ("index.php", "api/latest.php", "download.php?id=missing",
+                      "download.php?id=" + self.fixture["store_id"], url + "&id=missing",
+                      url + "&foo=bar", url + "&lang=other"):
+            self.assertNotIn(edge, self.request(other)[1], other)
+        (self.private / "catalog/client.exe").write_bytes(b"!" * len(self.binary))
+        status, headers, _ = self.request(url)
+        self.assertEqual(status, 503)
+        self.assertNotIn(edge, headers)
 
     def test_corrupted_artifact_fails_before_any_file_byte(self) -> None:
         (self.private / "catalog/client.exe").write_bytes(b"!" * len(self.binary))

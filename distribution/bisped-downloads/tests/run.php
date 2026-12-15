@@ -3,6 +3,7 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { exit(2); }
 require_once __DIR__ . '/Fixture.php';
+require_once dirname(__DIR__) . '/src/GitHubMirror.php';
 require_once dirname(__DIR__) . '/src/AccountsDb.php';
 require_once dirname(__DIR__) . '/src/Mailer.php';
 
@@ -13,6 +14,7 @@ use Bisped\Downloads\Catalog;
 use Bisped\Downloads\CatalogException;
 use Bisped\Downloads\Envelope;
 use Bisped\Downloads\Files;
+use Bisped\Downloads\GitHubMirror;
 use Bisped\Downloads\Mailer;
 use Bisped\Downloads\Publisher;
 use Bisped\Downloads\SourceArchive;
@@ -75,6 +77,52 @@ try {
         $path = $f->root . '/catalog/manifest.json';
         file_put_contents($path, str_replace('1.0.0', '9.0.0', file_get_contents($path)));
         refuses(fn() => new Catalog($f->root . '/catalog', $f->public), 'invalid_signature');
+    });
+    test('GitHub activation requires an immutable publication and reverified bytes', function(Fixture $f): void {
+        $catalog = new Catalog($f->root . '/catalog', $f->public);
+        $url = 'https://github.com/bispednet/birdesk/releases/download/v1.0.0/client.exe';
+        $data = (object) [
+            'tag_name' => 'v1.0.0', 'draft' => false, 'immutable' => true, 'prerelease' => false,
+            'assets' => [(object) [
+                'id' => 17, 'name' => 'client.exe', 'state' => 'uploaded', 'browser_download_url' => $url,
+                'size' => strlen($f->binaryBytes), 'digest' => 'sha256:' . $f->release->sha256,
+            ]],
+        ];
+        $download = static function(string $actual, callable $receive) use ($f, $url): void {
+            check($actual === $url);
+            foreach (str_split($f->binaryBytes, 7) as $chunk) { $receive($chunk); }
+        };
+        $index = GitHubMirror::verify($catalog, '1.0.0', $data, $download);
+        file_put_contents($f->root . '/catalog/' . GitHubMirror::INDEX, $index);
+        check(GitHubMirror::links($f->root . '/catalog', $catalog->releases()) === [$f->release->id => $url]);
+        $mutable = clone $data;
+        $mutable->immutable = false;
+        refuses(fn() => GitHubMirror::verify($catalog, '1.0.0', $mutable, $download), 'expected_immutable_public_release');
+        $prior = json_decode(GitHubMirror::verify($catalog, '1.0.0', $mutable, $download, true));
+        check($prior->expires > time() && $prior->expires <= time() + 3600);
+        $noDownload = static fn() => throw new RuntimeException('unexpected byte transfer');
+        GitHubMirror::verify($catalog, '1.0.0', $mutable, $noDownload, false, $prior);
+        $prior->assets[0]++;
+        refuses(fn() => GitHubMirror::verify($catalog, '1.0.0', $mutable, $noDownload, false, $prior),
+            'mirror_requires_full_verification');
+        foreach (['prerelease' => true, 'draft' => true, 'tag_name' => 'v2.0.0'] as $k => $v) {
+            $bad = clone $data;
+            $bad->$k = $v;
+            refuses(fn() => GitHubMirror::verify($catalog, '1.0.0', $bad, $download), 'expected_public_release');
+        }
+        foreach (['state' => 'new', 'size' => 1, 'digest' => '', 'browser_download_url' => 'https://example.invalid'] as $k => $v) {
+            $bad = clone $data;
+            $bad->assets[0] = clone $data->assets[0];
+            $bad->assets[0]->$k = $v;
+            refuses(fn() => GitHubMirror::verify($catalog, '1.0.0', $bad, $download), 'github_asset_mismatch');
+        }
+        foreach (['', str_repeat('!', strlen($f->binaryBytes))] as $body) {
+            refuses(fn() => GitHubMirror::verify($catalog, '1.0.0', $data, fn($u, $send) => $send($body)),
+                'github_download_mismatch');
+        }
+        refuses(fn() => GitHubMirror::verify($catalog, '1.0.0', $data, fn($u, $send) => $send($f->binaryBytes . '!')),
+            'github_asset_oversized');
+        refuses(fn() => GitHubMirror::apiUrl('1.0.0/other'), 'invalid_mirror_version');
     });
     test('malformed key and non-canonical base64 are rejected', function(Fixture $f): void {
         refuses(fn() => new Catalog($f->root . '/catalog', $f->public . "\n"), 'invalid_key_or_signature');
