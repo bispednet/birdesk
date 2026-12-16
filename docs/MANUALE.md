@@ -159,7 +159,9 @@ Su una scheda pronta premi **Riconsegna**. Verifica cliente, apparato e saldo. I
 
 In **Opzioni → Generale e Laboratorio → Cassa e fatturazione** l’amministratore sceglie i documenti per privati e aziende. Inserisci l’indirizzo della Epson e il numero operatore. A cassa libera premi **Leggi cassa**, controlla la matricola e scegli i due reparti e i codici di pagamento. Per Danea indica codice e aliquota IVA e abilita l’apertura da Desktop. Salva. Le nuove installazioni partono da **Solo riconsegna**. Segui la [guida di configurazione e verifica della cassa](CASSA-EPSON.md) prima di usare i documenti reali.
 
-Per passare da **Beni** a **Servizi** o viceversa usa [Configura reparti](CASSA-EPSON.md#cambiare-la-tipologia-di-un-reparto) dopo la chiusura giornaliera. La conferma cambia il reparto sulla Epson. Dopo la verifica rileggi la cassa e salva l’abbinamento desiderato in SmartAssist.
+**Differenziazione beni / servizi vincolante** è attiva per impostazione predefinita. Se l’amministratore [disattiva la verifica](CASSA-EPSON.md#verifica-del-tipo-di-reparto), può inserire manualmente un reparto di tipo diverso. Alla riconsegna compare un avviso. La Epson continua a usare il tipo programmato in cassa.
+
+Per passare da **Beni** a **Servizi** o viceversa usa [Configura reparti](CASSA-EPSON.md#cambiare-la-tipologia-di-un-reparto) dopo la chiusura giornaliera. La conferma cambia il reparto sulla Epson. Dopo la verifica rileggi la cassa, riattiva la spunta e salva gli abbinamenti.
 
 **Epson.** SmartAssist separa manodopera e vendita nello stesso documento. Verifica la categoria di ogni riga. Se hai solo il totale inserisci il valore dei ricambi, il resto è assistenza. Riserva la stampante a una sola operazione per volta. In caso di risposta incerta evita un secondo invio. L’amministratore verifica l’operazione nel giornale Epson e registra l’esito in **Cassa e fatturazione**. Dopo il ripristino di un archivio controlla anche le operazioni successive al backup prima di riattivare la stampa. Per acconti, più aliquote, pagamenti misti o contanti che richiedono arrotondamento gestisci il documento in cassa.
 

@@ -81,6 +81,7 @@ async fn upgrading_single_department_keeps_tickets_and_blocks_sales_until_config
         ("checkout_settings", "parts_department"),
         ("checkout_settings", "cash_index"),
         ("checkout_settings", "card_index"),
+        ("checkout_settings", "enforce_department_kind"),
         ("checkout_attempts", "allocation"),
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -97,6 +98,7 @@ async fn upgrading_single_department_keeps_tickets_and_blocks_sales_until_config
     let old = db.handover_settings(&actor(true), true).await.unwrap();
     assert_eq!(old["epson"]["department"], 3);
     assert_eq!(old["epson"]["parts_department"], 0);
+    assert_eq!(old["epson"]["enforce_department_kind"], true);
     assert!(old["epson"]["cash_index"].is_null());
     assert!(db
         .sell_with(&actor(false), &t.id, request(&t), must_not_send)
@@ -116,6 +118,86 @@ async fn upgrading_single_department_keeps_tickets_and_blocks_sales_until_config
         .await
         .unwrap();
     assert_eq!(db.get_repair(&t.id).await.unwrap().state_id, 700);
+}
+
+#[tokio::test]
+async fn department_kind_policy_is_local_revisioned_and_strict_unless_explicitly_disabled() {
+    let (dir, db, t) = fixture().await;
+    let admin = actor(true);
+    let tech = actor(false);
+    let current = db.handover_settings(&admin, true).await.unwrap();
+    assert_eq!(current["epson"]["enforce_department_kind"], true);
+    // Simulate an existing RC25 database with a configured printer.
+    sqlx::query("ALTER TABLE checkout_settings DROP COLUMN enforce_department_kind")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    db.close().await;
+    let open = || SmartAssist::open(dir.path().join("demo.db"), [7; 32]);
+    let db = open().await.unwrap();
+    assert_eq!(db.handover_settings(&admin, true).await.unwrap(), current);
+    let mut body = options(2);
+    body["epson"]["department"] = json!(2);
+    body["epson"]["parts_department"] = json!(1);
+    for bad in [json!("false"), json!(null), json!(0)] {
+        body["epson"]["enforce_department_kind"] = bad;
+        assert!(serde_json::from_value::<Settings>(body.clone()).is_err());
+    }
+    body["epson"]["enforce_department_kind"] = json!(false);
+    let save = |who, local| {
+        db.save_handover_settings(who, serde_json::from_value(body.clone()).unwrap(), local)
+    };
+    assert!(save(&tech, true).await.is_err());
+    assert!(save(&admin, false).await.is_err());
+    let mut duplicate = body.clone();
+    duplicate["epson"]["parts_department"] = json!(2);
+    assert!(db
+        .save_handover_settings(&admin, serde_json::from_value(duplicate).unwrap(), true)
+        .await
+        .is_err());
+    let saved = save(&admin, true).await.unwrap();
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(saved["epson"], body["epson"]);
+    assert!(save(&admin, true).await.is_err());
+    db.close().await;
+    let db = open().await.unwrap();
+    let technician = db.handover_settings(&tech, true).await.unwrap();
+    assert_eq!(technician["epson"]["enforce_department_kind"], false);
+    assert_eq!(technician["epson"]["host"], "");
+    assert_eq!(technician["epson"]["serial"], "");
+    assert!(db
+        .sell_with(&tech, &t.id, request(&t), must_not_send)
+        .await
+        .is_err());
+    let mut fresh = request(&t);
+    fresh.revision = Some(3);
+    db.sell_with(&tech, &t.id, fresh, |order| async move {
+        assert!(!order.printer.enforce_department_kind);
+        assert_eq!(
+            (order.printer.department, order.printer.parts_department),
+            (2, 1)
+        );
+        Ok(doc())
+    })
+    .await
+    .unwrap();
+    // An older settings form has no opt-out control and restores strict checking.
+    let reset = db
+        .save_handover_settings(&admin, serde_json::from_value(options(3)).unwrap(), true)
+        .await
+        .unwrap();
+    assert_eq!(reset["epson"]["enforce_department_kind"], true);
+    let allocation: String = sqlx::query_scalar(
+        "SELECT allocation FROM checkout_attempts WHERE repair_id=? AND status='issued'",
+    )
+    .bind(&t.id)
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    let allocation: Value = serde_json::from_str(&allocation).unwrap();
+    assert_eq!(allocation["enforce_department_kind"], false);
+    assert_eq!(allocation["department"], 2);
+    assert_eq!(allocation["parts_department"], 1);
 }
 
 #[test]

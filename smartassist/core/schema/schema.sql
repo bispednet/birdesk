@@ -192,6 +192,7 @@ CREATE TABLE IF NOT EXISTS checkout_settings (
     operator INTEGER NOT NULL DEFAULT 1,
     department INTEGER NOT NULL DEFAULT 1,
     parts_department INTEGER NOT NULL DEFAULT 0,
+    enforce_department_kind INTEGER NOT NULL DEFAULT 1 CHECK(enforce_department_kind IN (0,1)),
     cash_index INTEGER,
     card_index INTEGER NOT NULL DEFAULT 0,
     serial TEXT NOT NULL DEFAULT '',

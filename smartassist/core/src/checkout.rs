@@ -28,10 +28,17 @@ pub(crate) struct Printer {
     pub(crate) department: u8,
     #[serde(default)]
     pub(crate) parts_department: u8,
+    #[serde(default = "enforce_kind_by_default")]
+    pub(crate) enforce_department_kind: bool,
     #[serde(default)]
     pub(crate) cash_index: Option<u8>,
     #[serde(default)]
     pub(crate) card_index: u8,
+}
+
+// Omission by older clients must never opt a till out of type checking.
+fn enforce_kind_by_default() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -72,6 +79,7 @@ impl Config {
                 operator: row.try_get("operator")?,
                 department: row.try_get("department")?,
                 parts_department: row.try_get("parts_department")?,
+                enforce_department_kind: row.try_get("enforce_department_kind")?,
                 cash_index: row.try_get("cash_index")?,
                 card_index: row.try_get("card_index")?,
             },
@@ -213,7 +221,8 @@ pub(crate) async fn configure(
     no_pending(db).await?;
     sqlx::query(
         "UPDATE checkout_settings SET revision=revision+1,enabled=?,host=?,serial=?,operator=?,
-        department=?,parts_department=?,cash_index=?,card_index=?,easyfatt_open=?,restore_review=? WHERE id=1",
+        department=?,parts_department=?,enforce_department_kind=?,cash_index=?,card_index=?,
+        easyfatt_open=?,restore_review=? WHERE id=1",
     )
     .bind(use_rt)
     .bind(&printer.host)
@@ -221,6 +230,7 @@ pub(crate) async fn configure(
     .bind(printer.operator)
     .bind(printer.department)
     .bind(printer.parts_department)
+    .bind(printer.enforce_department_kind)
     .bind(printer.cash_index)
     .bind(printer.card_index)
     .bind(settings.easyfatt_open.unwrap_or(conf.easyfatt_open))
@@ -444,6 +454,7 @@ impl SmartAssist {
         // The snapshot also survives a later change of register settings.
         let allocation = json!({
             "items":recorded, "department":rt.department, "parts_department":rt.parts_department,
+            "enforce_department_kind":rt.enforce_department_kind,
             "operator":rt.operator, "index":if input.payment=="cash" {rt.cash_index} else {Some(rt.card_index)}
         });
         let attempt_id = uuid::Uuid::new_v4().to_string();

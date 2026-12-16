@@ -77,6 +77,11 @@ impl SmartAssist {
                 "card_index",
                 "INTEGER NOT NULL DEFAULT 0",
             ),
+            (
+                "checkout_settings",
+                "enforce_department_kind",
+                "INTEGER NOT NULL DEFAULT 1 CHECK(enforce_department_kind IN (0,1))",
+            ),
             ("checkout_attempts", "allocation", "TEXT"),
         ] {
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))

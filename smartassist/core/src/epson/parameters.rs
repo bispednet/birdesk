@@ -143,7 +143,9 @@ impl Printer {
                     "Reparto Epson {id} non verificabile. Controlla la programmazione in cassa."
                 )
             })?;
-            if actual.kind != kind || actual.vat_group > 18 {
+            // printRecItem uses the type programmed on the RT. Manual mapping
+            // only relaxes equality, never the read or the VAT group check.
+            if actual.vat_group > 18 || (rt.enforce_department_kind && actual.kind != kind) {
                 let name = if kind == WorkKind::Service {
                     "servizi"
                 } else {

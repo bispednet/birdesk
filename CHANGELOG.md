@@ -1,5 +1,9 @@
 # Changelog della distribuzione birdesk
 
+## Birdesk e SmartAssist 2.0.0-rc.26 — 2026-12-16
+
+- In **Cassa e fatturazione** la [verifica del tipo di reparto](docs/CASSA-EPSON.md#verifica-del-tipo-di-reparto) è attiva per impostazione predefinita. Se l’amministratore la disattiva, SmartAssist accetta anche reparti di tipo diverso e avvisa alla riconsegna. La Epson continua a usare il tipo programmato in cassa.
+
 ## Birdesk e SmartAssist 2.0.0-rc.25 — 2026-12-16
 
 - In **Cassa e fatturazione → Configura reparti** un amministratore può cambiare la tipologia **Beni / Servizi** sulla Epson FP-81 II RT dopo la chiusura giornaliera. La [guida al banco](docs/CASSA-EPSON.md#cambiare-la-tipologia-di-un-reparto) spiega come abbinare il reparto dopo la verifica.

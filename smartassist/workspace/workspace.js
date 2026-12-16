@@ -1742,7 +1742,7 @@ window.BirdeskWorkspace = (function () {
           await loadRepairs();
           return;
         }
-        draft.allocation = BirdeskCheckout.allocation(byId('epsonSplit'), total, items, updateHandoverChoice);
+        draft.allocation = BirdeskCheckout.allocation(byId('epsonSplit'), total, items, updateHandoverChoice, settings.epson);
       }
       meta.handover = settings;
       byId('handoverSummary').innerHTML = `

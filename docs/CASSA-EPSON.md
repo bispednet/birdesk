@@ -1,6 +1,6 @@
 # Riconsegna con Epson FP-81 II RT e Danea Easyfatt
 
-**RC25, anteprima da collaudare al banco.** Le installazioni esistenti conservano la scelta del documento. La stampa diretta parte disattivata. Il servizio di negozio comunica con la Epson. L'app Windows del tecnico apre Easyfatt. I due percorsi sono alternativi per la stessa riconsegna.
+**RC26, anteprima da collaudare al banco.** Le installazioni esistenti conservano la scelta del documento. La stampa diretta parte disattivata. Il servizio di negozio comunica con la Epson. L'app Windows del tecnico apre Easyfatt. I due percorsi sono alternativi per la stessa riconsegna.
 
 ## Al banco
 
@@ -28,19 +28,27 @@ Accedi come amministratore e apri **Opzioni → Generale e Laboratorio → Cassa
 5. Per **Aziende** scegli **Fattura · Easyfatt** e immetti il codice IVA esatto della tabella Danea e la relativa percentuale. Abilita l'apertura automatica. Sul PC Windows, se il rilevamento fallisce, usa **Scegli Easyfatt su questo PC** e seleziona l'eseguibile installato. Il percorso riguarda quel profilo Windows. **Rileva automaticamente** ripristina la ricerca.
 6. Premi **Salva opzioni di cassa**. Le preferenze di negozio valgono per i tecnici collegati a quello stesso servizio. Per disattivare la stampa seleziona **Solo riconsegna** per i privati e salva.
 
-Uno stesso documento può contenere righe di entrambi i reparti. Prima dell’invio SmartAssist verifica il tipo di ciascun reparto utilizzato. Se il controllo non riesce, gestisci il documento in cassa. La comunicazione FpMate avviene sulla rete privata dal servizio locale. Non esporre la stampante a Internet. Un'altra applicazione può interferire tra la verifica e la stampa. FpMate può annullare un documento già aperto all'inizio di una nuova vendita. Riserva la Epson a una sola operazione per volta. SmartAssist non esegue chiusure giornaliere, resi, annulli o comandi di addebito POS.
+Uno stesso documento può contenere righe di entrambi i reparti. Prima dell’invio SmartAssist rilegge ogni reparto utilizzato. Se un reparto è illeggibile o il gruppo IVA non è supportato, gestisci il documento in cassa. La comunicazione FpMate avviene sulla rete privata dal servizio locale. Non esporre la stampante a Internet. Un'altra applicazione può interferire tra la verifica e la stampa. FpMate può annullare un documento già aperto all'inizio di una nuova vendita. Riserva la Epson a una sola operazione per volta. SmartAssist non esegue chiusure giornaliere, resi, annulli o comandi di addebito POS.
 
 Sono accettate fino a 40 righe positive, con descrizioni Epson di massimo 38 caratteri compatibili con il registratore. Se i contanti richiedono arrotondamento a cinque centesimi gestisci l'operazione direttamente in cassa. L'importo in carta può comprendere singoli centesimi. Non scegliere carta per aggirare un impedimento sui contanti.
 
+## Verifica del tipo di reparto
+
+**Differenziazione beni / servizi vincolante** è attiva nelle nuove installazioni, passando dalla RC25 o precedenti e dopo il ripristino di un archivio `.bsa`. SmartAssist richiede **Servizi** per la manodopera e **Beni** per i ricambi.
+
+Per abbinare temporaneamente un reparto di tipo diverso, togli la spunta, scegli o digita i due numeri distinti e premi **Salva opzioni di cassa**. In **Riconsegna** l’avviso **Reparti manuali** mostra gli abbinamenti. Per un privato che ha pagato l’intero importo puoi emettere con **Contanti** o **Bancomat / carta** senza conferme aggiuntive.
+
+**La Epson usa il tipo programmato in cassa.** Se il reparto **2 · ASSISTENZA** è ancora di tipo **Beni**, anche la manodopera inviata al 2 viene registrata come bene. Il reparto **1 · VENDITA** resta dedicato ai ricambi. Dopo la chiusura correggi il tipo del 2 con **Configura reparti** e riattiva la spunta.
+
 ## Cambiare la tipologia di un reparto
 
-**Configura reparti** modifica la Epson per tutte le postazioni che la usano. **Salva opzioni di cassa** aggiorna gli abbinamenti in SmartAssist. L’installazione della RC25 non esegue nessuna delle due operazioni.
+**Configura reparti** modifica la Epson per tutte le postazioni che la usano. **Salva opzioni di cassa** aggiorna gli abbinamenti in SmartAssist. L’installazione conserva gli abbinamenti e lascia invariata la Epson.
 
 1. Dopo la normale chiusura giornaliera riporta la cassa in **Registrazione** e lasciala libera. Procedi prima di emettere vendite, resi o annulli. Evita l’uso contemporaneo da altri programmi.
 2. Entra come amministratore in **Opzioni → Generale e Laboratorio → Cassa e fatturazione**. Con Epson attiva, verifica che indirizzo, operatore e matricola siano salvati. Se manca la matricola, usa **Leggi cassa** e salva le opzioni.
 3. Premi **Configura reparti**. Controlla la matricola, il numero del reparto, il nome, l’IVA e la destinazione effettiva del reparto. Per esempio, se il 2 è riservato alla manodopera e risulta **ASSISTENZA · Beni**, premi **Cambia** sulla sua riga.
 4. Controlla **Beni → Servizi** e l’IVA invariata. **Conferma sulla cassa** invia la modifica reale. Attendi la verifica. Se il reparto è già di tipo **Servizi**, salta la modifica.
-5. Premi **Leggi cassa**, seleziona il reparto aggiornato in **Reparto assistenza · manodopera**, controlla il reparto vendita e i metodi di pagamento e premi **Salva opzioni di cassa**. Verifica gli abbinamenti anche negli altri gestionali che usano quel reparto.
+5. Premi **Leggi cassa**, riattiva **Differenziazione beni / servizi vincolante** se l’avevi disattivata e controlla i due reparti e i metodi di pagamento. Premi **Salva opzioni di cassa**. Verifica gli abbinamenti anche negli altri gestionali che usano quel reparto.
 
 **Se il comando è disabilitato**, consulta il motivo nella finestra. Non si può rendere incompatibile un reparto già assegnato alla vendita o all’assistenza. La giornata aperta, una cassa occupata e i formati non verificabili impediscono la modifica. La modalità Z da sola non attesta la chiusura.
 

@@ -88,6 +88,9 @@ html[data-theme=dark] :is(#handoverWork,#handoverReview,#easyfattReset){color:#f
 .checkout-check input{flex-shrink:0}
 .checkout-warning,.checkout-badge{background:#e5a33115;border:1px solid #e5a33160;border-radius:9px}
 .checkout-warning{padding:16px;margin:12px 0 0;font-size:14px;line-height:1.55}
+.checkout-kind{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin-top:12px}
+.checkout-kind-notice{margin:10px 0 0;padding:5px 10px;font-size:13px;line-height:1.45}
+.checkout-kind :is(.checkout-check,.checkout-kind-notice){margin:0}
 .checkout-badge{display:inline-block;padding:4px 8px;font-size:12px;margin-left:12px}
 #epsonReviewForm{margin:0 20px 20px}
 #epsonReviewForm p{margin:6px 0 10px;color:var(--text-secondary);font-size:13px}

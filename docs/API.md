@@ -127,6 +127,10 @@ Con `E` sono obbligatori anche `total_cents` e `payment` (`cash` o `card` già i
 
 ### Tipologia dei reparti Epson
 
+`POST /handover-settings` accetta il booleano `epson.enforce_department_kind`. Il valore predefinito è `true` anche se il campo è omesso, alla migrazione da RC25 o precedenti e dopo un ripristino `.bsa`. `GET /meta` restituisce il valore in `handover.epson.enforce_department_kind`.
+
+Con `false` il servizio salta soltanto il confronto fra la categoria della riga e il tipo del reparto. I due reparti devono restare distinti. Prima dell’emissione ogni reparto utilizzato deve essere leggibile e avere un gruppo IVA supportato. La Epson usa il tipo programmato sul registratore. L’opzione non invia comandi di programmazione.
+
 Solo per amministratori di BirdeskStore con stampante abilitata e matricola salvata. Gli indirizzi sono relativi a `/smartassist/api`. L’host e la matricola provengono dalle opzioni salvate.
 
 - `POST /epson/departments` accetta `revision` e `department_start` (1, 11, …, 91). Restituisce una pagina con `serial`, `ready`, `message`, `departments`, `next_department` e `read_warning`. Solo le righe con `fingerprint` e senza `issue` possono essere modificate quando la pagina è completa e la giornata risulta chiusa.

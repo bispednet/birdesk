@@ -134,8 +134,10 @@ pub async fn import_bsa_bytes(
     let prepared = ActiveSmart::open(&incoming_path, cfg.secret_key).await?;
     // A snapshot may predate a sale or belong to a different counter.
     // Require a fresh check of the journal before re-enabling the RT.
+    // A manual mapping exception belongs to the original till.
     sqlx::query(
-        "UPDATE checkout_settings SET enabled=0,restore_review=1,revision=revision+1 WHERE id=1",
+        "UPDATE checkout_settings SET enabled=0,restore_review=1,enforce_department_kind=1,
+         revision=revision+1 WHERE id=1",
     )
     .execute(prepared.core.pool())
     .await?;

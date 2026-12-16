@@ -24,7 +24,7 @@ fn request() -> Change {
 fn options() -> Value {
     json!({"revision":1,"private_document":"E","business_document":"I","vat_code":"TEST","vat_percent":22,
  "epson":{"enabled":true,"serial":SERIAL,"operator":1,"host":"10.250.0.4","parts_department":1,
- "department":6,"cash_index":1,"card_index":2}})
+ "department":6,"cash_index":1,"card_index":2,"enforce_department_kind":true}})
 }
 async fn fixture() -> (tempfile::TempDir, SmartAssist) {
     let dir = tempfile::tempdir().unwrap();

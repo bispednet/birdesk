@@ -878,6 +878,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn manual_mapping_only_relaxes_kind_and_never_programs_the_printer() {
+        for mode in [
+            "strict",
+            "manual",
+            "bad_vat",
+            "missing",
+            "unknown",
+            "bad_id",
+            "wrong_serial",
+        ] {
+            let mut rt = register(2, 2);
+            rt.parts_department = 1;
+            if mode != "strict" {
+                rt.enforce_department_kind = false;
+            }
+            let data = format!(
+                "02{:<20}{}0{}0000000000000PZ{}0000",
+                "ASSISTENZA",
+                "0".repeat(27),
+                if mode == "bad_vat" { "19" } else { "01" },
+                if mode == "unknown" { '9' } else { '0' }
+            );
+            assert_eq!(data.chars().count(), 72);
+            let mut script = vec![
+                ok(response(&format!("<serialNumber>{SERIAL}</serialNumber>"))),
+                match mode {
+                    "missing" => None,
+                    "bad_id" => department_reply(3, false),
+                    _ => parameter_reply("4202", &data),
+                },
+                department_reply(1, true),
+            ];
+            script.extend(replies(ok(sale_response())));
+            let (printer, history) = mock(script).await;
+            let items = [
+                item("Assistenza", 5000),
+                WorkItem {
+                    kind: Some(WorkKind::Part),
+                    ..item("Cavo", 2025)
+                },
+            ];
+            let serial = if mode == "wrong_serial" {
+                "99IEB000456"
+            } else {
+                SERIAL
+            };
+            let result = printer
+                .issue_checked(&rt, "card", &items, 7025, serial)
+                .await;
+            let calls = history.lock().unwrap();
+            assert!(!calls.iter().any(|c| c.contains("command=\"4002\"")));
+            let sales = calls
+                .iter()
+                .filter(|s| s.contains("<printerFiscalReceipt>"))
+                .collect::<Vec<_>>();
+            if mode == "manual" {
+                assert!(result.is_ok(), "{result:?}");
+                assert_eq!(sales.len(), 1);
+                assert!(calls[1].contains("command=\"4202\" data=\"02\""));
+                assert!(calls[2].contains("command=\"4202\" data=\"01\""));
+                assert!(sales[0].contains("department=\"2\""));
+                assert!(sales[0].contains("department=\"1\""));
+                assert!(sales[0].contains("paymentType=\"2\" index=\"3\""));
+            } else {
+                assert!(matches!(result, Err(Failure::BeforeSend(_))), "{mode}");
+                assert!(sales.is_empty(), "{mode}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn loopback_confirms_one_sale_after_identity_and_status() {
         let (printer, history) = mock(replies(ok(sale_response()))).await;
         let receipt = printer.sell(2, &order(), 7025, SERIAL).await.unwrap();

@@ -101,6 +101,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
         ],next_department:null});
         return reply({ready:true,message:'Stampante pronta.',serial,
           departments:[
+            {id:1,name:'VENDITA',kind:'part',vat_group:1,vat_basis_points:2200},
             {id:2,name:'ASSISTENZA',kind:secondType,vat_group:1,vat_basis_points:2200},
             {id:3,name:'Laboratorio',kind:'service',vat_group:1,vat_basis_points:2200},
             {id:7,name:'Vendita articoli',kind:'part',vat_group:1,vat_basis_points:2200}
@@ -187,6 +188,8 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       assert.equal(await el('#handoverBusiness option[value="E"]').count(),0);
       assert.equal(await el('#epsonDepartment').inputValue(),'');
       assert.equal(await el('#epsonOperator').inputValue(),'');
+      assert.equal(await el('#epsonEnforceDepartmentKind').isChecked(),true);
+      assert.equal(await el('#epsonKindNotice').isVisible(),false);
       await el('#epsonHost').fill('192.168.22.42');
       await el('#epsonOperator').fill('4');
       await el('#epsonCheck').click();
@@ -206,7 +209,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       await el('#epsonMore').click();
       await el('#epsonMore').waitFor({state:'hidden'});
       assert.deepEqual(checks.at(-1),{host:'192.168.22.42',department_start:11});
-      assert.equal(await el('#epsonPartsDepartmentOptions option').count(),4);
+      assert.equal(await el('#epsonPartsDepartmentOptions option').count(),5);
       assert.equal(await el('#epsonDepartment').inputValue(),'3');
       await el('#epsonPartsDepartmentOptions').selectOption('14');
       await el('#epsonCardIndexOptions').selectOption('4');
@@ -238,7 +241,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       assert.deepEqual(saved,[{
         revision:2,private_document:'E',business_document:'I',vat_code:'TEST22',vat_percent:22,
         easyfatt_open:true,restore_confirmed:true,epson:{enabled:true,host:'192.168.22.42',operator:4,
-          department:3,parts_department:7,cash_index:2,card_index:4,serial}
+          department:3,parts_department:7,enforce_department_kind:true,cash_index:2,card_index:4,serial}
       }]);
       assert.equal(writes.length,0);
       await el('#handoverSettings').evaluate(element=>element.scrollIntoView({block:'start'}));
@@ -343,6 +346,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
 
     await check('private receipt requires one explicit payment, rejects Enter and ignores double clicks',async()=>{
       await open('T3');
+      assert.equal(await el('#epsonSplit .checkout-kind-notice').count(),0);
       assert.equal(await page.evaluate(()=>document.activeElement.id),'handoverModal');
       await page.keyboard.press('Enter');
       assert.equal(await el('#handoverModal.active').isVisible(),true);
@@ -530,6 +534,85 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       await el('#optionsButton').click();
       await el('#optLangSelect').waitFor();
       assert.equal(await el('#handoverSettings').count(),0);
+      assert.deepEqual(errors,[]);
+    });
+
+    await check('manual department mapping keeps distinct codes, shows actual Epson types and never programs the till',async()=>{
+      admin=true;
+      secondType='part';
+      await page.setViewportSize({width:1920,height:1080});
+      await page.goto(base+'/smartassist/?manual#repairs');
+      await row('T5').waitFor();
+      await el('#optionsButton').click();
+      await el('#handoverSettings summary').click();
+      await el('#epsonCheck').click();
+      await el('#epsonStatus').filter({hasText:'Stampante pronta'}).waitFor();
+      const before=saved.length, changes=departmentWrites.length, receipts=writes.length;
+      const toggle=el('#epsonEnforceDepartmentKind'), labour=el('#epsonDepartment'), parts=el('#epsonPartsDepartment');
+      const valid=field=>field.evaluate(node=>node.checkValidity());
+      await parts.fill('1');
+      await labour.fill('2');
+      assert.equal(await valid(labour),false);
+      assert.equal(await el('#epsonDepartmentOptions option[value="2"]').count(),0);
+      await toggle.uncheck();
+      assert.equal(await valid(labour),true);
+      assert.equal(await el('#epsonDepartmentOptions').inputValue(),'2');
+      assert.match(await el('#epsonDepartmentOptions option[value="2"]').innerText(),/Beni.*ASSISTENZA.*22%/);
+      assert.match(await el('#epsonKindNotice').innerText(),/manodopera.*beni.*2/);
+      await el('#epsonPartsDepartmentOptions').selectOption('3');
+      assert.match(await el('#epsonKindNotice').innerText(),/ricambi.*servizi.*3/);
+      await parts.fill('2');
+      assert.equal(await valid(parts),false);
+      await el('#handoverSettingsSave').click();
+      assert.equal(saved.length,before);
+      await parts.fill('1');
+      await toggle.check();
+      assert.equal(await valid(labour),false);
+      assert.equal(await el('#epsonKindNotice').isVisible(),false);
+      assert.equal(await el('#epsonDepartmentOptions option[value="2"]').count(),0);
+      await toggle.uncheck();
+      await el('#epsonMore').click();
+      await el('#epsonMore').waitFor({state:'hidden'});
+      assert.equal(await el('#epsonDepartmentOptions option[value="14"]').count(),1);
+      await el('#handoverSettingsSave').click();
+      await el('#handoverSettingsFeedback').filter({hasText:'salvate'}).waitFor();
+      assert.equal(saved.length,before+1);
+      assert.equal(saved.at(-1).epson.enforce_department_kind,false);
+      assert.equal(saved.at(-1).epson.department,2);
+      assert.equal(saved.at(-1).epson.parts_department,1);
+      assert.equal(departmentWrites.length,changes);
+      assert.equal(writes.length,receipts);
+      assert.equal(await valid(labour),true);
+      await el('#handoverSettings').evaluate(element=>element.scrollIntoView({block:'start'}));
+      await preview('reparti-manuali');
+    });
+
+    await check('manual mode survives reload, shows department numbers at checkout and can be switched back on',async()=>{
+      await page.goto(base+'/smartassist/?manual-reload#repairs');
+      await open('T5');
+      const warning=el('#epsonSplit .checkout-kind-notice');
+      assert.match(await warning.innerText(),/Assistenza 2.*Ricambi 1/);
+      await el('#epsonPartsAmount').fill('25,35');
+      assert.equal(await el('#epsonCash').isDisabled(),false);
+      await preview('riconsegna-manuale');
+      await el('#handoverDocument').selectOption('I');
+      assert.equal(await warning.isVisible(),false);
+      await el('#handoverCancel').click();
+      await el('#optionsButton').click();
+      await el('#handoverSettings summary').click();
+      assert.equal(await el('#epsonEnforceDepartmentKind').isChecked(),false);
+      assert.equal(await el('#epsonDepartment').inputValue(),'2');
+      await el('#epsonCheck').click();
+      await el('#epsonStatus').filter({hasText:'Stampante pronta'}).waitFor();
+      await page.setViewportSize({width:390,height:844});
+      await el('#epsonEnforceDepartmentKind').scrollIntoViewIfNeeded();
+      assert.ok(await el('#epsonConfig').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+      await preview('reparti-manuali-mobile');
+      await el('#epsonEnforceDepartmentKind').check();
+      await el('#epsonDepartmentOptions').selectOption('3');
+      await el('#handoverSettingsSave').click();
+      await el('#handoverSettingsFeedback').filter({hasText:'salvate'}).waitFor();
+      assert.equal(saved.at(-1).epson.enforce_department_kind,true);
       assert.deepEqual(errors,[]);
     });
   } finally { await demo.close(); }

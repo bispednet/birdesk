@@ -486,15 +486,17 @@ async function run() {
       private_document:'E', business_document:'I',vat_code:'TEST22',vat_percent:22,
       revision:settings.revision,restore_confirmed,easyfatt_open:true,
       epson:{enabled:true,host:'10.250.0.4',serial:'99IEB000000',operator:2,department:3,
-        parts_department:7,cash_index:2,card_index:4}
+        parts_department:7,cash_index:2,card_index:4,enforce_department_kind:false}
     }});
     const previousSettings=await config();
+    assert.equal(previousSettings.epson.enforce_department_kind,true);
     assert.equal((await configureRt(previousSettings)).status(),200);
     assert.equal((await configureRt(previousSettings)).status(),409);
     const configuredRt=await config();
     assert.equal(configuredRt.private_document,'E');
     assert.equal(configuredRt.epson.department,3);
     assert.equal(configuredRt.epson.parts_department,7);
+    assert.equal(configuredRt.epson.enforce_department_kind,false);
     assert.equal(configuredRt.epson.cash_index,2);
     assert.equal(configuredRt.epson.card_index,4);
     assert.equal(configuredRt.easyfatt_open,true);
@@ -551,6 +553,7 @@ async function run() {
     const afterRestore=await config();
     assert.equal(afterRestore.private_document,'none');
     assert.equal(afterRestore.epson.enabled,false);
+    assert.equal(afterRestore.epson.enforce_department_kind,true);
     assert.equal(afterRestore.restore_review,true);
     assert.equal(afterRestore.business_document,'I');
     assert.equal((await configureRt(afterRestore)).status(),400);

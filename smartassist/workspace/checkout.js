@@ -57,12 +57,13 @@ window.BirdeskCheckout = (function () {
   }
 
   const validCode = (value, max) => Number.isInteger(value) && value >= 1 && value <= max;
+  const departmentKind = kind => kind === 'service' ? t('Servizi','Services') : kind === 'part' ? t('Beni','Goods') : '—';
   const printerReady = rt => validCode(rt?.department, 99) && validCode(rt?.parts_department, 99) &&
     rt.department !== rt.parts_department && (rt.cash_index === 0 || validCode(rt.cash_index, 5)) && validCode(rt.card_index, 10);
 
   // The backend owns the item prices. Send only the classification of priced
   // lines, in order. A ticket without items requires an explicit parts amount.
-  function allocation(host, total, items, onChange) {
+  function allocation(host, total, items, onChange, rt) {
     const priced = items.filter(item => item.amount_cents > 0);
     const serviceLabel = t('Assistenza', 'Labour'), partLabel = t('Ricambi', 'Parts');
     let rows = '', read;
@@ -85,7 +86,10 @@ window.BirdeskCheckout = (function () {
         <button type="button" class="btn btn-secondary btn-sm" data-all="part">${t('Solo ricambi','Parts only')}</button>
       </div>`;
     }
-    host.innerHTML = rows + `<div class="checkout-sums" aria-live="polite">
+    const manual = rt?.enforce_department_kind === false
+      ? `<p class="checkout-warning checkout-kind-notice">${t('Reparti manuali','Manual departments')} · ${serviceLabel} ${esc(rt.department)} · ${partLabel} ${esc(rt.parts_department)}</p>`
+      : '';
+    host.innerHTML = rows + manual + `<div class="checkout-sums" aria-live="polite">
       <span>${serviceLabel} <b data-service></b></span><span>${partLabel} <b data-parts></b></span>
     </div><p class="field-help" id="epsonSplitHint" role="status"></p>`;
     const hint = host.querySelector('#epsonSplitHint');
@@ -183,7 +187,10 @@ window.BirdeskCheckout = (function () {
             <button type="button" class="btn btn-secondary btn-sm" id="epsonMore" hidden>${t('Altri reparti','More departments')}</button>
             <span id="epsonStatus" role="status"></span>
           </div>
-          <p class="field-help">${t('La lettura non emette scontrini. Inserisci il numero operatore e scegli i codici della cassa.', 'Reading the till issues no receipt. Enter the operator number and select the till codes.')}</p>
+          <div class="checkout-kind">
+            <label class="checkout-check"><input type="checkbox" id="epsonEnforceDepartmentKind" checked aria-describedby="epsonKindNotice">${t('Differenziazione beni / servizi vincolante','Enforce goods / services distinction')}</label>
+            <p class="checkout-warning checkout-kind-notice" id="epsonKindNotice" role="status" hidden></p>
+          </div>
           <div class="checkout-grid">
             ${codeField('epsonDepartment', t('Reparto assistenza · manodopera','Service department · labour'), 99)}
             ${codeField('epsonPartsDepartment', t('Reparto vendita · ricambi','Sales department · parts'), 99)}
@@ -303,7 +310,7 @@ window.BirdeskCheckout = (function () {
     const fields = ['epsonDepartment','epsonPartsDepartment','epsonCashIndex','epsonCardIndex'].map($);
     const [service, parts] = fields;
     const groups = new Map(), cash = new Map(), cards = new Map();
-    const more = $('epsonMore');
+    const more = $('epsonMore'), enforce = $('epsonEnforceDepartmentKind'), notice = $('epsonKindNotice');
     let next = null;
     const selectFor = field => $(field.id + 'Options');
     const sync = () => {
@@ -313,12 +320,22 @@ window.BirdeskCheckout = (function () {
         if (select.selectedIndex < 0) select.selectedIndex = 0;
       }
       const a = service.valueAsNumber, b = parts.valueAsNumber;
-      service.setCustomValidity(groups.get(a)?.kind === 'part'
+      const labourAsGoods = groups.get(a)?.kind === 'part', partsAsServices = groups.get(b)?.kind === 'service';
+      service.setCustomValidity(enforce.checked && labourAsGoods
         ? t('Questo reparto è di vendita. Scegli un reparto di assistenza.', 'This is a sales department. Choose a service department.') : '');
       parts.setCustomValidity(a === b
         ? t('Usa due reparti diversi per assistenza e ricambi.', 'Use separate departments for labour and parts.')
-        : groups.get(b)?.kind === 'service'
+        : enforce.checked && partsAsServices
           ? t('Questo reparto è di assistenza. Scegli un reparto di vendita.', 'This is a service department. Choose a sales department.') : '');
+      notice.hidden = enforce.checked;
+      if (!enforce.checked) {
+        const warnings = [];
+        if (labourAsGoods) warnings.push(t(`manodopera come beni (reparto ${a})`, `labour as goods (department ${a})`));
+        if (partsAsServices) warnings.push(t(`ricambi come servizi (reparto ${b})`, `parts as services (department ${b})`));
+        notice.textContent = warnings.length
+          ? t('La Epson registra ', 'Epson records ') + warnings.join(t(' e ', ' and ')) + '.'
+          : t('La Epson usa il tipo programmato in cassa.', 'Epson uses the type programmed on the till.');
+      } else notice.textContent = '';
     };
     for (const field of fields) {
       const select = selectFor(field);
@@ -331,10 +348,11 @@ window.BirdeskCheckout = (function () {
       const select = selectFor(field);
       select.replaceChildren(new Option(t('Scegli dalla cassa','Choose from till'),''));
       for (const item of entries.values()) {
-        if (kind && item.kind !== kind) continue;
+        if (kind && enforce.checked && item.kind !== kind) continue;
+        const type = kind && !enforce.checked ? departmentKind(item.kind) : '';
         const vat = Number.isInteger(item.vat_basis_points) ? ' · ' + t('IVA ', 'VAT ') +
           (item.vat_basis_points / 100).toLocaleString(t('it-IT','en-GB')) + '%' : '';
-        select.add(new Option([String(item.id),item.name].filter(Boolean).join(' · ') + vat, String(item.id)));
+        select.add(new Option([String(item.id),type,item.name].filter(Boolean).join(' · ') + vat, String(item.id)));
       }
       select.hidden = select.options.length < 2;
     };
@@ -350,7 +368,7 @@ window.BirdeskCheckout = (function () {
       for (const item of items || []) if (validCode(item.id, max)) entries.set(item.id, item);
     };
     return {
-      sync,
+      sync, render,
       get next() { return next; },
       clear(resetFields = false) {
         groups.clear(); cash.clear(); cards.clear(); next = null;
@@ -373,7 +391,6 @@ window.BirdeskCheckout = (function () {
   function departmentEditor(stillCurrent, settings, invalidate, refreshCodes) {
     const dialog = $('epsonDepartments'), close = $('epsonDepartmentsClose');
     const body = $('epsonDepartmentsBody'), manage = $('epsonManage');
-    const type = kind => kind === 'service' ? t('Servizi','Services') : kind === 'part' ? t('Beni','Goods') : '—';
     const vat = item => Number.isInteger(item.vat_basis_points)
       ? (item.vat_basis_points / 100).toLocaleString(t('it-IT','en-GB')) + '%'
       : t('Gruppo ', 'Group ') + item.vat_group;
@@ -440,7 +457,7 @@ window.BirdeskCheckout = (function () {
               <tbody>${page.departments.map(item => `<tr>
                 <th scope="row"><b>${item.id}</b> ${esc(label(item))}${item.issue ? `<small>${esc(t(item.issue,
                   [config.epson.department,config.epson.parts_department].includes(item.id) ? 'In use in checkout settings.' : 'Read only. Check the department on the till.'))}</small>` : ''}</th>
-                <td data-vat="${t('IVA','VAT')}">${esc(vat(item))}</td><td>${type(item.kind)}</td>
+                <td data-vat="${t('IVA','VAT')}">${esc(vat(item))}</td><td>${departmentKind(item.kind)}</td>
                 <td>${canChange(item) ? `<button type="button" class="btn btn-secondary btn-sm" data-dept="${item.id}"
                   aria-label="${t('Cambia tipo reparto ','Change department type ')}${item.id}">${t('Cambia','Change')}</button>` : ''}</td>
               </tr>`).join('')}</tbody>
@@ -462,7 +479,7 @@ window.BirdeskCheckout = (function () {
           const kind = item.kind === 'service' ? 'part' : 'service';
           render(`<div class="checkout-dept-confirm">
             <h4>${t('Reparto','Department')} ${item.id} · ${esc(label(item))}</h4>
-            <p><strong>${type(item.kind)} → ${type(kind)}</strong></p>
+            <p><strong>${departmentKind(item.kind)} → ${departmentKind(kind)}</strong></p>
             <p>${t('IVA invariata','VAT unchanged')} · ${esc(vat(item))}</p>
             <p class="checkout-warning">${t('La modifica viene scritta sulla Epson e vale per tutte le postazioni che usano questa cassa.',
               'This change is written to the Epson and applies to all workstations using this till.')}</p>
@@ -485,7 +502,7 @@ window.BirdeskCheckout = (function () {
               if (!active(update)) return;
               if (result.verified !== true || result.department !== item.id || result.serial !== page.serial || result.kind !== kind)
                 return showError(start, null, true);
-              render(`<p role="status"><strong>${t('Reparto verificato','Department verified')} · ${item.id} · ${esc(label(item))} · ${type(kind)}</strong></p>
+              render(`<p role="status"><strong>${t('Reparto verificato','Department verified')} · ${item.id} · ${esc(label(item))} · ${departmentKind(kind)}</strong></p>
                 <p>${t('Per usarlo in SmartAssist, selezionalo nelle opzioni e salva.', 'To use it in SmartAssist, select it in settings and save.')}</p>
                 <footer><button type="button" class="btn btn-primary" id="epsonDepartmentRefresh">${t('Leggi cassa','Read till')}</button></footer>`);
               $('epsonDepartmentRefresh').onclick = () => { dialog.close(); refreshCodes(); };
@@ -565,7 +582,8 @@ window.BirdeskCheckout = (function () {
         parts.value = configured ? rt.parts_department || '' : '';
         $('epsonCashIndex').value = configured ? rt.cash_index ?? '' : '';
         $('epsonCardIndex').value = configured ? rt.card_index || '' : '';
-        codes.sync();
+        $('epsonEnforceDepartmentKind').checked = rt.enforce_department_kind !== false;
+        codes.render();
         const migration = rt.enabled && !printerReady(rt);
         $('epsonMigration').hidden = !migration;
         $('easyfattOpen').checked = Boolean(config.easyfatt_open);
@@ -629,7 +647,8 @@ window.BirdeskCheckout = (function () {
         autoSerial = '';
         codes.clear(event.target === host);
       }
-      if (printer?.contains(event.target) && event.target.tagName === 'INPUT') codes.sync();
+      if (event.target === $('epsonEnforceDepartmentKind')) codes.render();
+      else if (printer?.contains(event.target) && event.target.tagName === 'INPUT') codes.sync();
       sync();
     });
     async function readTill(start) {
@@ -701,6 +720,7 @@ window.BirdeskCheckout = (function () {
           operator:enabled ? $('epsonOperator').valueAsNumber : old.operator || 1,
           department:enabled ? service.valueAsNumber : old.department || 1,
           parts_department:enabled ? parts.valueAsNumber : old.parts_department || 0,
+          enforce_department_kind:enabled ? $('epsonEnforceDepartmentKind').checked : old.enforce_department_kind !== false,
           cash_index:enabled ? $('epsonCashIndex').valueAsNumber : old.cash_index ?? null,
           card_index:enabled ? $('epsonCardIndex').valueAsNumber : old.card_index || 0
         };
