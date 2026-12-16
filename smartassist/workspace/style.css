@@ -99,7 +99,8 @@ body {
   border-radius: var(--radius-sm);
   border: none;
   cursor: pointer;
-  transition: all 0.15s ease;
+  /* Do not animate inherited visibility when a dialog opens. */
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   text-decoration: none;
 }
 .btn-primary { background: var(--primary); color: white; }

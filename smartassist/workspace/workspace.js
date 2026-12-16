@@ -956,7 +956,7 @@ window.BirdeskWorkspace = (function () {
       byId('workspace').append(extra);
     }
     extra.innerHTML = `
-      <div class="modal-overlay" id="handoverModal" role="dialog" aria-modal="true" aria-labelledby="handoverTitle" aria-describedby="handoverSummary">
+      <div class="modal-overlay" id="handoverModal" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="handoverTitle" aria-describedby="handoverSummary">
         <div class="modal">
           <div class="modal-header">
             <h3 id="handoverTitle">${en ? 'Return device' : 'Riconsegna'}</h3>
@@ -2614,6 +2614,12 @@ window.BirdeskWorkspace = (function () {
     const modal = byId(id); if (!modal) return;
     modalFocus.set(id, document.activeElement); modal.classList.add('active');
     const heading = modal.querySelector('h3'); if (heading && !heading.id) { heading.id = id + 'Title'; modal.setAttribute('aria-labelledby', heading.id); }
+    // Keep Enter neutral at checkout. A deferred focus on the close button can
+    // steal a keypress from a control the operator has already selected.
+    if (id === 'handoverModal') {
+      modal.focus({preventScroll:true});
+      return;
+    }
     setTimeout(() => {
       if (modal.classList.contains('active')) (focusTarget || modal.querySelector('input:not([type="hidden"]),textarea,select,button'))?.focus();
     }, 20);
@@ -2664,7 +2670,7 @@ window.BirdeskWorkspace = (function () {
       const focusable = [...top.querySelectorAll('button:not([disabled]),a[href],input:not([type="hidden"]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]')].filter(n => n.offsetParent !== null);
       if (!focusable.length) return;
       const first = focusable[0], last = focusable.at(-1);
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === top)) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       return;
     }

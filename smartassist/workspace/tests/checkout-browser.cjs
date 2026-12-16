@@ -149,11 +149,19 @@ module.exports = async function checkoutBrowser({context, base, check}) {
 
     await check('private receipt requires one explicit payment, rejects Enter and ignores double clicks',async()=>{
       await open('T3');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'handoverModal');
+      await page.keyboard.press('Enter');
+      assert.equal(await el('#handoverModal.active').isVisible(),true);
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'handoverCancel');
+      await page.keyboard.press('Tab');
+      assert.equal(await el('#handoverModal .modal-close').evaluate(button=>button===document.activeElement),true);
       assert.equal(await el('#handoverDocument').inputValue(),'E');
       assert.equal(await el('#handoverConfirm').isVisible(),false);
       await preview('privato');
       await el('#epsonCash').press('Enter');
       await el('#epsonCard').press('Enter');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'epsonCard');
       assert.equal(writes.length,0);
       await el('#handoverDocument').selectOption('I');
       assert.equal(await el('#epsonCash').isVisible(),false);
@@ -196,7 +204,21 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       await Promise.all([page.waitForEvent('download'),el('#handoverConfirm').click()]);
       assert.deepEqual(downloads,['Easyfatt-T1.xml']);
       await page.evaluate(()=>{window.__BIRDESK_EASYFATT__=false;});
+      // Reopen after the previous dialog has fully closed. The label must be
+      // visible as soon as the new dialog is active, even before its first frame.
+      await el('#handoverModal').evaluate(async modal=>{
+        await Promise.allSettled(modal.getAnimations({subtree:true}).map(a=>a.finished));
+        window.firstInvoiceLabel = new Promise(resolve=>{
+          const observer=new MutationObserver(()=>{
+            if (!modal.classList.contains('active')) return;
+            observer.disconnect();
+            resolve(modal.querySelector('#handoverConfirm').innerText);
+          });
+          observer.observe(modal,{attributes:true,attributeFilter:['class']});
+        });
+      });
       await open('T2');
+      assert.match(await page.evaluate(()=>window.firstInvoiceLabel),/scarica XML/);
       assert.match(await el('#handoverConfirm').innerText(),/scarica XML/);
       await Promise.all([page.waitForEvent('download'),el('#handoverConfirm').click()]);
       assert.deepEqual(downloads,['Easyfatt-T1.xml','Easyfatt-T2.xml']);
