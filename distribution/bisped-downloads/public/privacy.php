@@ -9,7 +9,6 @@ use Bisped\Downloads\Http;
 Http::headers();
 if (!Http::allowedMethod()) { return; }
 if (Http::handleTheme('privacy.php')) { return; }
-if (Http::handleConsent('privacy.php')) { return; }
 header('Content-Type: text/html; charset=utf-8');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') { return; }
 
@@ -18,11 +17,12 @@ $english = $lang === 'en';
 $theme = Http::theme();
 $t = static fn(string $it, string $en): string => $english ? $en : $it;
 $e = static fn(string $text): string => Http::escape($text);
-$pageUrl = $english ? 'https://rd.bisped.net/privacy.php?lang=en' : 'https://rd.bisped.net/privacy.php';
-$pageTitle = $t('BIRDESK · Privacy Policy — GDPR (UE 2016/679)', 'BIRDESK · Privacy Policy — EU GDPR');
+$pageUrl = 'https://rd.bisped.net/privacy.php' . ($english ? '?lang=en' : '');
+$heading = $t('Informativa sulla privacy', 'Privacy notice');
+$pageTitle = $heading . ' · Birdesk';
 $pageDescription = $t(
-    'Informativa sul trattamento dei dati personali ai sensi degli artt. 13 e 14 del Regolamento UE 2016/679 (GDPR) per BIRDESK e SmartAssist.',
-    'Privacy Policy under EU Regulation 2016/679 (GDPR) for BIRDESK remote support and SmartAssist.'
+    'Puoi scaricare Birdesk e SmartAssist senza un account. La rubrica online di Birdesk Technician è facoltativa.',
+    'You can download Birdesk and SmartAssist without an account. The Birdesk Technician online address book is optional.'
 );
 ?>
 <!doctype html>
@@ -48,74 +48,109 @@ $pageDescription = $t(
   <link rel="stylesheet" href="assets/product.css?v=<?= (int) filemtime(__DIR__ . '/assets/product.css') ?>">
 </head>
 <body>
-  <main class="shell">
+  <a class="skip" href="#privacy-title"><?= $t('Vai al contenuto', 'Skip to content') ?></a>
+  <div class="shell">
     <?= Http::renderTopbar('privacy.php', $lang, [
         ['href' => './?lang=' . $lang . '#come-funziona', 'label' => $t('Come funziona', 'How it works')],
-        ['href' => 'cookie-policy.php?lang=' . $lang, 'label' => 'Cookie'],
-        ['href' => './?lang=' . $lang . '#downloads', 'label' => 'Download', 'class' => 'nav-download'],
+        ['href' => './?lang=' . $lang . '#downloads', 'label' => $t('Download', 'Downloads'), 'class' => 'nav-download'],
     ]) ?>
 
-    <section class="intro" aria-labelledby="privacy-title">
+    <main class="intro legal-page" aria-labelledby="privacy-title">
       <div class="section-heading">
-        <p class="eyebrow">GDPR · UE 2016/679</p>
-        <h1 id="privacy-title"><?= $t('Informativa sulla Privacy', 'Privacy Policy') ?></h1>
-        <p><?= $t('Informativa resa ai sensi dell’art. 13 del Regolamento (UE) 2016/679 per gli utenti del portale e delle applicazioni Birdesk e SmartAssist.', 'Information provided pursuant to Article 13 of EU Regulation 2016/679 (GDPR) for users of the Birdesk portal, desktop clients, and SmartAssist.') ?></p>
+        <h1 id="privacy-title" tabindex="-1"><?= $e($heading) ?></h1>
+        <p><?= $e($pageDescription) ?></p>
       </div>
-
       <div class="legal-stack">
-        <article class="card">
-          <h2><?= $t('Trasferimento dei dati in rete', 'Network Data Transfer Notice') ?></h2>
-          <p><strong>This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.</strong></p>
-          <?php if (!$english): ?>
-          <p>Questo programma non trasferisce alcuna informazione ad altri sistemi in rete, se non su specifica richiesta dell’utente o della persona che lo installa o lo utilizza.</p>
-          <?php endif; ?>
-        </article>
-
-        <article class="card">
-          <h2><?= $t('1. Titolare del trattamento', '1. Data Controller') ?></h2>
+        <section class="card">
+          <h2><?= $t('Sito e download', 'Website and downloads') ?></h2>
           <p><?= $t(
-            'Il Titolare del trattamento è <strong>bisp&amp;d s.r.l.</strong>, con sede legale in Piazza della Costituzione, 68 — 57025 Piombino (LI), Italia · REA LI-138175 · Capitale Sociale 100.000 &euro; i.v. · PEC: <a href="mailto:bisped@pec.it">bisped@pec.it</a> · Email: <a href="mailto:negozio@bisped.net">negozio@bisped.net</a>. Non ricorrono i presupposti per la nomina di un DPO ai sensi dell’art. 37 GDPR.',
-            'The Data Controller is <strong>bisp&amp;d s.r.l.</strong>, Piazza della Costituzione 68, 57025 Piombino (LI), Italy · REA LI-138175 · Paid-in share capital EUR 100,000 · PEC: <a href="mailto:bisped@pec.it">bisped@pec.it</a> · Email: <a href="mailto:negozio@bisped.net">negozio@bisped.net</a>.'
-          ) ?></p>
-        </article>
-
-        <article class="card">
-          <h2><?= $t('2. Dati trattati, finalità e base giuridica', '2. Data Categories, Purposes & Legal Bases') ?></h2>
-          <p><?= $t(
-            'Se scegli un download da GitHub, il browser si collega a GitHub per richiedere il file. Puoi usare il collegamento alternativo BISPED nella stessa scheda.',
-            'Choosing a GitHub download connects your browser to GitHub to request the file. You can also use the BISPED link on the same card.'
+              'Per consegnare i file e prevenire abusi, BISP&amp;D e Cloudflare trattano l’indirizzo IP e i dati tecnici della richiesta. Conserviamo i log per il tempo necessario a diagnosticare problemi e proteggere il servizio. La base giuridica è il legittimo interesse alla sicurezza (art. 6, par. 1, lett. f GDPR).',
+              'BISP&amp;D and Cloudflare process your IP address and technical request data to deliver files and prevent abuse. We retain logs for as long as needed to diagnose problems and protect the service. We rely on our legitimate interest in security (Article 6(1)(f) GDPR).'
           ) ?></p>
           <p><?= $t(
-            '<strong>a) Navigazione e sicurezza di rete:</strong> l’infrastruttura TLS/CDN (Cloudflare) e il web server possono trattare indirizzi IP tecnici e metadati di richiesta per erogare i pacchetti e prevenire attacchi informatici (base giuridica: legittimo interesse, art. 6.1.f GDPR). Nessuna profilazione o statistica pubblicitaria.<br><br><strong>b) Sessioni di assistenza remota (Birdesk Lite e Technician):</strong> la connessione avviene solo su iniziativa dell’utente tramite comunicazione dell’ID e consenso esplicito (o eventuale password fissa impostata dall’utente). Il server di segnalazione e relay (<code>rd.bisped.net</code>) instrada traffico cifrato end-to-end (<em>libsodium</em>) senza accedere al contenuto di schermo, tastiera o file (base giuridica: esecuzione del servizio richiesto dall’interessato, art. 6.1.b GDPR).<br><br><strong>c) Account facoltativo e Rubrica sincronizzata:</strong> chi sceglie di registrare un account su <code>rd.bisped.net</code> (tramite email/password oppure accesso Google OAuth) fornisce il proprio indirizzo email e può salvare gruppi e contatti della Rubrica (con eventuali password salvate cifrate sul server tramite XChaCha20-Poly1305) per sincronizzarli con Birdesk Technician e inviare notifiche di sicurezza via email (art. 6.1.b GDPR). È possibile eliminare autonomamente l’account e tutta la rubrica in qualsiasi momento dalla pagina <a href="account.php?lang=it">Account</a> (art. 17 GDPR).<br><br><strong>d) Gestionale SmartAssist:</strong> si installa e conserva i dati localmente sul dispositivo o sulla rete aziendale dell’utente, senza invio a server esterni.',
-            '<strong>a) Web delivery & security:</strong> HTTPS edge infrastructure (Cloudflare) and origin logs process strictly technical request metadata required to deliver downloads and prevent abuse (legal basis: legitimate interest, Art. 6(1)(f) GDPR). Zero advertising or analytics profiling.<br><br><strong>b) Remote support sessions (Birdesk Lite & Technician):</strong> connections occur strictly upon user initiation and explicit approval (or optional user-configured fixed password). The relay server (<code>rd.bisped.net</code>) routes end-to-end encrypted traffic (<em>libsodium</em>) without inspecting screen contents, keystrokes, or transferred files (legal basis: performance of a service requested by the user, Art. 6(1)(b) GDPR).<br><br><strong>c) Optional Account & Synced Address Book:</strong> users who choose to create a <code>rd.bisped.net</code> account (via email/password or Google OAuth) provide their email address and may store Address Book groups and contacts (with saved device passwords encrypted at rest via XChaCha20-Poly1305) to synchronize across Birdesk Technician and receive optional email security notices (Art. 6(1)(b) GDPR). Self-service permanent deletion of your account and address book is available anytime inside <a href="account.php?lang=en">Account</a> (Art. 17 GDPR).<br><br><strong>d) SmartAssist:</strong> stores shop and ticketing records exclusively on the operator’s local PC or LAN with zero external telemetry.'
+              'Quando il file è distribuito da GitHub, il browser invia la richiesta a GitHub. Il link <strong>Mirror</strong>, se presente, scarica lo stesso file da BISP&amp;D.',
+              'When GitHub hosts the download, your browser sends the request to GitHub. Where available, the <strong>Mirror</strong> link downloads the same file from BISP&amp;D.'
           ) ?></p>
-        </article>
-
-        <article class="card">
-          <h2><?= $t('3. Conservazione, destinatari e diritti dell’interessato', '3. Retention, Recipients & Data Subject Rights') ?></h2>
           <p><?= $t(
-            'I log tecnici di trasporto sono conservati per il tempo strettamente necessario alla diagnostica e alla sicurezza dei sistemi. Nessun dato viene ceduto a terzi per finalità commerciali.<br><br>In qualità di interessato puoi esercitare in qualsiasi momento i diritti previsti dagli artt. 15–22 GDPR (accesso, rettifica, cancellazione, limitazione, opposizione) scrivendo a <a href="mailto:negozio@bisped.net">negozio@bisped.net</a> o <a href="mailto:bisped@pec.it">bisped@pec.it</a>, nonché proporre reclamo al Garante per la protezione dei dati personali (<a href="https://www.garanteprivacy.it/" rel="noopener noreferrer">garanteprivacy.it</a>).',
-            'Technical transport logs are retained strictly as long as needed for security and fault diagnosis. No personal data is sold or shared for marketing.<br><br>Under Articles 15–22 GDPR, you may request access, rectification, erasure, restriction, or objection at any time by emailing <a href="mailto:negozio@bisped.net">negozio@bisped.net</a> or <a href="mailto:bisped@pec.it">bisped@pec.it</a>, and you have the right to lodge a complaint with your supervisory authority.'
+              'I fornitori possono trattare dati anche fuori dallo Spazio economico europeo. Le loro informative descrivono i trasferimenti e le garanzie applicate.',
+              'Providers may process data outside the European Economic Area. Their privacy notices explain the transfers and safeguards.'
           ) ?></p>
-        </article>
+          <p>
+            <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener noreferrer">Cloudflare</a> ·
+            <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener noreferrer" hreflang="en">GitHub</a>
+          </p>
+        </section>
 
-        <article class="card">
-          <h2><?= $t('4. Documenti correlati', '4. Related Documents') ?></h2>
-          <p><a href="cookie-policy.php?lang=<?= $lang ?>"><?= $t('Cookie Policy', 'Cookie Policy') ?></a> · <a href="terms.php?lang=<?= $lang ?>"><?= $t('Termini d’uso', 'Terms of Use') ?></a> · <a href="https://github.com/bispednet/birdesk/blob/main/CODE_SIGNING_POLICY.md" rel="noopener noreferrer">Code Signing Policy</a> · <a href="https://github.com/bispednet/birdesk/blob/main/PRIVACY.md" rel="noopener noreferrer">PRIVACY.md (GitHub)</a></p>
-        </article>
+        <section class="card">
+          <h2><?= $t('Teleassistenza', 'Remote support') ?></h2>
+          <p><?= $t(
+              'Birdesk usa l’ID del dispositivo e i dati di connessione per collegare i due PC. Autorizzi l’accesso con la conferma a schermo o la password monouso. Se attivi l’accesso non presidiato, la password fissa consente di collegarsi anche in tua assenza.',
+              'Birdesk uses the device ID and connection data to connect the two PCs. You authorise access on screen or with a one-time password. If you enable unattended access, a permanent password allows connections while you are away.'
+          ) ?></p>
+          <p><?= $t(
+              'Quando la sessione passa dal server di inoltro, la cifratura da punto a punto impedisce al server di leggere schermo, comandi e file. Trattiamo i dati di connessione per fornire il servizio richiesto (art. 6, par. 1, lett. b GDPR).',
+              'When a session uses the relay, end-to-end encryption prevents the relay from reading screen contents, input or files. We process connection data to provide the service you request (Article 6(1)(b) GDPR).'
+          ) ?></p>
+        </section>
+
+        <section class="card">
+          <h2><?= $t('Account e rubrica online', 'Account and online address book') ?></h2>
+          <p><?= $t(
+              'Per sincronizzare la rubrica servono un account e un indirizzo email. Se accedi con Google, riceviamo da Google l’identificativo del profilo, il nome e l’email. Conserviamo i gruppi, i contatti e gli ID che salvi. Le password dei dispositivi sono cifrate sul server.',
+              'Syncing your address book requires an account and email address. If you sign in with Google, we receive your profile ID, name and email address from Google. We store the groups, contacts and device IDs you save. Device passwords are encrypted on the server.'
+          ) ?></p>
+          <p><?= $t(
+              'Usiamo questi dati per la sincronizzazione e gli avvisi email che hai attivato (art. 6, par. 1, lett. b GDPR). Conserviamo il profilo e la rubrica fino alla cancellazione dell’account.',
+              'We use this data for syncing and for the email alerts you enable (Article 6(1)(b) GDPR). We keep your profile and address book until you delete your account.'
+          ) ?></p>
+          <p>
+            <a href="account.php?lang=<?= $lang ?>"><?= $t('Gestisci le notifiche o elimina l’account', 'Manage notifications or delete your account') ?></a> ·
+            <a href="https://policies.google.com/privacy?hl=<?= $lang ?>" rel="noopener noreferrer"><?= $t('Privacy di Google', 'Google privacy policy') ?></a>
+          </p>
+        </section>
+
+        <section class="card">
+          <h2><?= $t('Dati del negozio in SmartAssist', 'Shop records in SmartAssist') ?></h2>
+          <p><?= $t(
+              'SmartAssist verifica gli aggiornamenti su rd.bisped.net. Anagrafiche, schede di riparazione e tempi di teleassistenza restano nell’archivio del negozio. Per le richieste su questi dati contatta il laboratorio che ha gestito l’intervento.',
+              'SmartAssist checks for updates on rd.bisped.net. Customer records, repair tickets and remote support times stay in the shop’s database. For requests about these records, contact the shop that handled your repair.'
+          ) ?></p>
+          <p><?= $t(
+              'In base alle funzioni che il negozio utilizza, SmartAssist invia i dati di vendita alla stampante Epson, quelli della fattura a Easyfatt e il numero di telefono con la bozza del messaggio a WhatsApp. I backup sono locali per impostazione predefinita.',
+              'When the shop uses these features, SmartAssist passes sale details to the Epson printer, invoice data to Easyfatt, and the phone number and draft message to WhatsApp. Backups are local by default.'
+          ) ?></p>
+          <p>
+            <a href="https://github.com/bispednet/birdesk/blob/main/PRIVACY.md#<?= $t('italiano', 'english') ?>" rel="noopener noreferrer"><?= $t('Dati, integrazioni e backup', 'Data, integrations and backups') ?></a> ·
+            <a href="https://github.com/bispednet/birdesk/blob/main/CODE_SIGNING_POLICY.md" rel="noopener noreferrer"><?= $t('Firma dei file Windows', 'Windows code signing') ?></a>
+          </p>
+        </section>
+
+        <section class="card">
+          <h2><?= $t('Titolare e diritti', 'Controller and your rights') ?></h2>
+          <p><?= $t(
+              'Il titolare del trattamento per il sito e i servizi Birdesk è <strong>BISP&amp;D S.r.l.</strong>, Piazza della Costituzione 68, 57025 Piombino (LI), Italia. Capitale sociale 100.000 € i.v. Non cediamo dati personali a terzi per finalità commerciali.',
+              'The data controller for this site and Birdesk services is <strong>BISP&amp;D S.r.l.</strong>, Piazza della Costituzione 68, 57025 Piombino (LI), Italy. Fully paid share capital of €100,000. We do not share personal data with third parties for commercial purposes.'
+          ) ?></p>
+          <p><?= $t(
+              'Nei casi previsti dagli artt. 15–22 GDPR puoi accedere ai tuoi dati, chiederne la rettifica, la cancellazione, la limitazione o la portabilità e opporti al trattamento. Scrivi a',
+              'Where Articles 15–22 GDPR apply, you can access your data, request correction, erasure, restriction or portability, and object to processing. Email'
+          ) ?> <a href="mailto:negozio@bisped.net">negozio@bisped.net</a> <?= $t('o via PEC a', 'or use certified email (PEC) at') ?> <a href="mailto:bisped@pec.it">bisped@pec.it</a>.</p>
+          <p><?= $t(
+              'Puoi presentare reclamo al <a href="https://www.garanteprivacy.it/" rel="noopener noreferrer">Garante per la protezione dei dati personali</a> o all’autorità di controllo competente.',
+              'You may lodge a complaint with the <a href="https://www.garanteprivacy.it/" rel="noopener noreferrer">Italian Data Protection Authority</a> or your local supervisory authority.'
+          ) ?></p>
+          <p><?= $t('Informativa ai sensi dell’art. 13 del', 'Notice under Article 13 of') ?> <a href="https://eur-lex.europa.eu/legal-content/<?= $english ? 'EN' : 'IT' ?>/TXT/?uri=CELEX%3A32016R0679" rel="noopener noreferrer"><?= $t('Regolamento (UE) 2016/679', 'Regulation (EU) 2016/679') ?></a>.</p>
+        </section>
       </div>
-
-      <p><a class="button" href="./?lang=<?= $lang ?>"><?= $t('Torna ai download', 'Back to downloads') ?></a></p>
-    </section>
+      <a href="./?lang=<?= $lang ?>#downloads"><?= $t('Torna ai download', 'Back to downloads') ?></a>
+    </main>
 
     <footer class="site-footer">
       <div class="footer-legal">
-        <span>&copy; 2026 bisp&amp;d s.r.l. · REA LI-138175 · PEC bisped@pec.it</span>
-        <span><a href="./?lang=<?= $lang ?>">Home</a> · <a href="cookie-policy.php?lang=<?= $lang ?>">Cookie</a> · <a href="terms.php?lang=<?= $lang ?>"><?= $t('Termini', 'Terms') ?></a></span>
+        <span>&copy; 2026 BISP&amp;D S.r.l. · REA LI-138175 · PEC <a href="mailto:bisped@pec.it">bisped@pec.it</a></span>
+        <span><a href="./?lang=<?= $lang ?>">Home</a> · <a href="terms.php?lang=<?= $lang ?>"><?= $t('Termini d’uso', 'Terms of use') ?></a> · <a href="cookie-policy.php?lang=<?= $lang ?>"><?= $t('Cookie', 'Cookies') ?></a></span>
       </div>
     </footer>
-  </main>
-
-  <?= Http::renderCookieBanner('privacy.php', $lang) ?>
+  </div>
 </body>
 </html>

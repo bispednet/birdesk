@@ -102,6 +102,19 @@ try {
         check($prior->expires > time() && $prior->expires <= time() + 3600);
         $noDownload = static fn() => throw new RuntimeException('unexpected byte transfer');
         GitHubMirror::verify($catalog, '1.0.0', $mutable, $noDownload, false, $prior);
+        $unavailable = static fn() => -1;
+        refuses(fn() => GitHubMirror::verify($catalog, '1.0.0', $mutable, $noDownload, false, $prior, $unavailable),
+            'github_download_unavailable');
+        check(GitHubMirror::pause($prior, '1.0.1') === null);
+        check(GitHubMirror::pause(json_decode($index), '1.0.0') === null);
+        $paused = GitHubMirror::pause($prior, '1.0.0');
+        $path = $f->root . '/catalog/' . GitHubMirror::INDEX;
+        file_put_contents($path, $paused);
+        check(GitHubMirror::links($f->root . '/catalog', $catalog->releases()) === []);
+        $probe = static fn(string $actual): int => $actual === $url ? strlen($f->binaryBytes) : -1;
+        $resumed = GitHubMirror::verify($catalog, '1.0.0', $mutable, $noDownload, false, json_decode($paused), $probe);
+        file_put_contents($path, $resumed);
+        check(GitHubMirror::links($f->root . '/catalog', $catalog->releases()) === [$f->release->id => $url]);
         $prior->assets[0]++;
         refuses(fn() => GitHubMirror::verify($catalog, '1.0.0', $mutable, $noDownload, false, $prior),
             'mirror_requires_full_verification');

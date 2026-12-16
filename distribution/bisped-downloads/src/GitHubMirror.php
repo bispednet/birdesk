@@ -62,10 +62,22 @@ final class GitHubMirror
         }
     }
 
+    /** Preserve the original bindings for recovery, but stop serving external links now. */
+    public static function pause(stdClass $previous, string $version): ?string
+    {
+        if (($previous->schema ?? null) !== 1 || ($previous->version ?? null) !== $version
+            || !is_int($previous->expires ?? null) || $previous->expires <= time()) {
+            return null;
+        }
+        $paused = clone $previous;
+        $paused->expires = time();
+        return json_encode($paused, JSON_THROW_ON_ERROR) . "\n";
+    }
+
     /** The CLI supplies the metadata and a bounded HTTPS download function. */
     public static function verify(
         Catalog $catalog, string $version, stdClass $metadata, callable $download,
-        bool $allowMutable = false, ?stdClass $previous = null,
+        bool $allowMutable = false, ?stdClass $previous = null, ?callable $probe = null,
     ): string {
         self::apiUrl($version);
         $preview = str_contains($version, '-rc.');
@@ -79,6 +91,7 @@ final class GitHubMirror
         }
         $verified = [];
         $assetIds = [];
+        $sizes = [];
         foreach ($catalog->releases() as $release) {
             if ($release->version !== $version || $release->architecture !== 'x86_64') { continue; }
             if (!$release->code_signed || !str_ends_with($release->file, '.exe')
@@ -98,7 +111,10 @@ final class GitHubMirror
             }
             $verified[$release->edition] = self::fingerprint($release);
             $assetIds[$release->edition] = $assets[0]->id;
-            if ($previous !== null) { continue; } // Compare all prior bindings below before renewing.
+            if ($previous !== null) {
+                $sizes[$url] = $release->size_bytes;
+                continue;
+            }
             fclose($catalog->open($release->id)); // The fallback must also match.
             $hash = hash_init('sha256');
             $received = 0;
@@ -118,6 +134,11 @@ final class GitHubMirror
             || !is_int($previous->expires ?? null) || $previous->expires < 1
             || ($previous->verified ?? null) !== $verified || ($previous->assets ?? null) !== $assetIds)) {
             throw new CatalogException('mirror_requires_full_verification');
+        }
+        if ($probe !== null) {
+            foreach ($sizes as $url => $size) {
+                if ($probe($url) !== $size) { throw new CatalogException('github_download_unavailable'); }
+            }
         }
         return json_encode([
             'schema' => 1, 'version' => $version, 'verified' => $verified, 'assets' => $assetIds,

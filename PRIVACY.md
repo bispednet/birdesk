@@ -1,88 +1,71 @@
-# Privacy Policy — Birdesk & SmartAssist
+# Birdesk & SmartAssist · Privacy
 
-*English version followed by Italian translation / Versione inglese seguita dalla traduzione italiana.*
+[Italiano](#italiano) · [English](#english)
+
+## Italiano
+
+[Informativa sulla privacy](https://rd.bisped.net/privacy.php) · [Cookie](https://rd.bisped.net/cookie-policy.php) · [Termini d’uso e licenze](https://rd.bisped.net/terms.php)
+
+### Download e aggiornamenti
+
+- Puoi [scaricare le applicazioni](https://rd.bisped.net/#downloads) senza un account. Se il file proviene da GitHub, il browser contatta GitHub. Quando disponibile, **Mirror** scarica lo stesso file da BISP&D.
+- SmartAssist Desktop controlla gli aggiornamenti su `rd.bisped.net` all’avvio e ogni sei ore. Puoi avviare il controllo anche da **Aiuto → Verifica aggiornamenti**. Scegli tu quando scaricare e installare il file.
+- BISP&D e Cloudflare trattano indirizzi IP e dati tecnici delle richieste per servire i file e prevenire abusi. I log sono conservati per il tempo necessario alla diagnostica e alla sicurezza (legittimo interesse, art. 6, par. 1, lett. f GDPR).
+- Per i trasferimenti fuori dallo Spazio economico europeo e le relative garanzie consulta le informative di [Cloudflare](https://www.cloudflare.com/privacypolicy/) e [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+- Il sito usa `birdesk_theme` per il tema scelto e `birdesk_session` per l’accesso. Cloudflare può impostare cookie di sicurezza. Il sito non usa cookie pubblicitari, statistici o di profilazione.
+
+### Birdesk Lite e Technician
+
+- **Connessione.** Birdesk comunica l’ID del dispositivo e dati tecnici di connessione al server configurato. La sessione può essere diretta o passare da un server di inoltro. Il traffico della sessione è cifrato da punto a punto.
+- **Autorizzazione.** Puoi confermare la connessione sul dispositivo o comunicare la password monouso. Con l’accesso non presidiato attivo, la password fissa permette di collegarsi anche in tua assenza. Durante la sessione il tecnico può vedere lo schermo e, se consentito, usare gli appunti o trasferire file.
+- **Account facoltativo.** Per sincronizzare la rubrica personale di Technician servono email e account. Se scegli Google, riceviamo identificativo, nome ed email. Il server conserva gruppi, contatti e ID. Le password dei dispositivi salvate in rubrica sono cifrate sul server con XChaCha20-Poly1305. Da [Account](https://rd.bisped.net/account.php) puoi gestire le notifiche email o eliminare il profilo e la rubrica online.
+- Per le connessioni e la sincronizzazione, BISP&D tratta i dati necessari a fornire il servizio richiesto (art. 6, par. 1, lett. b GDPR).
+
+### Archivio del negozio in SmartAssist
+
+- **Clienti e interventi.** L’archivio e la [rubrica di negozio](docs/RUBRICA-NEGOZIO.md) risiedono sul PC o sulla rete del negozio. Sono separati dalla rubrica personale online. Per le richieste su una scheda rivolgiti al laboratorio che l’ha aperta.
+- **Ore di teleassistenza.** Nella modalità locale di Windows, l’accesso a SmartAssist associa il profilo Windows al tecnico. Technician comunica al servizio locale l’ID del PC assistito, un identificativo casuale della sessione, l’inizio e la durata, anche con la finestra del gestionale chiusa. Il conteggio esclude schermate e password. Usa **Esci** al cambio turno.
+- **Avvisi.** Quando apri una bozza, SmartAssist passa il numero e il messaggio a WhatsApp. Controlla la chat prima di premere **Invia**.
+- **[Cassa](docs/CASSA-EPSON.md).** La stampante Epson riceve descrizioni, importi e tipo di pagamento. Le bozze Easyfatt includono i dati del cliente e restano nella scheda. All’avvio o al successivo passaggio a Easyfatt, il desktop elimina i file temporanei più vecchi di 24 ore. I file scaricati manualmente restano a tuo carico.
+- **[Backup](docs/BACKUP-SMARTASSIST.md).** Le copie automatiche restano sul PC del negozio. L’amministratore può associare un’unità rimovibile per le copie cifrate. Google Drive, disattivato per impostazione iniziale, richiede configurazione e autorizzazione separate. Riceve solo l’archivio cifrato. Il servizio non invia database, backup o chiavi di ripristino a `rd.bisped.net`.
+
+### Contatti e diritti
+
+Per il sito e i servizi Birdesk il titolare è **BISP&D S.r.l.**, Piazza della Costituzione 68, 57025 Piombino (LI), Italia · REA LI-138175 · Capitale sociale 100.000 € i.v.
+
+Per esercitare i diritti previsti dagli artt. 15–22 GDPR scrivi a [negozio@bisped.net](mailto:negozio@bisped.net) o via PEC a [bisped@pec.it](mailto:bisped@pec.it). Puoi presentare reclamo al [Garante](https://www.garanteprivacy.it/) o all’autorità competente. Evita di pubblicare dati personali nelle segnalazioni su GitHub.
 
 ---
 
 ## English
 
-> **Network Data Transfer Notice**
-> This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+[Privacy notice](https://rd.bisped.net/privacy.php?lang=en) · [Cookies](https://rd.bisped.net/cookie-policy.php?lang=en) · [Terms of use and licences](https://rd.bisped.net/terms.php?lang=en)
 
-### 1. Overview & Data Controller
-**Birdesk** (Birdesk Lite, Birdesk Technician) and **SmartAssist** are open-source software tools maintained by [`bispednet`](https://github.com/bispednet/birdesk) and distributed by **bisp&d s.r.l.** (Registered Office: Piazza della Costituzione 68, 57025 Piombino (LI), Italy · REA LI-138175 · Share capital EUR 100,000 · PEC `bisped@pec.it` · Email `negozio@bisped.net`).
+### Downloads and updates
 
-Official pages:
-- Repository: https://github.com/bispednet/birdesk
-- Download Portal: https://rd.bisped.net/
-- Online Privacy Policy (GDPR Art. 13): https://rd.bisped.net/privacy.php?lang=en
-- Cookie Policy: https://rd.bisped.net/cookie-policy.php?lang=en
-- Terms of Use: https://rd.bisped.net/terms.php?lang=en
+- You can [download the applications](https://rd.bisped.net/?lang=en#downloads) without an account. When GitHub hosts a download, your browser contacts GitHub. Where available, **Mirror** downloads the same file from BISP&D.
+- SmartAssist Desktop checks `rd.bisped.net` for updates at startup and every six hours. You can also check from the Help menu. You decide when to download and install an update.
+- BISP&D and Cloudflare process IP addresses and technical request data to deliver files and prevent abuse. We retain logs for as long as needed for diagnostics and security (legitimate interest, Article 6(1)(f) GDPR).
+- See the privacy notices from [Cloudflare](https://www.cloudflare.com/privacypolicy/) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for details of transfers outside the European Economic Area and applicable safeguards.
+- The site uses `birdesk_theme` for your theme preference and `birdesk_session` for sign-in. Cloudflare may set security cookies. The site uses no cookies for advertising, analytics or profiling.
 
-### 2. Telemetry, Analytics & Tracking
-- **Zero telemetry**: Birdesk Lite, Birdesk Technician, and SmartAssist contain no analytics, behavioral tracking, crash-reporting beacons, or advertising SDKs.
-- **No silent background uploads**: The software does not scan or upload personal files, credentials, or databases without explicit user action.
+### Birdesk Lite and Technician
 
-### 3. Remote Desktop Sessions (Birdesk Lite & Birdesk Technician)
-- **User-initiated connections only**: Remote desktop access requires the user to share their session ID and approve the connection explicitly via one-time password or interactive consent prompt. The local user can terminate the session at any time.
-- **Transport & Relay**: Connection signaling and encrypted relay traffic travel exclusively through the configured rendezvous/relay server (default `rd.bisped.net` over TLS/WebSocket, or the user's self-hosted server). Payload encryption keys are negotiated peer-to-peer (`libsodium`); the relay does not inspect session screen contents, keystrokes, or transferred files.
-- **Clipboard & File Transfer**: Files or clipboard contents are transmitted only when actively triggered during an approved remote support session.
+- **Connection.** Birdesk sends the device ID and technical connection data to the configured server. Sessions may connect directly or use a relay. Session traffic is encrypted end to end.
+- **Permission.** You can approve a connection on the device or share a one-time password. When unattended access is enabled, a permanent password allows connections while you are away. During a session the technician can see your screen and, if permitted, use the clipboard or transfer files.
+- **Optional account.** Syncing your personal Technician address book requires an email address and account. If you choose Google, we receive your profile ID, name and email address. The server stores groups, contacts and device IDs. Saved device passwords are encrypted on the server using XChaCha20-Poly1305. In [Account](https://rd.bisped.net/account.php?lang=en) you can manage email alerts or delete your profile and online address book.
+- BISP&D processes connection and sync data to provide the service you request (Article 6(1)(b) GDPR).
 
-### 4. Local Store Management (SmartAssist)
-- **Local-first storage**: SmartAssist installs as a standalone local PC service or local LAN server for customer records, service tickets, and repairs. Official installers ship with zero preloaded customer records and initialize a fresh SQLite database on first run.
-- When enabled, checkout sends priced work descriptions, amounts and payment type to the local Epson. Easyfatt invoice drafts include customer details and are stored with the repair. SmartAssist Desktop clears temporary handoff files older than 24 hours on its next startup or handoff. Manually downloaded documents remain under the operator’s control.
-- Automatic backups in RC23 stay on the Store computer by default. A local administrator can pair a removable volume for encrypted copies. Backup files and recovery keys are not sent to `rd.bisped.net`. The optional Drive integration requires separate configuration, consent and confirmation of the destination account. Only the encrypted archive is uploaded.
+### SmartAssist shop records
 
-### 5. Download Portal (`https://rd.bisped.net/`), Optional Account & Legal Bases (GDPR)
-- Legal bases: execution of remote support sessions and optional Address Book synchronization requested by the user (Art. 6(1)(b) GDPR), and strictly technical network/DDoS protection logs (Art. 6(1)(f) GDPR). Data subjects may exercise GDPR Articles 15–22 rights via `negozio@bisped.net` or `bisped@pec.it`, or delete their account directly inside the web portal (`Art. 17`).
-- When users sign up for an optional Birdesk Account (email/password or Google OAuth `openid email profile`), saved Address Book device passwords are encrypted at rest with XChaCha20-Poly1305 AEAD keys private to the server. No customer/repair data from SmartAssist is stored on `rd.bisped.net`.
-- The main download portal serves HTML/CSS with strictly essential technical cookies only (`birdesk_consent`, `birdesk_theme`, and `birdesk_session` only when signed in — zero analytics or advertising cookies).
+- **Customers and repairs.** The database and [shop address book](docs/RUBRICA-NEGOZIO.md) are stored on the shop PC or network, separately from your online address book. Contact the repair shop for requests about your ticket.
+- **Remote support time.** In local mode on Windows, signing in to SmartAssist links the Windows profile to the technician. Technician sends the remote PC ID, a random session identifier, start time and duration to the local service, even when the SmartAssist window is closed. Time records exclude screenshots and passwords. Sign out at the end of your shift.
+- **Notifications.** Opening a draft passes the phone number and message to WhatsApp. Check the conversation before sending.
+- **[Checkout](docs/CASSA-EPSON.md).** The Epson printer receives service descriptions, amounts and payment type. Easyfatt invoice drafts include customer data and remain with the ticket. At startup or on the next transfer to Easyfatt, the desktop app removes temporary files older than 24 hours. You manage any manually downloaded files.
+- **[Backups](docs/BACKUP-SMARTASSIST.md).** Automatic backups stay on the shop PC. An administrator can pair a removable drive for encrypted copies. Google Drive is disabled by default and requires separate setup and authorisation. It receives only the encrypted archive. The service does not send databases, backups or recovery keys to `rd.bisped.net`.
 
-### 6. Third-Party Open Source Components
-Birdesk incorporates open-source libraries including the RustDesk-derived AGPL-3.0 remote desktop core, Flutter, `libsodium`, and WinSW. All promotional links and third-party telemetry endpoints are removed.
+### Contact and rights
 
-### 7. Contact
-Questions or privacy requests regarding the open-source distribution can be submitted via the public repository: https://github.com/bispednet/birdesk
+The controller for the site and Birdesk services is **BISP&D S.r.l.**, Piazza della Costituzione 68, 57025 Piombino (LI), Italy · REA LI-138175 · Fully paid share capital of €100,000.
 
----
-
-## Italiano
-
-> **Informativa sul trasferimento dati in rete**
-> Questo programma non trasferisce alcuna informazione ad altri sistemi in rete, se non su specifica richiesta dell'utente o della persona che lo installa o lo utilizza (*"This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it"*).
-
-### 1. Panoramica e Titolare del trattamento
-**Birdesk** (Birdesk Lite, Birdesk Technician) e **SmartAssist** sono software open source mantenuti da [`bispednet`](https://github.com/bispednet/birdesk) e distribuiti da **bisp&d s.r.l.** (Sede legale: Piazza della Costituzione 68, 57025 Piombino (LI), Italia · REA LI-138175 · Capitale sociale 100.000 € i.v. · PEC `bisped@pec.it` · Email `negozio@bisped.net`).
-
-Pagine ufficiali:
-- Repository: https://github.com/bispednet/birdesk
-- Portale Download: https://rd.bisped.net/
-- Privacy online (Art. 13 GDPR): https://rd.bisped.net/privacy.php
-- Cookie Policy: https://rd.bisped.net/cookie-policy.php
-- Termini d'uso: https://rd.bisped.net/terms.php
-
-### 2. Telemetria, statistiche e tracciamento
-- **Ore di teleassistenza in locale**. Su Windows Standalone, l’accesso a SmartAssist Desktop associa il profilo Windows all’operatore. Technician comunica al servizio locale l’ID Birdesk del PC assistito, un identificativo casuale del collegamento, inizio e durata. L’archivio del negozio conserva i tempi per operatore e l’eventuale collegamento con il cliente. La registrazione funziona anche con la finestra del gestionale chiusa. Usa Esci al cambio turno. Questa funzione non trasmette le ore al relay e non registra schermate o password.
-
-- **Zero telemetria**: Birdesk Lite, Birdesk Technician e SmartAssist non includono sistemi di analisi, tracciamento comportamentale, beacon pubblicitari o invii automatici nascosti.
-- **Nessun caricamento silenzioso**: il software non legge né invia file personali, credenziali o database senza un'azione esplicita dell'utente.
-
-### 3. Sessioni di assistenza remota (Birdesk Lite e Birdesk Technician)
-- **Solo su autorizzazione esplicita**: l'accesso remoto avviene unicamente quando l'utente comunica il proprio ID e approva la sessione tramite password monouso o conferma a schermo. L'utente può interrompere la sessione in qualsiasi momento.
-- **Trasporto e cifratura**: la segnalazione e l'eventuale traffico cifrato passano solo dal server configurato (`rd.bisped.net` su TLS/WebSocket o server autonomo scelto dall'utente). Le chiavi di cifratura sono negoziate end-to-end (`libsodium`); il server relay non può leggere schermo, tastiera o file trasferiti.
-- **File e appunti**: il trasferimento file o appunti avviene solo su comando esplicito durante una sessione attiva autorizzata.
-
-### 4. Gestionale locale (SmartAssist)
-- **Database solo locale**: SmartAssist si installa su singolo PC o rete locale LAN per clienti, ticketing e riparazioni. Gli installer ufficiali sono distribuiti senza dati precaricati e creano un database nuovo al primo avvio.
-- Se abilitata, la cassa invia alla Epson locale descrizioni dei lavori, importi e tipo di pagamento. Le bozze Easyfatt includono i dati del cliente e restano associate alla scheda. SmartAssist Desktop elimina le copie temporanee più vecchie di 24 ore al successivo avvio o passaggio a Easyfatt. I file scaricati manualmente restano sotto il controllo dell’operatore.
-- Dalla RC23 il servizio conserva per impostazione iniziale i backup sul PC del negozio. Un amministratore locale può associare un supporto rimovibile per le copie cifrate. Archivi e chiavi di ripristino non vengono inviati a `rd.bisped.net`. L'integrazione opzionale con Drive richiede configurazione separata, consenso e conferma dell'account di destinazione. Viene caricato soltanto l'archivio cifrato.
-
-### 5. Sito dei download (`https://rd.bisped.net/`) e Account facoltativo
-- Il portale download impiega esclusivamente cookie tecnici essenziali (`birdesk_consent`, `birdesk_theme`, e `birdesk_session` solo per chi effettua l'accesso all'Area Account), senza cookie di profilazione né analisi pubblicitarie.
-- Chi sceglie di creare un account facoltativo per sincronizzare la Rubrica di Birdesk Technician può modificare le notifiche email o cancellare definitivamente l'account e tutti i contatti salvati in qualsiasi momento dalla pagina `account.php` (Art. 17 GDPR). Le eventuali password dei contatti salvate in Rubrica sono cifrate lato server con XChaCha20-Poly1305.
-
-### 6. Componenti open source di terze parti
-Birdesk utilizza componenti open source (motore derivato da RustDesk sotto licenza AGPL-3.0, Flutter, `libsodium`, WinSW) dai quali sono stati rimossi collegamenti promozionali e telemetrie verso terzi.
-
-### 7. Contatti
-Eventuali segnalazioni o richieste possono essere inviate tramite il repository pubblico: https://github.com/bispednet/birdesk
+To exercise your rights under Articles 15–22 GDPR, email [negozio@bisped.net](mailto:negozio@bisped.net) or use certified email (PEC) at [bisped@pec.it](mailto:bisped@pec.it). You can lodge a complaint with the [Italian Data Protection Authority](https://www.garanteprivacy.it/) or your local supervisory authority. Keep personal data out of public GitHub issues.

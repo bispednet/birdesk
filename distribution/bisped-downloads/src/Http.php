@@ -16,7 +16,7 @@ final class Http
     public static function headers(): void
     {
         ini_set('display_errors', '0');
-        header('Cache-Control: no-store, private');
+        header('Cache-Control: no-store, private, no-transform');
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: no-referrer');
         header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
@@ -27,7 +27,7 @@ final class Http
     public static function portalHeaders(): void
     {
         ini_set('display_errors', '0');
-        header('Cache-Control: no-store, private');
+        header('Cache-Control: no-store, private, no-transform');
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: no-referrer');
         header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self' https://accounts.google.com; frame-ancestors 'self'");
@@ -38,7 +38,7 @@ final class Http
     public static function apiHeaders(): void
     {
         ini_set('display_errors', '0');
-        header('Cache-Control: no-store, private');
+        header('Cache-Control: no-store, private, no-transform');
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: no-referrer');
         header('Content-Type: application/json; charset=utf-8');
@@ -75,30 +75,10 @@ final class Http
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
-    public static function hasConsent(): bool
-    {
-        return ($_COOKIE['birdesk_consent'] ?? '') === '1';
-    }
-
     public static function theme(): string
     {
         $theme = $_COOKIE['birdesk_theme'] ?? 'system';
         return in_array($theme, ['dark', 'light'], true) ? $theme : 'system';
-    }
-
-    public static function handleConsent(string $redirectBase): bool
-    {
-        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-            return false;
-        }
-        $action = $_GET['consent'] ?? '';
-        if ($action !== 'accept' && $action !== 'reset') {
-            return false;
-        }
-        self::setTechnicalCookie('birdesk_consent', $action === 'accept' ? '1' : '', $action !== 'accept');
-        $target = $redirectBase . (self::language() === 'en' ? '?lang=en' : '');
-        header('Location: ' . $target, true, 303);
-        return true;
     }
 
     public static function handleTheme(string $redirectBase): bool
@@ -111,7 +91,8 @@ final class Http
             return false;
         }
         self::setTechnicalCookie('birdesk_theme', $action === 'system' ? '' : $action, $action === 'system');
-        $target = $redirectBase . (self::language() === 'en' ? '?lang=en' : '');
+        $separator = str_contains($redirectBase, '?') ? '&' : '?';
+        $target = $redirectBase . (self::language() === 'en' ? $separator . 'lang=en' : '');
         header('Location: ' . $target, true, 303);
         return true;
     }
@@ -201,23 +182,24 @@ final class Http
             405 => $english ? 'Method not allowed' : 'Metodo non consentito',
             default => $english ? 'Downloads temporarily unavailable' : 'Download temporaneamente non disponibili',
         };
-        $message = $english
-            ? 'Please return to the download page or contact your BISPED technician.'
-            : 'Torna alla pagina dei download oppure contatta il tuo tecnico BISPED.';
+        $message = $status === 503
+            ? ($english ? 'Try again in a few minutes.' : 'Riprova tra qualche minuto.')
+            : ($english ? 'Choose a file from the download page.' : 'Scegli un file dalla pagina dei download.');
         $back = $english ? 'Return to downloads' : 'Torna ai download';
         $language = $english ? 'en' : 'it';
         echo '<!doctype html><html lang="' . $language . '"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' . $title
             . ' · BISPED</title><link rel="stylesheet" href="assets/styles.css"></head><body>'
-            . '<main class="shell"><p class="brand">BISPED <span>Assistenza</span></p><section class="card">'
+            . '<main class="shell"><p class="brand">Birdesk</p><section class="card">'
             . '<h1>' . $title . '</h1><p>' . $message . '</p><a class="button" href="index.php?lang='
-            . $language . '">' . $back . '</a></section></main></body></html>';
+            . $language . '#downloads">' . $back . '</a></section></main></body></html>';
     }
 
     public static function size(int $bytes): string
     {
-        if ($bytes >= 1048576) { return number_format($bytes / 1048576, 1, '.', '') . ' MB'; }
-        if ($bytes >= 1024) { return number_format($bytes / 1024, 1, '.', '') . ' KB'; }
+        $decimal = self::language() === 'en' ? '.' : ',';
+        if ($bytes >= 1048576) { return number_format($bytes / 1048576, 1, $decimal, '') . ' MB'; }
+        if ($bytes >= 1024) { return number_format($bytes / 1024, 1, $decimal, '') . ' KB'; }
         return $bytes . ' B';
     }
 
@@ -245,6 +227,8 @@ final class Http
             $accEmail = (string) ($session['user']['email'] ?? '');
             $accShort = strlen($accEmail) > 22 ? substr($accEmail, 0, 20) . '…' : $accEmail;
             $accountHtml = '<a class="nav-account is-signed-in" href="account.php?lang=' . $lang . '" title="' . self::escape($accEmail) . '"><span class="acc-dot" aria-hidden="true"></span>' . self::escape($accShort ?: 'Account') . '</a>';
+        } elseif (explode('?', $pageHref, 2)[0] === 'login.php') {
+            $accountHtml = '';
         } else {
             $accLabel = $english ? 'Sign in' : 'Accedi';
             $accountHtml = '<a class="nav-account" href="login.php?lang=' . $lang . '">' . $accLabel . '</a>';
@@ -266,25 +250,5 @@ final class Http
             . '</nav>'
             . '</div>'
             . '</header>';
-    }
-
-    public static function renderCookieBanner(string $pageHref, string $lang): string
-    {
-        if (self::hasConsent()) {
-            return '';
-        }
-        $english = $lang === 'en';
-        $sep = str_contains($pageHref, '?') ? '&' : '?';
-        $label = $english ? 'Cookie notice' : 'Informativa cookie';
-        $text = $english
-            ? '<strong>Essential cookies only:</strong> this site uses strictly technical cookies for security and preferences, with zero tracking or profiling.'
-            : '<strong>Cookie tecnici:</strong> questo sito utilizza esclusivamente cookie tecnici essenziali per sicurezza e preferenze, senza tracciamento né profilazione.';
-        $accept = $english ? 'Accept' : 'Accetta';
-        return '<aside class="cookie-banner" role="dialog" aria-label="' . $label . '">'
-            . '<p>' . $text . '</p>'
-            . '<div class="cookie-actions">'
-            . '<a class="cookie-more" href="cookie-policy.php?lang=' . $lang . '">Cookie Policy</a>'
-            . '<a class="cookie-accept" href="' . self::escape($pageHref . $sep . 'consent=accept&lang=' . $lang) . '">' . $accept . '</a>'
-            . '</div></aside>';
     }
 }

@@ -1,71 +1,59 @@
 # Birdesk & SmartAssist
 
-Open-source Windows remote desktop support suite, ticketing workflow, and local repair-shop workspace engineered by **[BISPED](https://bisped.net/)** (`bisp&d s.r.l.`).
+[Scarica per Windows](https://rd.bisped.net/#downloads) · [Manuale per il negozio](docs/MANUALE.md) · [Assistenza BISPED](https://bisped.net/teleassistenza)
 
-Originally built to unify real-world front-desk ticketing, customer management, and remote support across **20,000+ customer workflows**, the complete source code and Windows builds are released freely to the community under **AGPL-3.0** and **MIT** licenses.
+Birdesk connects technicians to Windows PCs. SmartAssist helps repair shops manage customers, repairs and remote sessions. Both are open source and developed by [BISPED](https://bisped.net/).
 
-- **Official Download Portal:** https://rd.bisped.net/
-- **GitHub Releases (Fast Mirror):** https://github.com/bispednet/birdesk/releases
-- **BISPED Website & Support Service:** https://bisped.net/ · https://bisped.net/teleassistenza
-- **Privacy & Legal:** [PRIVACY.md](PRIVACY.md) · [Privacy Policy](https://rd.bisped.net/privacy.php?lang=en) · [Cookie Policy](https://rd.bisped.net/cookie-policy.php?lang=en) · [Terms of Use](https://rd.bisped.net/terms.php?lang=en)
+## Windows downloads
 
----
+[Download for Windows x64](https://rd.bisped.net/?lang=en#downloads) · [All releases](https://github.com/bispednet/birdesk/releases) · [Changelog (IT)](CHANGELOG.md)
 
-## Products Included
-
-| Product | Package | Purpose |
+| What you need | Choose | First step |
 |---|---|---|
-| **Birdesk Lite** | `birdesk-lite-<version>-windows-x64*.exe` | Lightweight incoming-only support client for end users; requires explicit one-time approval per session |
-| **Birdesk Technician** | `birdesk-technician-<version>-windows-x64*.exe` | Operator desktop console with remote control, clipboard/file transfer, smart display auto-fit, and integrated SmartAssist access |
-| **SmartAssist** | `SmartAssist-Setup-<version>-windows-x64*.exe` | Repair-shop management and ticketing with the complete Technician console in the coordinated Windows installer |
-| **Birdesk Server** | `BirdeskServer-Setup-<version>-windows-x64*.exe` / Linux bundle | Optional self-hosted rendezvous, encrypted relay, and integrated portal backend |
+| Get remote support | **Birdesk Lite** | Open the file without installing it. Share your ID and one-time password only with the technician you contacted. |
+| Assist a customer | **Birdesk Technician** | Enter the customer's ID to connect. The console also supports file transfer and an address book. |
+| Manage a repair shop | **SmartAssist** | Install it on the PC that hosts the shop's data. It includes Technician. For a shop already on your network, connect to its server through Technician. |
 
-> **Privacy by Design:** Zero analytics, zero behavioral telemetry, and no cloud customer database locks. Remote sessions are encrypted end-to-end (`libsodium`) and initiated only when the end user shares their session ID and temporary password.
+If a download fails, choose **Mirror** under the same product when available. It provides the same file. Before updating SmartAssist, [back up the shop archive](docs/MANUALE.md#esportare-un-archivio).
 
----
+For self-hosting, [Birdesk Server](docs/INSTALLAZIONE.md) provides the connection service, relay and integrated portal on Windows or Linux.
 
-## Quick Start (Building from Source)
+## Build from source
 
-Pre-built Windows installers and portable executables are available directly from [rd.bisped.net](https://rd.bisped.net/) and [GitHub Releases](https://github.com/bispednet/birdesk/releases). Development tools are only required when compiling from source.
+See [build prerequisites](docs/BUILD.md) for the toolchain versions and signing configuration.
 
-### Windows x64 (All Downloadable Products)
+### Windows x64
 
-From a Visual Studio 2022 **Developer PowerShell x64** prompt:
+Run these commands in Visual Studio 2022 Developer PowerShell x64 to build Lite, Technician and the SmartAssist installer with Technician included.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-downloads.ps1 -Check
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-downloads.ps1 -Mode Development -Jobs 4
 ```
 
-To build only the Windows installers (`SmartAssist` and/or `BirdeskServer`):
+For separate SmartAssist and Birdesk Server installers, use the server build. It requires a signing configuration in Production mode. To bundle Technician, provide the matching executable and SHA-256 or use the coordinated build above.
 
 ```powershell
 powershell -NoProfile -File scripts/build-server.ps1 -Mode Production -Product All
 ```
 
-### Linux (Self-Hosted Server / Relay)
+### Linux server and relay
 
-```sh
+```bash
+source scripts/host-env.sh
 bash scripts/build-native-server.sh --check
 bash scripts/build-native-server.sh --output dist/server/birdesk-native-local
 ```
 
-See [docs/BUILD.md](docs/BUILD.md) for exact toolchain pins (Rust 1.100.1, Flutter 3.24.5, Node 24, Python 3.11+, LLVM 15, vcpkg, Inno Setup 6.3+).
+## Verify a download
 
----
-
-## Code Signing & Security Policy
-
-Check each Windows download for its signing status. `UNSIGNED-DEVELOPMENT` marks a test build. Compare its SHA-256 with the published digest and check the publisher separately in Windows.
+Check the publisher and signature status under **Properties → Digital Signatures** in Windows. Compare the file's SHA-256 with the value under **Details** for the same product and version on the download page. Files marked `UNSIGNED-DEVELOPMENT` are for testing.
 
 Production builds use Windows Authenticode. The coordinated Windows previews use Microsoft Artifact Signing with RFC 3161 timestamps. The build scripts also support the Windows certificate store or a PFX supplied to the build process.
 
-- **Signing Policy & Team Roles:** [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)
-- **Privacy Policy (EN / IT):** [PRIVACY.md](PRIVACY.md) · https://rd.bisped.net/privacy.php?lang=en
+[Signing policy](CODE_SIGNING_POLICY.md) · [Data handling](PRIVACY.md) · [Privacy](https://rd.bisped.net/privacy.php?lang=en) · [Cookies](https://rd.bisped.net/cookie-policy.php?lang=en) · [Terms of use](https://rd.bisped.net/terms.php?lang=en)
 
----
-
-## Repository Structure
+## Repository structure
 
 | Path | Contents |
 |---|---|
@@ -77,25 +65,17 @@ Production builds use Windows Authenticode. The coordinated Windows previews use
 | `distribution/bisped-downloads/` | Standalone PHP 8.2+ download catalog portal for `rd.bisped.net` |
 | `scripts/` | Build orchestration, verification suites, backup, and packaging tools |
 | `tests/`, `clients/policy/` | Automated unit, integration, and security policy test suites |
-| `docs/` | Detailed technical, build, hosting, and Italian operator manuals |
+| `docs/` | Build, hosting and operator guides in Italian |
 
 Operational backups, customer data, TLS certificates, and build caches live strictly outside source control and public archives (`private/`, `runtime/`).
 
----
+## Documentazione in italiano
 
-## Documentation Index
-
-- [docs/BUILD.md](docs/BUILD.md) — Toolchain prerequisites and Windows/Linux build commands (IT)
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Internal architecture, database separation, and security model (IT)
-- [docs/INSTALLAZIONE.md](docs/INSTALLAZIONE.md) — Server & Windows shop installation guide (IT)
-- [docs/MANUALE.md](docs/MANUALE.md) — Operator user guide for SmartAssist & Birdesk (IT)
-- [docs/MANUTENZIONE.md](docs/MANUTENZIONE.md) — Upgrades, verified backups, and recovery (IT)
-- [docs/COLLAUDO.md](docs/COLLAUDO.md) — Automated verification suites and manual acceptance checklist (IT)
-- [docs/HOSTING.md](docs/HOSTING.md) — Public relay & download portal host reference (IT)
-- [distribution/bisped-downloads/README.md](distribution/bisped-downloads/README.md) — PHP download catalog module documentation (IT/EN)
-
----
+- **Banco** · [Manuale SmartAssist](docs/MANUALE.md) · [Epson e Danea](docs/CASSA-EPSON.md) · [Backup e copie USB](docs/BACKUP-SMARTASSIST.md)
+- **Teleassistenza** · [Birdesk su Windows](docs/BIRDESK-WINDOWS.md) · [Rubrica del negozio](docs/RUBRICA-NEGOZIO.md)
+- **Sistemi** · [Installazione](docs/INSTALLAZIONE.md) · [Manutenzione e ripristino](docs/MANUTENZIONE.md) · [Hosting](docs/HOSTING.md) · [Sito download](distribution/bisped-downloads/README.md)
+- **Sviluppo** · [Architettura](docs/ARCHITECTURE.md) · [Compilazione](docs/BUILD.md) · [Collaudo](docs/COLLAUDO.md)
 
 ## Licenses
 
-The remote desktop core derived from RustDesk and products incorporating it remain licensed under **AGPL-3.0** (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)). Independent tooling, installer wrappers, and the PHP download portal are **MIT**-licensed (see [`licenses/MIT.txt`](licenses/MIT.txt) and [`docs/LICENZE.md`](docs/LICENZE.md)). Promotional upstream links and external telemetry have been removed while preserving all required upstream attributions.
+The RustDesk-derived remote desktop core and products incorporating it are licensed under **AGPL-3.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Independent tooling, installer wrappers and the PHP download site use the [MIT license](licenses/MIT.txt). See [component licenses](docs/LICENZE.md) for details.

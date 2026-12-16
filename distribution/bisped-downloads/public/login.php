@@ -14,8 +14,6 @@ use Bisped\Downloads\Http;
 use Bisped\Downloads\Mailer;
 
 Http::portalHeaders();
-if (Http::handleTheme('login.php')) { return; }
-if (Http::handleConsent('login.php')) { return; }
 
 $lang = Http::language();
 $english = $lang === 'en';
@@ -36,6 +34,12 @@ if ($desktopPort === 0 || $desktopNonce === '') {
 }
 
 $mode = ($_REQUEST['mode'] ?? 'login') === 'register' ? 'register' : 'login';
+$pageParams = $mode === 'register' ? ['mode' => 'register'] : [];
+if ($desktopPort > 0) {
+    $pageParams += ['desktop_port' => $desktopPort, 'desktop_nonce' => $desktopNonce];
+}
+$pageHref = 'login.php' . ($pageParams ? '?' . http_build_query($pageParams, '', '&', PHP_QUERY_RFC3986) : '');
+if (Http::handleTheme($pageHref)) { return; }
 $errorMsg = '';
 
 try {
@@ -69,8 +73,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && ($_GET['provider'] ?? '')
         return;
     }
     $errorMsg = $t(
-        'Accesso Google non ancora configurato su questo server: utilizza email e password.',
-        'Google Sign-In is not configured on this server yet: please use email and password.'
+        'Google non è disponibile. Accedi con email e password.',
+        'Google sign-in is unavailable. Use your email and password.'
     );
 }
 
@@ -101,13 +105,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
         header('Location: account.php?lang=' . $lang, true, 303);
         return;
-    } catch (AccountException $e) {
-        $errorMsg = match ($e->getMessage()) {
-            'email_already_registered' => $t('Questa email è già registrata.', 'This email is already registered.'),
-            'invalid_email' => $t('Inserisci un indirizzo email valido.', 'Please enter a valid email address.'),
-            'invalid_password_length' => $t('La password deve avere almeno 8 caratteri.', 'Password must be at least 8 characters long.'),
+    } catch (AccountException $err) {
+        $errorMsg = match ($err->getMessage()) {
+            'email_already_registered' => $t('Email già registrata. Scegli «Accedi».', 'Email already registered. Choose “Sign in”.'),
+            'invalid_email' => $t('Inserisci un indirizzo email valido.', 'Enter a valid email address.'),
+            'invalid_password_length' => $t('Controlla la lunghezza della password. Usa almeno 8 caratteri.', 'Check the password length. Use at least 8 characters.'),
             'invalid_credentials' => $t('Email o password non corretti.', 'Invalid email or password.'),
-            default => $t('Accesso non riuscito.', 'Sign-in failed.'),
+            default => $t('Operazione non riuscita. Riprova.', 'Something went wrong. Try again.'),
         };
     }
 }
@@ -116,14 +120,14 @@ $selfQuery = '?lang=' . $lang
     . ($desktopPort > 0 ? '&desktop_port=' . $desktopPort . '&desktop_nonce=' . rawurlencode($desktopNonce) : '');
 $googleHref = 'login.php?provider=google&lang=' . $lang
     . ($desktopPort > 0 ? '&desktop_port=' . $desktopPort . '&desktop_nonce=' . rawurlencode($desktopNonce) : '');
-$pageTitle = $t('BIRDESK · Accedi al tuo account', 'BIRDESK · Sign in');
+$heading = $mode === 'register' ? $t('Crea un account Birdesk', 'Create a Birdesk account') : $t('Accedi a Birdesk', 'Sign in to Birdesk');
 ?>
 <!doctype html>
 <html lang="<?= $lang ?>"<?= $theme !== 'system' ? ' data-theme="' . $e($theme) . '"' : '' ?>>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?= $e($pageTitle) ?></title>
+  <title><?= $e($heading) ?></title>
   <meta name="theme-color" content="#d71124">
   <link rel="icon" href="assets/birdesk-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/styles.css?v=<?= (int) filemtime(__DIR__ . '/assets/styles.css') ?>">
@@ -132,36 +136,26 @@ $pageTitle = $t('BIRDESK · Accedi al tuo account', 'BIRDESK · Sign in');
 </head>
 <body>
   <main class="shell">
-    <?= Http::renderTopbar('login.php', $lang, [
+    <?= Http::renderTopbar($pageHref, $lang, [
         ['href' => './?lang=' . $lang . '#come-funziona', 'label' => $t('Come funziona', 'How it works')],
-        ['href' => './?lang=' . $lang . '#prodotto', 'label' => $t('Il prodotto', 'The suite')],
-        ['href' => './?lang=' . $lang . '#downloads', 'label' => 'Download', 'class' => 'nav-download'],
+        ['href' => './?lang=' . $lang . '#downloads', 'label' => $t('Download', 'Downloads'), 'class' => 'nav-download'],
     ]) ?>
 
     <section class="auth-wrap" aria-labelledby="auth-title">
       <div class="card auth-card">
-        <p class="eyebrow">BIRDESK ACCOUNT</p>
-        <h1 id="auth-title" class="portal-h1">
-          <?= $mode === 'register'
-              ? $t('Crea il tuo account', 'Create your account')
-              : $t('Accedi a Birdesk', 'Sign in to Birdesk') ?>
-        </h1>
+        <h1 id="auth-title" class="portal-h1"><?= $e($heading) ?></h1>
         <p class="portal-sub">
           <?= $desktopPort > 0
-              ? $t('Accedi per collegare e sincronizzare la rubrica su Birdesk Technician.', 'Sign in to link and sync your address book with Birdesk Technician.')
-              : $t('Gestisci la rubrica centralizzata dei tuoi PC e le notifiche email.', 'Manage your centralized device address book and email notifications.') ?>
+              ? $t('Collega questo PC alla rubrica di Birdesk Technician.', 'Link this PC to your Birdesk Technician address book.')
+              : $t('Gestisci la rubrica di Birdesk Technician.', 'Manage your Birdesk Technician address book.') ?>
         </p>
-
-        <div class="auth-tabs" role="tablist">
-          <a class="<?= $mode === 'login' ? 'is-active' : '' ?>" href="login.php<?= $e($selfQuery . '&mode=login') ?>"><?= $t('Accedi', 'Sign in') ?></a>
-          <a class="<?= $mode === 'register' ? 'is-active' : '' ?>" href="login.php<?= $e($selfQuery . '&mode=register') ?>"><?= $t('Registrati', 'Create account') ?></a>
-        </div>
 
         <?php if ($errorMsg !== ''): ?>
           <div class="alert" role="alert"><?= $e($errorMsg) ?></div>
         <?php endif; ?>
 
-        <a class="btn-google<?= $config->googleEnabled() ? '' : ' is-disabled' ?>" href="<?= $e($googleHref) ?>">
+        <?php if ($config->googleEnabled()): ?>
+        <a class="btn-google" href="<?= $e($googleHref) ?>">
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.26-.96 2.33-2.04 3.04l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.72-.06-1.42-.18-2.08H12z"/>
             <path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.44l-3.3-2.56c-.9.6-2.05.96-3.32.96-2.55 0-4.72-1.72-5.49-4.04l-3.4 2.62C4.76 19.81 8.11 22 12 22z"/>
@@ -171,12 +165,13 @@ $pageTitle = $t('BIRDESK · Accedi al tuo account', 'BIRDESK · Sign in');
           <span><?= $t('Continua con Google', 'Continue with Google') ?></span>
         </a>
 
-        <div class="auth-divider"><?= $t('oppure con email', 'or with email') ?></div>
+        <div class="auth-divider"><?= $t('oppure', 'or') ?></div>
+        <?php endif; ?>
 
         <form method="post" action="login.php<?= $e($selfQuery . '&mode=' . $mode) ?>">
           <?php if ($mode === 'register'): ?>
             <div class="field">
-              <label for="f-name"><?= $t('Nome o ragione sociale', 'Name') ?></label>
+              <label for="f-name"><?= $t('Nome o azienda (facoltativo)', 'Name or company (optional)') ?></label>
               <input id="f-name" name="display_name" type="text" maxlength="80" autocomplete="name" value="<?= $e((string) ($_POST['display_name'] ?? '')) ?>">
             </div>
           <?php endif; ?>
@@ -185,24 +180,32 @@ $pageTitle = $t('BIRDESK · Accedi al tuo account', 'BIRDESK · Sign in');
             <input id="f-email" name="email" type="email" required maxlength="190" autocomplete="email" value="<?= $e((string) ($_POST['email'] ?? '')) ?>">
           </div>
           <div class="field">
-            <label for="f-pw">Password</label>
+            <label for="f-pw"><?= $mode === 'register' ? $t('Password (almeno 8 caratteri)', 'Password (at least 8 characters)') : 'Password' ?></label>
             <input id="f-pw" name="password" type="password" required minlength="8" maxlength="128" autocomplete="<?= $mode === 'register' ? 'new-password' : 'current-password' ?>">
           </div>
           <button class="button btn-full" type="submit">
             <?= $mode === 'register' ? $t('Crea account', 'Create account') : $t('Accedi', 'Sign in') ?>
           </button>
         </form>
+        <p class="auth-switch">
+          <?php if ($mode === 'register'): ?>
+            <?= $t('Hai già un account?', 'Already have an account?') ?>
+            <a href="login.php<?= $e($selfQuery . '&mode=login') ?>"><?= $t('Accedi', 'Sign in') ?></a>
+          <?php else: ?>
+            <?= $t('Non hai un account?', 'New to Birdesk?') ?>
+            <a href="login.php<?= $e($selfQuery . '&mode=register') ?>"><?= $t('Registrati', 'Create an account') ?></a>
+          <?php endif; ?>
+        </p>
       </div>
     </section>
 
     <footer class="site-footer">
       <div class="footer-legal">
         <span>&copy; 2026 bisp&amp;d s.r.l. · REA LI-138175 · PEC bisped@pec.it</span>
-        <span><a href="./?lang=<?= $lang ?>">Home</a> · <a href="privacy.php?lang=<?= $lang ?>">Privacy</a> · <a href="cookie-policy.php?lang=<?= $lang ?>">Cookie</a></span>
+        <span><a href="./?lang=<?= $lang ?>">Home</a> · <a href="terms.php?lang=<?= $lang ?>"><?= $t('Termini', 'Terms') ?></a> · <a href="privacy.php?lang=<?= $lang ?>">Privacy</a> · <a href="cookie-policy.php?lang=<?= $lang ?>"><?= $t('Cookie', 'Cookies') ?></a></span>
       </div>
     </footer>
   </main>
 
-  <?= Http::renderCookieBanner('login.php', $lang) ?>
 </body>
 </html>

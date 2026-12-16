@@ -101,9 +101,13 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertIn("Scarica Birdesk Lite", text)
         self.assertIn("https://github.com/bispednet/birdesk", text)
         self.assertIn("https://bisped.net/", text)
-        self.assertIn("20.000", text)
-        self.assertNotIn("Piombino", text)
-        self.assertIn("class=\"connection\"", text)
+        self.assertNotIn("20.000", text)
+        self.assertIn('id="come-funziona"', text)
+        self.assertIn('id="downloads"', text)
+        self.assertIn('id="prodotto"', text)
+        self.assertIn('solo al tecnico che hai contattato', text)
+        self.assertIn("docs/BIRDESK-WINDOWS.md", text)
+        self.assertIn("docs/MANUALE.md", text)
         self.assertIn("birdesk-wordmark.svg", text)
         self.assertIn("birdesk-wordmark-dark.svg", text)
         self.assertIn("theme-btn theme-to-dark", text)
@@ -116,7 +120,10 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertIn("privacy.php", text)
         self.assertIn("cookie-policy.php", text)
         self.assertIn("terms.php", text)
-        self.assertIn("cookie-banner", text)
+        self.assertNotIn("cookie-banner", text)
+        self.assertNotIn("download-alternative", text)
+        self.assertNotIn("Set-Cookie", headers)
+        self.assertIn("no-transform", headers["Cache-Control"])
         self.assertIn(hashlib.sha256(self.binary).hexdigest(), text)
         self.assertNotIn(self.fixture["source_id"], text)
         self.assertNotIn("Scarica i sorgenti", text)
@@ -128,7 +135,7 @@ class DownloadHTTPTests(unittest.TestCase):
         _, _, english = self.request("index.php?lang=en")
         self.assertIn(b'<html lang="en">', english)
         self.assertIn(b"Download Birdesk Lite", english)
-        self.assertNotIn(b"Piombino", english)
+        self.assertIn(b"only with the technician you contacted", english)
         _, _, css_body = self.request("assets/styles.css")
         self.assertIn(b"prefers-color-scheme:dark", css_body)
         _, _, dark_svg = self.request("assets/birdesk-wordmark-dark.svg")
@@ -153,7 +160,10 @@ class DownloadHTTPTests(unittest.TestCase):
             self.assertIn(("download.php?id=" + self.fixture[key]).encode(), body)
             status, _, downloaded = self.request("download.php?id=" + self.fixture[key])
             self.assertEqual((status, downloaded), (200, self.binary))
-        self.assertIn(b"ticketing", body)
+        self.assertEqual(body.count(b'>Scarica</a>'), 3)
+        self.assertEqual(body.count(b'<details class="details">'), 3)
+        self.assertLess(body.index(b'itemprop="name">Birdesk Lite'), body.index(b'itemprop="name">Birdesk Technician'))
+        self.assertLess(body.index(b'itemprop="name">Birdesk Technician'), body.index(b'itemprop="name">SmartAssist'))
         self.assertIn(b"Anteprima", body)
         self.assertIn(b"Include Birdesk Technician", body)
         self.assertNotIn(b"scarica anche Birdesk Technician", body)
@@ -162,13 +172,13 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertIn(b"Eseguibile senza firma digitale", body)
         self.assertNotIn(b"Nessun dato cliente incluso", body)
         _, _, english = self.request("index.php?lang=en")
-        self.assertIn(b"ticketing", english)
+        self.assertEqual(english.count(b'>Download</a>'), 3)
         self.assertIn(b"Includes Birdesk Technician", english)
         self.assertNotIn(b"download Birdesk Technician separately", english)
-        self.assertIn(b"20,000", english)
-        self.assertIn(b"Release Candidate", english)
+        self.assertNotIn(b"20,000", english)
+        self.assertIn(b"Preview", english)
         self.assertIn(b"Unsigned executable", english)
-        self.assertIn(b"Windows digital signature present", english)
+        self.assertIn(b"Digitally signed for Windows", english)
         self.assertNotIn(b"SignPath", english)
         self.assertNotIn(b"No customer data included", english)
 
@@ -196,10 +206,18 @@ class DownloadHTTPTests(unittest.TestCase):
         status, headers, body = self.request()
         self.assertEqual(status, 200)
         self.assertEqual(body.count(url), 2)  # hero + card
-        self.assertIn(b"Scarica dal server BISPED", body)
+        self.assertEqual(body.count(b'>Mirror</a>'), 2)
+        self.assertEqual(body.count(b'>Scarica</a>'), 3)
+        self.assertIn(b'aria-label="Mirror \xc2\xb7 Birdesk Lite x64 2.0.0-rc.22"', body)
+        self.assertNotIn(b"Scarica da GitHub", body)
+        self.assertNotIn(b"Scarica dal server", body)
         self.assertIn(b"Anteprima", body)
         self.assertNotIn(b"/releases/download/v1.0.0/store.exe", body)  # unsigned preview
-        self.assertIn(b"Download from BISPED", self.request("index.php?lang=en")[2])
+        english = self.request("index.php?lang=en")[2]
+        self.assertEqual(english.count(b'>Mirror</a>'), 2)
+        self.assertEqual(english.count(b'>Download</a>'), 3)
+        self.assertNotIn(b"Download from", english)
+        self.assertIn((lite["id"] + "&amp;lang=en").encode(), english)
         self.assertEqual(headers["Referrer-Policy"], "no-referrer")
         self.assertNotIn("Cloudflare-CDN-Cache-Control", headers)
         local = "download.php?id=" + lite["id"]
@@ -332,14 +350,12 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"1.1.0", body)
 
-    def test_legal_pages_cookie_consent_and_seo_files(self) -> None:
-        # Cookie acceptance flow sets HttpOnly technical cookie and suppresses banner.
-        consent_status, consent_headers, _ = self.request("index.php?consent=accept")
-        self.assertEqual(consent_status, 303)
-        self.assertIn("birdesk_consent=1", consent_headers.get("Set-Cookie", ""))
-        status_accepted, _, body_accepted = self.request("index.php", headers={"Cookie": "birdesk_consent=1"})
-        self.assertEqual(status_accepted, 200)
-        self.assertNotIn(b"cookie-banner", body_accepted)
+    def test_legal_pages_technical_cookies_and_seo_files(self) -> None:
+        # Old links should no longer set an acknowledgement cookie.
+        status, headers, body = self.request("index.php?consent=accept")
+        self.assertEqual(status, 200)
+        self.assertNotIn("Set-Cookie", headers)
+        self.assertNotIn(b"cookie-banner", body)
 
         # Icon-only Sun/Moon toggle sets birdesk_theme cookie and emits data-theme attribute.
         theme_status, theme_headers, _ = self.request("index.php?theme=dark")
@@ -350,9 +366,9 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertIn(b'data-theme="dark"', dark_body)
 
         for page, it_marker, en_marker in (
-            ("privacy.php", "Informativa sulla Privacy", "Privacy Policy"),
-            ("cookie-policy.php", "Cookie Policy", "Strictly Essential Technical Cookies Only"),
-            ("terms.php", "Termini d’uso e Licenze", "Terms of Use & Licensing"),
+            ("privacy.php", "Informativa sulla privacy", "Privacy notice"),
+            ("cookie-policy.php", "Informativa sui cookie", "Cookie notice"),
+            ("terms.php", "Termini d’uso e licenze", "Terms of use and licences"),
         ):
             status, headers, body = self.request(page)
             self.assertEqual(status, 200, page)
@@ -360,6 +376,8 @@ class DownloadHTTPTests(unittest.TestCase):
             self.assertIn('<html lang="it">', text)
             self.assertIn(it_marker, text)
             self.assertIn("REA LI-138175", text)
+            self.assertNotIn("Set-Cookie", headers)
+            self.assertNotIn("cookie-banner", text)
             self.assertNotIn("data_included", text)
             self.assertNotIn("<script", text.lower())
             self.assertIn("no-store", headers["Cache-Control"])
@@ -376,10 +394,7 @@ class DownloadHTTPTests(unittest.TestCase):
             self.assertEqual(post_headers["Allow"], "GET, HEAD")
 
         _, _, priv_body = self.request("privacy.php?lang=en")
-        self.assertIn(
-            b"This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.",
-            priv_body,
-        )
+        self.assertIn(b"SmartAssist checks for updates", priv_body)
         robots_status, _, robots_body = self.request("robots.txt")
         self.assertEqual(robots_status, 200)
         self.assertIn(b"Sitemap: https://rd.bisped.net/sitemap.xml", robots_body)
@@ -396,6 +411,24 @@ class DownloadHTTPTests(unittest.TestCase):
         result = subprocess.run([PHP, "-r", code, str(MODULE / "src/Catalog.php"), encoded], capture_output=True, check=True)
         self.assertEqual(result.stdout, canonical)
         self.assertEqual(hashlib.sha256(result.stdout).digest(), hashlib.sha256(canonical).digest())
+
+    def test_portal_preserves_registration_and_displays_form_errors(self) -> None:
+        page = "login.php?mode=register&lang=en"
+        status, _, body = self.request(page)
+        self.assertEqual(status, 200)
+        self.assertIn(b'login.php?mode=register&amp;lang=it', body)
+        self.assertIn(b'login.php?mode=register&amp;theme=dark&amp;lang=en', body)
+        status, headers, _ = self.request(page + "&theme=dark")
+        self.assertEqual(status, 303)
+        self.assertEqual(headers["Location"], page)
+        for lang in ("it", "en"):
+            status, _, body = self.request(
+                "login.php?lang=" + lang, "POST",
+                {"Content-Type": "application/x-www-form-urlencoded"}, b"email=&password=",
+            )
+            self.assertEqual(status, 200)
+            self.assertIn(b'role="alert"', body)
+            self.assertIn(b'autocomplete="current-password"', body)
 
     def test_latest_api_and_account_addressbook_lifecycle(self) -> None:
         # 1. api/latest.php returns verified catalog metadata per edition
@@ -416,7 +449,8 @@ class DownloadHTTPTests(unittest.TestCase):
 
         st_login, hdr_login, login_body = self.request("login.php?lang=it")
         self.assertEqual(st_login, 200)
-        self.assertIn(b"Continua con Google", login_body)
+        self.assertNotIn(b"provider=google", login_body)  # disabled in the fixture
+        self.assertIn(b'type="email"', login_body)
         self.assertNotIn(b"<script", login_body.lower())
         self.assertNotIn(b"style=", login_body.lower())
 

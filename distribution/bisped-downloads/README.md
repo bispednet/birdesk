@@ -1,23 +1,35 @@
-# BIRDESK · Pagina prodotto e download / Product page and downloads
+# Sito download Birdesk
 
-Modulo PHP indipendente con presentazione di BIRDESK Lite, Technician e del gestionale SmartAssist, istruzioni per ricevere assistenza, informativa privacy (`privacy.php`), file SEO (`robots.txt`, `sitemap.xml`, `assets/og-preview.png`) e download in italiano e inglese. Può essere servito alla radice di un sottodominio, come `rd.bisped.net`, oppure sotto `/assistenza/`. Legge un catalogo locale firmato a ogni richiesta e mostra automaticamente la versione più recente per ciascun prodotto, piattaforma e architettura.
+[Scarica per Windows](https://rd.bisped.net/#downloads) · [Guida a Birdesk](../../docs/BIRDESK-WINDOWS.md) · [Manuale SmartAssist](../../docs/MANUALE.md) · [English](#english)
 
-Il modulo non contiene eseguibili pronti, chiavi o credenziali reali. Il catalogo stabile richiede eseguibili firmati; il canale esplicito `preview` ammette build non firmate, indicate come tali nella pagina. Il gestionale richiede la dichiarazione `data_included: false`. Firma del catalogo, firma Authenticode e collaudo Windows restano verifiche distinte.
+**Scarica** avvia il download del prodotto scelto. Se il trasferimento non parte, prova **Mirror** nella stessa scheda, quando disponibile. Le due copie hanno lo stesso nome, la stessa versione e la stessa impronta SHA-256. Per verificare un file, apri **Dettagli**.
+
+## Come viene scelto il download
+
+Il modulo PHP legge il catalogo locale firmato e mostra l’ultima versione di ciascun prodotto per piattaforma e architettura. Il visitatore può scegliere italiano o inglese. Per scaricare non serve un account.
+
+| Stato alla richiesta della pagina | Scarica | Mirror |
+| --- | --- | --- |
+| Copia GitHub verificata per questa versione | GitHub Releases | Server BISPED |
+| Copia assente, non valida, sospesa o scaduta | Server BISPED | Nascosto |
+| Catalogo locale assente o non valido | Pagina di errore HTTP 503 | Nascosto |
+
+Il sito sceglie la fonte quando genera la pagina. Se la connessione del visitatore si interrompe durante il trasferimento, il sito non avvia un secondo download. Gli [aggiornamenti desktop](#aggiornamenti-desktop) usano sempre il server BISPED.
 
 ## Installazione sul sito
 
-Servono PHP **8.2 o successivo a 64 bit**, estensioni `sodium`, `json` e `hash`, HTTPS già configurato sul sito e accesso alla configurazione del processo PHP. Non servono database, Composer, JavaScript o servizi esterni.
+Per il catalogo servono **PHP 8.2 o successivo a 64 bit**, le estensioni `sodium`, `json` e `hash`, HTTPS e accesso alla configurazione del processo PHP. I download funzionano senza JavaScript, database o servizi esterni. L’area account facoltativa richiede una configurazione separata e un database. Il modulo non contiene eseguibili pronti, chiavi o credenziali.
 
 | Percorso di esempio | Contenuto | Accesso |
 | --- | --- | --- |
-| `/srv/bisped-downloads/app/` | Questo modulo, compresa la cartella `src/` | Lettura per PHP; fuori dalla radice pubblica |
-| `/srv/bisped-downloads/config.php` | Copia compilata di `config.example.php` | Lettura per PHP; fuori dalla radice pubblica |
-| `/srv/bisped-downloads/releases/` | `manifest.json`, client e sorgenti | Lettura per PHP; scrittura solo per chi pubblica |
+| `/srv/bisped-downloads/app/` | Questo modulo, compresa la cartella `src/` | Privato, sola lettura per PHP |
+| `/srv/bisped-downloads/config.php` | Copia compilata di `config.example.php` | Privato, sola lettura per PHP |
+| `/srv/bisped-downloads/releases/` | `manifest.json`, client e sorgenti | Lettura per PHP, scrittura solo per chi pubblica |
 | `/var/www/bisped.net/assistenza/` | Solo il contenuto della cartella `public/` | Pubblico tramite HTTPS |
 
-1. Copia il modulo in una directory privata e il contenuto di `public/` nella radice web configurata (`rd.bisped.net` o `/assistenza/`). Conserva insieme `index.php`, `download.php`, `privacy.php`, `bootstrap.php`, `robots.txt`, `sitemap.xml` e `assets/`.
+1. Copia il modulo in una directory privata. Pubblica solo il contenuto di `public/`, comprese le sottocartelle, nella radice del sito o sotto `/assistenza/`. Se cambi dominio o percorso, verifica anche gli URL assoluti nelle pagine, in `robots.txt` e in `sitemap.xml`.
 2. Copia `config.example.php` fuori dalla radice pubblica. Imposta `storage_dir` con il percorso assoluto del catalogo e `public_key` con la chiave pubblica Ed25519 Base64 del rilascio. **La chiave privata resta sulla macchina di pubblicazione.**
-3. Rendi disponibili al processo PHP queste due variabili d'ambiente:
+3. Configura le variabili d’ambiente del processo PHP.
 
    ```text
    BISPED_DOWNLOADS_APP=/srv/bisped-downloads/app
@@ -25,22 +37,20 @@ Servono PHP **8.2 o successivo a 64 bit**, estensioni `sodium`, `json` e `hash`,
    ```
 
    Con PHP-FPM si impostano nel pool del sito, ad esempio `env[BISPED_DOWNLOADS_CONFIG] = /srv/bisped-downloads/config.php`. Il gestore dell'hosting deve consentire queste variabili. Se il virtual host serve direttamente la cartella `public/` originale, `BISPED_DOWNLOADS_APP` può essere omessa.
-4. Assegna al processo PHP solo il permesso di lettura sui file privati e di attraversamento sulle directory. Il publisher crea directory `0750` e file `0640`: assegna il gruppo di lettura previsto dal tuo hosting senza dare al processo web il permesso di modificare il catalogo. Non esporre `releases/` tramite alias statici.
-5. Pubblica il primo catalogo con la procedura successiva. Poi apri `/assistenza/`, prova un download e confronta il digest SHA-256 mostrato con il file scaricato.
+4. Assegna al processo PHP solo la lettura dei file di configurazione e del catalogo e l’attraversamento delle directory. Lo strumento di pubblicazione crea directory `0750` e file `0640`. Usa il gruppo di lettura dell’hosting. Evita alias statici verso `releases/`.
+5. [Pubblica il catalogo](#pubblicazione-e-aggiornamento). Apri la pagina in entrambe le lingue (`?lang=it` e `?lang=en`). Scarica ogni pacchetto e confronta l’impronta SHA-256 con quella riportata nei dettagli.
 
-Per il menu del sito è sufficiente un collegamento dello stesso dominio:
+Per aggiungere la pagina al menu del sito, usa un collegamento al percorso scelto.
 
 ```html
 <a href="/assistenza/">Assistenza remota BISPED</a>
 ```
 
-Se esiste già una pagina Assistenza da conservare, installa i file pubblici in `/assistenza/download/` e usa quel percorso nel menu. I collegamenti interni al modulo sono relativi. La pagina completa può anche essere inserita in un iframe dello stesso dominio; l'inclusione PHP dentro un template esistente non è necessaria.
+Se mantieni una pagina Assistenza esistente, puoi usare `/assistenza/download/` o incorporare la pagina in un iframe della stessa origine.
 
 ## Pubblicazione e aggiornamento
 
-La macchina di pubblicazione richiede inoltre l’estensione PHP `zip` (`ZipArchive`), che non è necessaria al processo web. Il publisher di questo modulo è originale e indipendente. Legge il formato firmato `{payload, signature}` già prodotto dalla pipeline BIRDESK e aggiunge l'archivio dei sorgenti corrispondenti. Non importa codice della pipeline, non firma eseguibili e non esegue programmi esterni.
-
-Dalla cartella del modulo, sulla macchina di pubblicazione:
+Esegui il comando dalla cartella del modulo sulla macchina di pubblicazione. Qui serve anche l’estensione PHP `zip` (`ZipArchive`). Il processo web può farne a meno.
 
 ```sh
 php tools/publish.php \
@@ -52,43 +62,54 @@ php tools/publish.php \
   --output /private/bisped-catalogo
 ```
 
-`--release-id` seleziona **un solo rilascio** Lite, Technician o Store dal catalogo originale. `--key-file` è il file Base64 con seed Ed25519 di 32 byte della pipeline, con permessi `0600`; non è un file PEM. Il catalogo in ingresso deve essere firmato dalla chiave corrispondente. L'output JSON riporta esclusivamente ID pubblici, chiave pubblica e risultato.
+`--release-id` seleziona **un singolo pacchetto** Lite, Technician o SmartAssist (`store`). Ripeti l’operazione per gli altri prodotti. `--key-file` contiene il seed Ed25519 di 32 byte in Base64, con permessi `0600`. Il catalogo in ingresso deve essere firmato con la chiave corrispondente. L’output JSON riporta ID pubblici, chiave pubblica e risultato.
 
-Il publisher verifica firma, dichiarazione `code_signed`, dimensione e hash del client. La verifica Authenticode e il collaudo Windows restano responsabilità della pipeline che ha creato il catalogo originale: il modulo PHP non sostituisce quelle verifiche. La firma del catalogo attesta i metadati, mentre il sistema operativo verifica la firma dell'eseguibile.
+Lo strumento verifica la firma del catalogo, la dichiarazione `code_signed`, la dimensione e l’impronta del pacchetto. Il responsabile del rilascio verifica separatamente la firma Authenticode e il funzionamento su Windows.
 
-L'archivio sorgente deve contenere il **codice effettivamente corrispondente al client selezionato**, le istruzioni e gli strumenti necessari alla compilazione, le modifiche e le licenze applicabili. Accetta esclusivamente uno ZIP pubblico generato dalla procedura `scripts/package_source.py`: deve contenere `birdesk/SOURCE_MANIFEST.json` con schema 2 e `private_input_files` esattamente vuoto. Controlla indice, hash e dimensione di ogni membro senza estrarre file, le istruzioni di build e la licenza; rifiuta nomi pericolosi, collisioni di maiuscole/minuscole, link, database operativi e archivi cifrati. Un archivio dati clienti non può essere usato come sorgente. La verifica limita lo ZIP a 25.000 membri, 128 MiB per membro e 2 GiB complessivi decompressi. Non può provare che i sorgenti ricostruiscano quel preciso binario. Il responsabile del rilascio deve controllare questa corrispondenza. Il sorgente può avere una versione di distribuzione diversa dal componente compilato, purché lo contenga correttamente.
+### Archivio dei sorgenti
 
-La pubblicazione mantiene i rilasci esistenti e le loro associazioni ai sorgenti. ID e nomi dei file sono immutabili: un contenuto diverso richiede un nuovo ID e un nuovo nome. Ripetere lo stesso comando è innocuo. Un lock impedisce due scritture contemporanee; il manifest viene sostituito atomicamente solo dopo la copia e la verifica dei file. Non usare la directory di rilascio originale come output.
+- Genera lo ZIP pubblico con [`scripts/package_source.py`](../../scripts/package_source.py). Includi il codice del pacchetto, le modifiche, gli strumenti e le istruzioni di compilazione e le licenze. Escludi tutti gli archivi dei clienti.
+- Il file `birdesk/SOURCE_MANIFEST.json` deve avere schema 2 e lista `private_input_files` vuota. La verifica controlla indice, dimensione e hash di ogni voce senza estrarla, oltre a istruzioni e licenza. Rifiuta percorsi pericolosi, collisioni tra nomi che differiscono solo per maiuscole e minuscole, link, database operativi e archivi cifrati.
+- I limiti sono 25.000 voci, 128 MiB per voce e 2 GiB totali dopo la decompressione.
+- Verifica che il codice corrisponda al binario distribuito. Questa verifica spetta al responsabile del rilascio, anche quando il numero di versione del componente differisce da quello della suite.
 
-Per aggiornare il sito, trasferisci prima gli eventuali nuovi client e sorgenti nella directory privata del server. Trasferisci il nuovo manifest con un nome temporaneo e rinominalo in `manifest.json` **per ultimo, sullo stesso filesystem**. Non modificare file già pubblicati. La richiesta successiva alla pagina visualizzerà il nuovo catalogo, senza riavvio di PHP. Conserva i sorgenti finché i relativi binari sono distribuiti. Questa procedura non carica file sul sito automaticamente.
+### Attivazione
 
-Un catalogo assente o non valido restituisce HTTP 503; un catalogo valido senza rilasci mostra uno stato vuoto. Non vengono proposti file dimostrativi agli utenti.
+La pubblicazione mantiene i rilasci precedenti e i relativi sorgenti. Ripetere il comando con gli stessi file è sicuro. Se il contenuto cambia, assegna un nuovo ID e un nuovo nome. Usa una directory di destinazione distinta da quella di origine. Un blocco impedisce scritture simultanee e il manifest viene sostituito in modo atomico solo dopo la copia e la verifica dei file.
 
-## Contratto e protezioni
+1. Trasferisci i nuovi eseguibili e i loro sorgenti nella directory privata del server. Il comando di pubblicazione prepara solo i file locali. Conserva i file già pubblicati e i sorgenti finché distribuisci i relativi eseguibili.
+2. Copia il nuovo manifest con un nome temporaneo. **Per ultimo**, rinominalo in `manifest.json` sullo stesso filesystem. PHP legge il catalogo alla richiesta successiva, senza riavvio.
+3. Riscarica i pacchetti dal sito. Verifica versione, firma e SHA-256 di ciascuno, poi controlla che i link della versione precedente funzionino ancora.
 
-- Busta Ed25519 con `payload.schema = 1`, `payload.releases` e `payload.sources`. La firma copre il JSON canonico: chiavi ordinate, UTF-8, separatori compatti, array ordinati; i numeri del protocollo sono interi. È compatibile con il contratto BIRDESK esistente.
-- Ogni rilascio mantiene `id`, `edition` (`lite`, `technician`, `store`), `version`, `platform`, `architecture`, `file`, `sha256`, `size_bytes`, `published_at`, `code_signed`, e aggiunge `source_id`. Il canale predefinito `stable` richiede `code_signed: true`; `preview` conserva e mostra il reale stato di firma. Store richiede `data_included: false`.
-- Ogni sorgente contiene `id`, `file`, `sha256`, `size_bytes`, `published_at`, `license`. Il publisher usa `source-<SHA256>` come ID. La dichiarazione `AGPL-3.0` identifica i sorgenti del prodotto; le altre licenze restano incluse nell'archivio.
-- Sono pubblici i rilasci Windows Lite, Technician e Store esplicitamente registrati, con sorgenti associati e stato di firma verificabile. Gli ID non registrati non sono serviti. I file precedenti restano indirizzabili per ID; la pagina mostra il più recente per prodotto, piattaforma e architettura.
-- I download accettano esclusivamente un ID registrato. Nomi con percorsi, attraversamenti, percent-escape e link simbolici sono rifiutati. Configurazione e archivio devono essere fuori dalla radice pubblica.
-- Il digest SHA-256 completo viene controllato **prima** dell'invio, sullo stesso descrittore usato per il download. I dati sono letti a blocchi; memoria costante. `GET` e `HEAD` sono supportati, i download parziali/range no. Il limite è 2 GiB per file, 1 MiB per manifest e 200 rilasci/sorgenti.
-- La pagina, le API e le risposte di errore richiedono `no-store`. Per i soli binari firmati è possibile abilitare la cache Cloudflare. La generazione dei collegamenti avviene localmente e non contatta GitHub durante la navigazione.
-- Il web server deve servire PHP correttamente, usare HTTPS e mantenere il processo web senza permessi di scrittura su codice e catalogo. Per file grandi o traffico elevato, dimensiona timeout e limiti di richiesta del sito: ogni richiesta di download calcola l'hash completo. Il server PHP integrato è usato esclusivamente nei test.
+## Formato del catalogo e download locali
+
+Il catalogo usa una busta `{payload, signature}` con firma Ed25519. Il JSON canonico usa UTF-8, chiavi ordinate, separatori compatti e numeri interi. Conserva l’ordine degli elementi negli array.
+
+| Campo | Contenuto |
+| --- | --- |
+| `payload.schema` | `1` |
+| `payload.releases` | Fino a 200 voci con `id`, `edition` (`lite`, `technician`, `store`), `version`, `platform`, `architecture`, `file`, `sha256`, `size_bytes`, `published_at`, `code_signed`, `source_id`. SmartAssist richiede anche `data_included: false`. |
+| `payload.sources` | Fino a 200 voci con `id` (`source-<SHA256>`), `file`, `sha256`, `size_bytes`, `published_at`, `license`. La licenza `AGPL-3.0` identifica i sorgenti del prodotto. Le altre licenze restano incluse nell’archivio. |
+
+Il canale predefinito `stable` richiede `code_signed: true`. Il canale `preview` ammette anche anteprime senza firma, indicate come tali nella pagina. A parità di prodotto, piattaforma e architettura conta la data `published_at`.
+
+- `download.php` serve solo eseguibili identificati da un ID di rilascio registrato, incluse le versioni precedenti. Rifiuta ID sconosciuti, ID sorgente, percorsi e link simbolici.
+- Ogni richiesta `GET` o `HEAD` verifica il file completo **prima** dell’invio sullo stesso descrittore. Il server legge i dati a blocchi, senza supporto per richieste parziali. Prevedi timeout adeguati per i file grandi. I limiti sono 2 GiB per file e 1 MiB per manifest.
+- Mantieni HTTPS e assegna al processo web solo la lettura del codice e del catalogo. Usa il server PHP integrato solo nei test.
+- Pagina, API ed errori usano `no-store`. La cache Cloudflare è facoltativa per i soli eseguibili firmati. La pagina genera i collegamenti localmente senza interrogare GitHub durante la visita.
 
 ## Scaricare da GitHub Releases
 
-Il sito funziona subito con il catalogo locale firmato. Quando è disponibile una
-copia verificata su GitHub, il pulsante principale della relativa edizione
-scarica direttamente da GitHub. Il collegamento **Scarica dal server BISPED**
-offre lo stesso file agli utenti con GitHub bloccato o indisponibile. La sezione
-**SHA-256 e codice sorgente** mostra l'impronta del catalogo firmato.
-
 1. Pubblica i pacchetti Windows x64 firmati nel catalogo come di consueto.
-2. Su `bispednet/birdesk` prepara una bozza con tag `vVERSIONE` e allega gli
-   stessi eseguibili pubblici con i medesimi nomi. Contrassegna le versioni
-   `-rc.N` come anteprime. Pubblica solo dopo l'autorizzazione prevista per il
-   rilascio. È preferibile attivare le [release immutabili di GitHub](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
-   prima di pubblicare. Nessun archivio del gestionale va allegato.
+2. Dopo l’autorizzazione alla pubblicazione, per un’anteprima aggiorna
+   `.github/release-mirror.json` su `main` con versione, commit sorgente e
+   SHA-256 dei tre file. Il flusso **Publish verified Windows preview** scarica
+   gli eseguibili dal sito, verifica le impronte e crea la prerelease
+   `vVERSIONE` su `bispednet/birdesk`. In caso di pubblicazione manuale
+   allega gli stessi eseguibili con i medesimi nomi e contrassegna le versioni
+   `-rc.N` come anteprime. Scegli un solo metodo per versione. Valuta le
+   [release immutabili di GitHub](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+   prima di pubblicare. Non allegare archivi del gestionale.
 3. Esegui il controllo dalla cartella del modulo come utente proprietario
    del catalogo, con PHP CLI e l'estensione `curl`. Usa il percorso della
    configurazione privata del sito e la versione senza la `v` iniziale.
@@ -110,30 +131,24 @@ usa automaticamente BISPED fino al completamento della propria verifica.
 
 ### Release già pubblicate e modificabili
 
-Per una release modificabile serve l'opzione esplicita `--allow-mutable`. La
-prima verifica scarica tutti gli eseguibili. L'opzione `--refresh` ricontrolla
-gli identificativi e i digest tramite la sola API pubblica. Programma il
-rinnovo ogni 20 minuti sotto lo stesso utente e con la stessa configurazione.
+Per una release modificabile, `--allow-mutable` esegue la verifica iniziale e scarica gli eseguibili. I controlli successivi con `--refresh` confrontano identificativi e impronte tramite le API pubbliche e controllano la disponibilità di ciascun URL con una richiesta `HEAD`, senza riscaricare i file.
 
 ```sh
 php tools/verify-github.php 2.0.0-rc.23 --allow-mutable
 php tools/verify-github.php 2.0.0-rc.23 --refresh
 ```
 
-Esempio per il crontab dell'utente di pubblicazione su questo host
+Pianifica il controllo ogni 5 minuti nel crontab dell’utente di pubblicazione, con la stessa configurazione.
 
 ```cron
-*/20 * * * * cd /home/funoy/birdesk/distribution/bisped-downloads && BISPED_DOWNLOADS_CONFIG=/home/funoy/birdesk/private/downloads/config.php /usr/bin/php tools/verify-github.php 2.0.0-rc.23 --refresh >/dev/null
+*/5 * * * * cd /home/funoy/birdesk/distribution/bisped-downloads && BISPED_DOWNLOADS_CONFIG=/home/funoy/birdesk/private/downloads/config.php /usr/bin/php tools/verify-github.php 2.0.0-rc.23 --refresh >/dev/null
 ```
 
-Un errore impedisce il rinnovo. Trascorsa un'ora dall'ultimo controllo riuscito,
-la pagina mostra i soli link locali. Un allegato modificabile può cambiare
-tra due controlli. Se un file cambia, sospendi subito il mirror e verifica
-la firma digitale e il codice SHA-256 prima di attivarlo nuovamente.
-Per disattivarlo, interrompi il rinnovo e sposta il solo `github-mirror.json`
-fuori dal catalogo. Il ripiego locale è immediato alla successiva apertura
-della pagina. Il rinnovo richiede un indice preesistente. Aggiorna la versione
-nel crontab o disabilita il rinnovo quando passi a una release immutabile.
+- Se un controllo fallisce, le nuove richieste della pagina usano BISPED. Al primo controllo riuscito il pulsante principale torna a usare GitHub.
+- Se compare `mirror_pause_not_saved`, verifica lo stato dell’indice e i permessi di scrittura dell’utente di pubblicazione. Il sito potrebbe usare l’indice precedente fino alla scadenza.
+- Se il controllo pianificato smette di partire, l’indice scade un’ora dopo l’ultima verifica riuscita. Il sito torna ai download locali.
+- Se cambia un allegato, interrompi il rinnovo, sposta `github-mirror.json` fuori dal catalogo e verifica firma e SHA-256. Per riabilitare la copia ripeti il controllo iniziale. Il rinnovo da solo richiede un indice già verificato.
+- Per ogni nuova versione aggiorna il crontab. Se passi a una release immutabile, disattiva il rinnovo dopo aver verificato la nuova versione.
 
 ### Cache opzionale per i download diretti e gli aggiornamenti
 
@@ -181,22 +196,42 @@ Le suite richiedono anche l’estensione PHP `zip`. La seconda suite usa solo la
 
 ## Licenza
 
-Il codice e la documentazione originali contenuti in **questa directory** sono MIT; vedi `LICENSE`. I client e i sorgenti del prodotto distribuiti attraverso il modulo conservano le proprie licenze, tra cui AGPL-3.0. La licenza del modulo non cambia quella degli eseguibili, del server o delle dipendenze.
+Il codice e la documentazione originali di questa directory usano la [licenza MIT](LICENSE). Eseguibili, sorgenti del prodotto e dipendenze conservano le proprie licenze, tra cui AGPL-3.0.
 
 ---
 
 ## English
 
-This independent PHP module serves BIRDESK Lite, Technician and clean SmartAssist Store downloads. It reads a local, signed catalog on every request and displays the newest release for each product/platform/architecture. Stable releases require code signing. Explicit previews may be unsigned and show their signing status; Store releases must declare that no data is included. It requires PHP 8.2+ on a 64-bit platform with sodium, JSON and hash; no database, Composer, JavaScript or remote service is needed.
+[Download for Windows](https://rd.bisped.net/?lang=en#downloads) · [All releases](https://github.com/bispednet/birdesk/releases)
 
-Keep the application, configuration and release storage outside the website document root. Copy only `public/` into `/assistenza/` (or `/assistenza/download/` if the existing page must be preserved). Set `BISPED_DOWNLOADS_APP` to the absolute module directory and `BISPED_DOWNLOADS_CONFIG` to the private configuration file. Configure the storage path and the Base64 Ed25519 **public** key there. The signing key remains on the offline publisher machine. The PHP worker needs read access and directory traversal, without write access to application code or published files. The existing website supplies HTTPS.
+Choose **Download** under the product you need. If the download fails, use **Mirror** on the same card when available. It serves the same file. Open **Details** to check the SHA-256 digest.
 
-Run the publication command above with one explicitly selected Lite, Technician or clean Store release and its actual corresponding source archive. The input release envelope uses the existing BIRDESK protocol. The offline publisher also requires the PHP `zip` extension. It verifies the signature and artifact hash, and accepts only public source ZIP packages containing `birdesk/SOURCE_MANIFEST.json` schema 2 with an explicitly empty `private_input_files` array. Every member is indexed and hashed without extraction; private data packages, traversal, symlinks, case collisions and encrypted members are rejected. Limits are 25,000 members, 128 MiB per member and 2 GiB total uncompressed. The publisher then adds a signed source mapping and merges it into a separate output catalog atomically. It neither signs executables nor performs Authenticode or Windows acceptance testing; those checks belong to the original release pipeline. Source completeness and correspondence must also be reviewed by the release owner. Technician downloads are public when explicitly published in the signed catalog; unregistered identifiers remain unavailable.
+### Hosting
 
-Deploy immutable binaries and source archives first, then atomically replace `manifest.json` last. The next page request shows the updated catalog without restarting PHP. The module does not upload files or modify the live website itself. It ships without real clients, private keys or credentials.
+The site reads a signed local catalog and shows the most recently published file for each product, platform and architecture. Stable releases must be signed. Previews may be unsigned and display their signing status. SmartAssist packages must declare that they contain no shop data.
 
-Local downloads verify the entire SHA-256 digest before sending any bytes through the same file descriptor. Requests use registered IDs, never file paths. Symlinks and path traversal are rejected. Only `GET` and `HEAD` are supported. A catalog is limited to 1 MiB and 200 releases/sources. Each artifact is limited to 2 GiB. Invalid catalogs return HTTP 503 and generic public errors. The test suites use synthetic artifacts and a loopback PHP server.
+- Use HTTPS and 64-bit PHP 8.2 or newer with sodium, JSON and hash. Downloads work without JavaScript, Composer, a database or external services. Optional accounts need their own configuration and database.
+- Keep the application, configuration and catalog outside the document root. Publish only the contents of `public/` at the site root or under a path such as `/assistenza/`.
+- Set `BISPED_DOWNLOADS_APP` to the absolute module directory and `BISPED_DOWNLOADS_CONFIG` to the private configuration file. Set the catalog path and Base64 Ed25519 **public** key in that file. Keep the signing key on the publishing machine. Give the web process read access to code and catalog files, and permission to traverse their directories.
 
-To offload browser downloads, attach the same signed assets to a GitHub Release tagged `vVERSION` in `bispednet/birdesk`. Use `php tools/verify-github.php VERSION` with PHP cURL and the site's `BISPED_DOWNLOADS_CONFIG`. The command checks metadata and downloads every applicable asset to verify the bytes before activating the mirror. Immutable releases are preferred. Mutable releases require explicit `--allow-mutable` and a scheduled `--refresh` every 20 minutes to renew the one-hour check. The site keeps direct local links. Stop the scheduled job and move `github-mirror.json` outside the catalog to revert. Existing updaters always use the local endpoint with no redirects. Optional Cloudflare caching requires a narrowly scoped rule retaining the entire query string, as described above.
+### Publishing
 
-All original files in this module are MIT-licensed. Downloaded product binaries and corresponding source retain their own licenses, including AGPL-3.0; this module does not relicense them.
+1. Install the PHP `zip` extension on the publishing machine. Run the [publication command](#pubblicazione-e-aggiornamento) for each package with its corresponding source ZIP. The publisher checks the catalog signature, file size and SHA-256. The release owner checks source correspondence, Windows Authenticode and the installed product separately.
+2. Generate the source ZIP with [`scripts/package_source.py`](../../scripts/package_source.py). It must include `birdesk/SOURCE_MANIFEST.json` with schema 2 and an empty `private_input_files` array. The publisher checks every entry without extracting it and rejects private data packages, unsafe paths, symlinks, case collisions and encrypted members. Limits are 25,000 entries, 128 MiB per entry and 2 GiB total uncompressed.
+3. Deploy the binaries and source archives first. Replace `manifest.json` atomically on the same filesystem last. The next request reads the new catalog without a PHP restart. Download the files again and verify the version, signature and SHA-256. Keep previously published files and IDs unchanged.
+
+Local downloads accept registered release IDs over `GET` and `HEAD`. The server verifies the entire file before sending any bytes through the same file descriptor. Limits are 2 GiB per file, 1 MiB per manifest, 200 releases and 200 source archives. An invalid catalog returns HTTP 503. The [test suites](#verifica-riproducibile) use synthetic files and a local PHP server.
+
+### GitHub Releases and updates
+
+The [preview workflow](#scaricare-da-github-releases) uses the version, source commit and hashes in `.github/release-mirror.json`. For manual releases attach the same signed files under tag `vVERSION` in `bispednet/birdesk`. Use one publication method per version.
+
+Run `php tools/verify-github.php VERSION` with PHP cURL and the site's `BISPED_DOWNLOADS_CONFIG`. It checks metadata and downloads each asset to verify the bytes before activating the mirror.
+
+For mutable releases, use `--allow-mutable` for the first check. Schedule `--refresh` every five minutes to check asset IDs, hashes and availability using the API and `HEAD` requests. If a check fails, new page requests use the local server until the next successful check. If the scheduled job stops running, the index expires one hour after the last successful check. To disable GitHub downloads, stop the scheduled job and move `github-mirror.json` outside the catalog.
+
+If you see `mirror_pause_not_saved`, check the index and the publisher's write permissions. The previous index may remain active until it expires.
+
+Desktop updates use the local endpoint with no redirects. `/api/latest.php?channel=stable` lists signed stable releases and `?channel=signed` also includes signed previews. Optional Cloudflare caching requires a narrowly scoped rule retaining the entire query string.
+
+The original files in this module use the [MIT license](LICENSE). Product binaries, corresponding source and dependencies retain their own licenses, including AGPL-3.0.

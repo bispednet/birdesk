@@ -1,12 +1,24 @@
-# Birdesk su Windows | Guida per il negozio
+# Birdesk su Windows
 
-Questa guida descrive la **2.0.0-rc.10**. I risultati sui PC dei clienti restano da verificare. La prima scelta per un intervento occasionale è Lite portatile. Per un PC gestito con il consenso del cliente, installare prima Lite e verificare il servizio. Impostare la password fissa nella copia installata solo se serve davvero. Tenere Technician sulle postazioni degli operatori.
+## Ricevere assistenza
+
+1. Vai alla [pagina dei download](https://rd.bisped.net/#downloads) e scegli **Birdesk Lite**. Apri il file scaricato. Per un intervento occasionale puoi usarlo senza installarlo.
+2. Comunica l’ID e la password monouso solo al tecnico che hai contattato. Se ricevi una richiesta inattesa, verifica chi ti sta chiamando prima di condividere i codici.
+3. Al termine, chiudi la connessione in Birdesk. Se hai configurato l’accesso non presidiato, [controlla anche il servizio e la password fissa](#cosa-vede-il-cliente).
+
+Se il download non parte, scegli **Mirror** sotto lo stesso prodotto, quando disponibile. Scarichi lo stesso file.
 
 ## Quale download scegliere
 
-Al banco installa **SmartAssist** per avere anche Technician. **Teleassistenza** apre la console completa. Dalla riga di un cliente o di un intervento puoi usare il collegamento rapido e rientrare nella stessa scheda. Per un tecnico che usa solo le connessioni remote scarica **Birdesk Technician**. Sul PC del cliente basta **Birdesk Lite**.
+| Postazione | Programma | Come iniziare |
+| --- | --- | --- |
+| Cliente | **Birdesk Lite** | Apri il file sul PC da assistere. |
+| Tecnico | **Birdesk Technician** | Inserisci l’ID del cliente e scegli **Connetti**. |
+| Banco del negozio | **SmartAssist** | Il programma include Technician. Apri **Teleassistenza** o avvia la connessione dalla scheda del cliente o dell’intervento. |
 
-Da Technician il pulsante **SmartAssist** richiama l’app già installata sullo stesso PC o propone l’installazione. Se il negozio ha un archivio condiviso, usa il suo indirizzo in **Configura LAN**. Evita di creare un secondo negozio. Vedi [Teleassistenza](MANUALE.md#teleassistenza).
+In Technician, **SmartAssist** apre il gestionale già installato o ne propone l’installazione. Se il negozio ha già un archivio su un altro PC, scegli **Configura LAN** e inserisci il suo indirizzo. Vedi il [manuale del negozio](MANUALE.md#teleassistenza).
+
+Per l’**accesso non presidiato**, concorda prima la modalità con il cliente. Installa Lite, verifica il servizio Windows e imposta la password fissa nella copia installata solo se necessaria.
 
 ## Cosa vede il cliente
 

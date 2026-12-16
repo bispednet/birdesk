@@ -42,10 +42,35 @@
     return node;
   }
 
+  function errorText(code) {
+    switch (code) {
+      case "csrf_invalid":
+      case "unauthorized":
+      case "user_not_found":
+        return tr("Sessione scaduta. Ricarica la pagina e accedi di nuovo.", "Session expired. Reload the page and sign in again.");
+      case "confirm_email_mismatch":
+        return tr("Inserisci l’email del tuo account.", "Enter your account email.");
+      case "invalid_credentials":
+      case "current_password_invalid":
+        return tr("La password attuale non è corretta.", "The current password is incorrect.");
+      case "invalid_password_length":
+        return tr("Controlla la lunghezza della password. Usa almeno 8 caratteri.", "Check the password length. Use at least 8 characters.");
+      case "group_name_required":
+        return tr("Inserisci il nome del gruppo.", "Enter a group name.");
+      case "contact_name_and_id_required":
+        return tr("Inserisci il nome e l’ID Birdesk.", "Enter a name and Birdesk ID.");
+      case "addressbook_limit_exceeded":
+      case "payload_too_large":
+        return tr("Troppi dati da salvare in una volta.", "Too much data to save at once.");
+      default:
+        return tr("Operazione non riuscita. Riprova.", "Something went wrong. Try again.");
+    }
+  }
+
   function showNotice(msg, isError) {
     const box = document.getElementById("portal-notice");
     if (!box) return;
-    box.textContent = msg;
+    box.textContent = isError ? errorText(msg) : msg;
     box.className = "alert" + (isError ? "" : " is-ok");
     box.hidden = false;
     window.clearTimeout(showNotice._t);
@@ -76,11 +101,25 @@
   function setupTabs() {
     const tabs = Array.from(document.querySelectorAll(".portal-tab"));
     const panels = Array.from(document.querySelectorAll(".portal-panel"));
-    for (const tab of tabs) {
+    for (const [index, tab] of tabs.entries()) {
       tab.addEventListener("click", () => {
         const target = tab.dataset.tab;
-        for (const t of tabs) t.setAttribute("aria-selected", String(t === tab));
+        for (const t of tabs) {
+          t.setAttribute("aria-selected", String(t === tab));
+          t.tabIndex = t === tab ? 0 : -1;
+        }
         for (const p of panels) p.hidden = p.id !== "panel-" + target;
+      });
+      tab.addEventListener("keydown", (event) => {
+        const next = new Map([
+          ["ArrowRight", (index + 1) % tabs.length],
+          ["ArrowLeft", (index - 1 + tabs.length) % tabs.length],
+          ["Home", 0], ["End", tabs.length - 1],
+        ]).get(event.key);
+        if (next === undefined) return;
+        event.preventDefault();
+        tabs[next].focus();
+        tabs[next].click();
       });
     }
   }
@@ -88,28 +127,28 @@
   function activeGroups() {
     return state.groups
       .filter((g) => !g.deleted_at)
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => a.name.localeCompare(b.name, lang));
   }
 
   function activeContacts() {
     const q = state.search.trim().toLowerCase();
+    const idQuery = q.replace(/\s+/g, "");
     return state.contacts
       .filter((c) => !c.deleted_at)
       .filter((c) => {
         if (!q) return true;
         return (
           c.name.toLowerCase().includes(q) ||
-          c.birdesk_id.toLowerCase().includes(q) ||
+          c.birdesk_id.toLowerCase().includes(idQuery) ||
           (c.description || "").toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => a.name.localeCompare(b.name, lang));
   }
 
-  function renderAddressBook() {
+  function renderContactList() {
     const tree = document.getElementById("ab-tree");
-    const right = document.getElementById("ab-right");
-    if (!tree || !right) return;
+    if (!tree) return;
 
     tree.textContent = "";
     const groups = activeGroups();
@@ -119,21 +158,26 @@
     const renderGroupSection = (groupObj, list) => {
       const gid = groupObj ? groupObj.id : "";
       const isCollapsed = state.collapsedGroups.has(gid || "__ungrouped");
-      const head = el("div", {
-        class: "ab-group-head",
+      const head = el("div", { class: "ab-group-head" });
+      const toggle = el("button", {
+        type: "button",
+        class: "ab-group-toggle",
+        "aria-expanded": !isCollapsed,
         onClick: () => {
           const key = gid || "__ungrouped";
           if (state.collapsedGroups.has(key)) state.collapsedGroups.delete(key);
           else state.collapsedGroups.add(key);
-          renderAddressBook();
+          const index = Array.from(tree.querySelectorAll(".ab-group-toggle")).indexOf(toggle);
+          renderContactList();
+          tree.querySelectorAll(".ab-group-toggle")[index]?.focus();
         },
       });
-      head.append(
-        el("span", { text: isCollapsed ? "▸" : "▾" }),
-        el("span", { text: "📁" }),
+      toggle.append(
+        el("span", { "aria-hidden": true, text: isCollapsed ? "▸" : "▾" }),
         el("span", { text: groupObj ? groupObj.name : tr("Senza gruppo", "Ungrouped") }),
         el("span", { class: "ab-group-count", text: String(list.length) })
       );
+      head.append(toggle);
       if (groupObj) {
         const actions = el("span", { class: "ab-group-actions" });
         actions.append(
@@ -141,10 +185,10 @@
             type: "button",
             class: "ab-mini-btn",
             title: tr("Rinomina gruppo", "Rename group"),
+            "aria-label": tr("Rinomina gruppo", "Rename group") + " " + groupObj.name,
             text: "✎",
-            onClick: async (ev) => {
-              ev.stopPropagation();
-              const nextName = window.prompt(tr("Nome del gruppo:", "Group name:"), groupObj.name);
+            onClick: async () => {
+              const nextName = window.prompt(tr("Nome del gruppo", "Group name"), groupObj.name);
               if (!nextName || !nextName.trim()) return;
               try {
                 const res = await api("api/addressbook.php?action=save_group", "POST", {
@@ -165,10 +209,10 @@
             type: "button",
             class: "ab-mini-btn",
             title: tr("Elimina gruppo", "Delete group"),
+            "aria-label": tr("Elimina gruppo", "Delete group") + " " + groupObj.name,
             text: "✕",
-            onClick: async (ev) => {
-              ev.stopPropagation();
-              if (!window.confirm(tr("Eliminare il gruppo? I PC al suo interno resteranno in Senza gruppo.", "Delete group? Devices inside remain under Ungrouped."))) return;
+            onClick: async () => {
+              if (!window.confirm(tr("Eliminare il gruppo? I contatti resteranno in rubrica senza gruppo.", "Delete this group? Its contacts will stay in your address book under Ungrouped."))) return;
               try {
                 const res = await api("api/addressbook.php?action=delete_group", "POST", {
                   id: groupObj.id,
@@ -194,6 +238,7 @@
           const row = el("button", {
             type: "button",
             class: "ab-contact" + (selected ? " is-selected" : ""),
+            "aria-current": selected ? "true" : null,
             onClick: () => {
               state.draftNewContact = false;
               state.selectedContactId = c.id;
@@ -201,7 +246,6 @@
             },
           });
           row.append(
-            el("span", { text: "🖥" }),
             el("span", { text: c.name }),
             el("small", { text: c.birdesk_id })
           );
@@ -210,46 +254,43 @@
       }
     };
 
+    const filtering = state.search.trim() !== "";
+    if (filtering && !contacts.length) {
+      tree.append(el("p", { class: "ab-no-match", role: "status", text: tr("Nessun contatto trovato.", "No contacts found.") }));
+      return;
+    }
     for (const g of groups) {
       const list = contacts.filter((c) => c.group_id === g.id);
-      renderGroupSection(g, list);
+      if (list.length || !filtering) renderGroupSection(g, list);
     }
     const ungrouped = contacts.filter((c) => !c.group_id || !validGroupIds.has(c.group_id));
-    if (ungrouped.length > 0 || groups.length === 0) {
+    if (ungrouped.length > 0) {
       renderGroupSection(null, ungrouped);
     }
+  }
 
+  function renderAddressBook() {
+    renderContactList();
+    const right = document.getElementById("ab-right");
+    if (!right) return;
+    const groups = activeGroups();
     right.textContent = "";
     const selectedContact = state.draftNewContact
       ? { id: "", name: "", birdesk_id: "", password: "", group_id: "", description: "" }
-      : contacts.find((c) => c.id === state.selectedContactId) || null;
+      : state.contacts.find((c) => !c.deleted_at && c.id === state.selectedContactId) || null;
 
     if (!selectedContact) {
       const empty = el("div", { class: "empty-ab" }, [
-        el("h3", { text: tr("Rubrica centralizzata", "Centralized Address Book") }),
-        el("p", {
-          text: tr(
-            "Seleziona un computer a sinistra per visualizzare o modificare le proprietà, oppure aggiungi un nuovo contatto.",
-            "Select a device on the left to edit its properties, or add a new contact."
-          ),
-        }),
-        el("button", {
-          type: "button",
-          class: "button",
-          text: tr("Nuovo contatto", "New contact"),
-          onClick: () => {
-            state.draftNewContact = true;
-            state.selectedContactId = null;
-            renderAddressBook();
-          },
-        }),
+        el("p", { text: state.contacts.some((c) => !c.deleted_at)
+          ? tr("Seleziona un contatto.", "Select a contact.")
+          : tr("La rubrica è vuota.", "Your address book is empty.") }),
       ]);
       right.append(empty);
       return;
     }
 
     const head = el("div", { class: "ab-right-head" }, [
-      el("h2", { text: state.draftNewContact ? tr("Nuovo contatto", "New contact") : tr("Proprietà · " + selectedContact.name, "Properties · " + selectedContact.name) }),
+      el("h2", { text: state.draftNewContact ? tr("Nuovo contatto", "New contact") : selectedContact.name }),
     ]);
     if (!state.draftNewContact && selectedContact.birdesk_id) {
       head.append(
@@ -260,9 +301,10 @@
           onClick: async () => {
             try {
               await navigator.clipboard.writeText(selectedContact.birdesk_id);
-              showNotice(tr("ID copiato negli appunti.", "ID copied to clipboard."));
+              showNotice(tr("ID copiato.", "ID copied."));
             } catch {
-              showNotice(selectedContact.birdesk_id);
+              idInput.select();
+              showNotice(tr("Copia l’ID selezionato con Ctrl+C.", "Press Ctrl+C to copy the selected ID."));
             }
           },
         })
@@ -277,14 +319,15 @@
     const pwToggle = el("button", {
       type: "button",
       class: "pw-toggle",
-      text: "👁",
-      title: tr("Mostra/nascondi", "Show/hide"),
+      text: tr("Mostra", "Show"),
+      "aria-controls": "contact-password",
       onClick: () => {
         pwInput.type = pwInput.type === "password" ? "text" : "password";
+        pwToggle.textContent = pwInput.type === "password" ? tr("Mostra", "Show") : tr("Nascondi", "Hide");
       },
     });
     const groupSelect = el("select");
-    groupSelect.append(el("option", { value: "", text: tr("Nessun gruppo", "No group") }));
+    groupSelect.append(el("option", { value: "", text: tr("Senza gruppo", "Ungrouped") }));
     for (const g of groups) {
       const opt = el("option", { value: g.id, text: g.name });
       if (g.id === selectedContact.group_id) opt.selected = true;
@@ -293,15 +336,17 @@
     const descInput = el("textarea", { maxlength: "1000" });
     descInput.value = selectedContact.description || "";
 
+    const field = (id, label, input, content = input) => {
+      input.id = id;
+      return el("div", { class: "field" }, [el("label", { for: id, text: label }), content]);
+    };
     form.append(
-      el("div", { class: "field" }, [el("label", { text: tr("Nome", "Name") }), nameInput]),
-      el("div", { class: "field" }, [el("label", { text: "Birdesk ID" }), idInput]),
-      el("div", { class: "field" }, [
-        el("label", { text: "Password" }),
-        el("div", { class: "pw-row" }, [pwInput, pwToggle]),
-      ]),
-      el("div", { class: "field" }, [el("label", { text: tr("Gruppo", "Group") }), groupSelect]),
-      el("div", { class: "field" }, [el("label", { text: tr("Descrizione", "Description") }), descInput])
+      field("contact-name", tr("Nome", "Name"), nameInput),
+      field("contact-id", tr("ID Birdesk", "Birdesk ID"), idInput),
+      field("contact-password", tr("Password fissa (facoltativa)", "Permanent password (optional)"), pwInput,
+        el("div", { class: "pw-row" }, [pwInput, pwToggle])),
+      field("contact-group", tr("Gruppo", "Group"), groupSelect),
+      field("contact-description", tr("Descrizione", "Description"), descInput)
     );
 
     const footer = el("div", { class: "ab-form-actions" });
@@ -365,13 +410,14 @@
         state.draftNewContact = false;
         state.selectedContactId = res.saved_id || selectedContact.id;
         renderAddressBook();
-        showNotice(tr("Contatto salvato e sincronizzato.", "Contact saved and synced."));
+        showNotice(tr("Contatto salvato.", "Contact saved."));
       } catch (err) {
         showNotice(err.message, true);
       }
     });
 
     right.append(form);
+    if (state.draftNewContact) nameInput.focus();
   }
 
   function renderProfile() {
@@ -390,26 +436,28 @@
       if (state.tokens.length === 0) {
         tbody.append(
           el("tr", null, [
-            el("td", { colspan: "3", text: tr("Nessun client Birdesk Technician connesso.", "No connected Birdesk Technician clients.") }),
+            el("td", { colspan: "3", text: tr("Nessun PC collegato.", "No linked PCs.") }),
           ])
         );
       } else {
+        const formatDate = new Intl.DateTimeFormat(lang, { dateStyle: "short" });
         for (const t of state.tokens) {
+          const lastUsed = Date.parse(t.last_used_at);
           tbody.append(
             el("tr", null, [
               el("td", { text: t.device_label }),
-              el("td", { text: (t.last_used_at || "").slice(0, 10) }),
+              el("td", { text: Number.isFinite(lastUsed) ? formatDate.format(lastUsed) : "—" }),
               el("td", null, [
                 el("button", {
                   type: "button",
                   class: "ab-mini-btn",
-                  text: tr("Revoca", "Revoke"),
+                  text: tr("Scollega", "Unlink"),
                   onClick: async () => {
                     try {
                       const res = await api("api/account.php?action=revoke_token", "POST", { token_id: t.id });
                       state.tokens = res.tokens || [];
                       renderProfile();
-                      showNotice(tr("Dispositivo scollegato.", "Device disconnected."));
+                      showNotice(tr("PC scollegato.", "PC unlinked."));
                     } catch (err) {
                       showNotice(err.message, true);
                     }
@@ -430,14 +478,14 @@
     if (searchEl) {
       searchEl.addEventListener("input", () => {
         state.search = searchEl.value;
-        renderAddressBook();
+        renderContactList();
       });
     }
 
     const addGroupBtn = document.getElementById("ab-add-group");
     if (addGroupBtn) {
       addGroupBtn.addEventListener("click", async () => {
-        const name = window.prompt(tr("Nome nuovo gruppo:", "New group name:"));
+        const name = window.prompt(tr("Nome del gruppo", "Group name"));
         if (!name || !name.trim()) return;
         try {
           const res = await api("api/addressbook.php?action=save_group", "POST", { name: name.trim() });
@@ -513,7 +561,7 @@
     if (deleteForm) {
       deleteForm.addEventListener("submit", async (ev) => {
         ev.preventDefault();
-        if (!window.confirm(tr("Confermi di voler eliminare definitivamente il tuo account e tutti i contatti in rubrica?", "Confirm permanent deletion of your account and all saved address book entries?"))) return;
+        if (!window.confirm(tr("Eliminare definitivamente l’account e la rubrica?", "Permanently delete your account and address book?"))) return;
         try {
           await api("api/account.php?action=delete_account", "POST", {
             confirm_email: document.getElementById("del-confirm-email").value,

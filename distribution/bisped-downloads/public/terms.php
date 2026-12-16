@@ -9,7 +9,6 @@ use Bisped\Downloads\Http;
 Http::headers();
 if (!Http::allowedMethod()) { return; }
 if (Http::handleTheme('terms.php')) { return; }
-if (Http::handleConsent('terms.php')) { return; }
 header('Content-Type: text/html; charset=utf-8');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') { return; }
 
@@ -18,11 +17,12 @@ $english = $lang === 'en';
 $theme = Http::theme();
 $t = static fn(string $it, string $en): string => $english ? $en : $it;
 $e = static fn(string $text): string => Http::escape($text);
-$pageUrl = $english ? 'https://rd.bisped.net/terms.php?lang=en' : 'https://rd.bisped.net/terms.php';
-$pageTitle = $t('BIRDESK · Termini d’uso e Licenze', 'BIRDESK · Terms of Use & Licenses');
+$pageUrl = 'https://rd.bisped.net/terms.php' . ($english ? '?lang=en' : '');
+$heading = $t('Termini d’uso e licenze', 'Terms of use and licences');
+$pageTitle = $heading . ' · Birdesk';
 $pageDescription = $t(
-    'Condizioni di utilizzo, licenze open source AGPL-3.0 / MIT e regole di accesso consensuale per Birdesk e SmartAssist.',
-    'Terms of use, AGPL-3.0 / MIT open-source licensing, and consented remote access rules for Birdesk and SmartAssist.'
+    'Queste condizioni riguardano il download e l’uso di Birdesk e SmartAssist, distribuiti da BISP&D S.r.l.',
+    'These terms cover the download and use of Birdesk and SmartAssist, distributed by BISP&D S.r.l.'
 );
 ?>
 <!doctype html>
@@ -48,57 +48,67 @@ $pageDescription = $t(
   <link rel="stylesheet" href="assets/product.css?v=<?= (int) filemtime(__DIR__ . '/assets/product.css') ?>">
 </head>
 <body>
-  <main class="shell">
+  <a class="skip" href="#terms-title"><?= $t('Vai al contenuto', 'Skip to content') ?></a>
+  <div class="shell">
     <?= Http::renderTopbar('terms.php', $lang, [
-        ['href' => 'privacy.php?lang=' . $lang, 'label' => 'Privacy'],
-        ['href' => 'cookie-policy.php?lang=' . $lang, 'label' => 'Cookie'],
-        ['href' => './?lang=' . $lang . '#downloads', 'label' => 'Download', 'class' => 'nav-download'],
+        ['href' => './?lang=' . $lang . '#come-funziona', 'label' => $t('Come funziona', 'How it works')],
+        ['href' => './?lang=' . $lang . '#downloads', 'label' => $t('Download', 'Downloads'), 'class' => 'nav-download'],
     ]) ?>
 
-    <section class="intro" aria-labelledby="terms-title">
+    <main class="intro legal-page" aria-labelledby="terms-title">
       <div class="section-heading">
-        <p class="eyebrow">AGPL-3.0 · MIT</p>
-        <h1 id="terms-title"><?= $t('Termini d’uso e Licenze', 'Terms of Use & Licensing') ?></h1>
-        <p><?= $t('Condizioni applicabili al download e all’utilizzo delle applicazioni pubbliche Birdesk e SmartAssist distribuite da bisp&amp;d s.r.l.', 'Conditions governing downloads and usage of Birdesk and SmartAssist software provided by bisp&amp;d s.r.l.') ?></p>
+        <h1 id="terms-title" tabindex="-1"><?= $e($heading) ?></h1>
+        <p><?= $e($pageDescription) ?></p>
       </div>
-
       <div class="legal-stack">
-        <article class="card">
-          <h2><?= $t('1. Licenze Open Source', '1. Open-Source Licenses') ?></h2>
+        <section class="card">
+          <h2><?= $t('Accesso remoto', 'Remote access') ?></h2>
           <p><?= $t(
-            'I client e il motore di controllo remoto derivati da RustDesk sono concessi in licenza <strong>GNU Affero General Public License v3.0 (AGPL-3.0)</strong>. Il modulo di distribuzione e gli strumenti indipendenti sono concessi sotto licenza <strong>MIT</strong>. Il codice sorgente completo è disponibile su <a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer">github.com/bispednet/birdesk</a>.',
-            'The remote desktop clients and relay core derived from RustDesk are licensed under <strong>GNU Affero General Public License v3.0 (AGPL-3.0)</strong>. Independent distribution tooling is licensed under the <strong>MIT License</strong>. Complete source code is available at <a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer">github.com/bispednet/birdesk</a>.'
+              'Puoi collegarti ai tuoi dispositivi. Per accedere a un altro dispositivo devi prima ottenere il consenso esplicito e informato del proprietario o di chi è autorizzato a usarlo. La stessa regola vale per l’accesso non presidiato.',
+              'You may connect to your own devices. For any other device, first get explicit, informed permission from its owner or authorised user. This also applies to unattended access.'
           ) ?></p>
-        </article>
+          <p><?= $t(
+              'Sono vietati gli accessi non autorizzati e l’uso improprio dell’infrastruttura di rd.bisped.net.',
+              'Unauthorised access and misuse of the infrastructure at rd.bisped.net are prohibited.'
+          ) ?></p>
+        </section>
 
-        <article class="card">
-          <h2><?= $t('2. Uso consentito della teleassistenza', '2. Acceptable Remote Support Use') ?></h2>
+        <section class="card">
+          <h2><?= $t('Codice sorgente e licenze', 'Source code and licences') ?></h2>
           <p><?= $t(
-            'L’accesso remoto può essere utilizzato esclusivamente su dispositivi propri o con il consenso informato ed esplicito del proprietario/utilizzatore del dispositivo collegato. È severamente vietato qualsiasi accesso non autorizzato o abuso dell’infrastruttura pubblica <code>rd.bisped.net</code>.',
-            'Remote desktop sessions may only be established on devices you own or with the explicit, informed consent of the device operator. Any unauthorized access or abuse of the <code>rd.bisped.net</code> relay infrastructure is strictly prohibited.'
+              'La licenza <a href="https://github.com/bispednet/birdesk/blob/main/LICENSE" rel="noopener noreferrer">AGPL-3.0</a> si applica ai client e al motore remoto derivati da RustDesk e ai prodotti che li incorporano. Il portale dei download e gli strumenti indipendenti contrassegnati <a href="https://github.com/bispednet/birdesk/blob/main/licenses/MIT.txt" rel="noopener noreferrer">MIT</a> seguono la licenza MIT. Le librerie di terzi mantengono le proprie licenze.',
+              'The <a href="https://github.com/bispednet/birdesk/blob/main/LICENSE" rel="noopener noreferrer">AGPL-3.0</a> licence covers the clients and remote access engine derived from RustDesk and the products that incorporate them. The download site and independent tools marked <a href="https://github.com/bispednet/birdesk/blob/main/licenses/MIT.txt" rel="noopener noreferrer">MIT</a> use the MIT licence. Third-party libraries retain their own licences.'
           ) ?></p>
-        </article>
+          <p>
+            <a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer"><?= $t('Sorgenti su GitHub', 'Source code on GitHub') ?></a> ·
+            <a href="https://github.com/bispednet/birdesk/blob/main/NOTICE" rel="noopener noreferrer"><?= $t('Attribuzioni', 'Attributions') ?></a> ·
+            <a href="https://github.com/bispednet/birdesk/blob/main/CODE_SIGNING_POLICY.md" rel="noopener noreferrer"><?= $t('Firma dei file Windows', 'Windows code signing') ?></a>
+          </p>
+        </section>
 
-        <article class="card">
-          <h2><?= $t('3. Esclusione di garanzia e legge applicabile', '3. Warranty Disclaimer & Governing Law') ?></h2>
+        <section class="card">
+          <h2><?= $t('Garanzie e legge applicabile', 'Warranty and applicable law') ?></h2>
           <p><?= $t(
-            'Il software gratuito viene fornito "così com’è" ("AS IS"), nei limiti consentiti dalle licenze open source AGPL-3.0 / MIT e dalla normativa italiana ed europea vigente. Prima di effettuare interventi critici su dati o sistemi si raccomanda di mantenere un backup aggiornato. Eventuali controversie sono regolate dalla legge italiana.',
-            'This free software is provided "AS IS" without warranty to the extent permitted by the AGPL-3.0 / MIT open-source licenses and applicable Italian and EU law. Users should maintain up-to-date backups prior to system interventions. Governed by Italian law.'
+              'Il software gratuito è fornito «così com’è», senza garanzie nei limiti delle licenze e delle norme italiane ed europee. Prima di un intervento sui dati o sul sistema, fai una copia di sicurezza.',
+              'The free software is provided “as is”, without warranty to the extent allowed by its licences and Italian and EU law. Back up your data before making changes to files or systems.'
           ) ?></p>
-        </article>
+          <p><?= $t(
+              'Si applica la legge italiana. Se sei un consumatore, restano valide le tutele inderogabili del Paese in cui risiedi abitualmente.',
+              'Italian law applies. If you are a consumer, you retain the mandatory legal protections of the country where you normally live.'
+          ) ?></p>
+        </section>
+
+        <p><a href="https://bisped.net/ritiro" rel="noopener noreferrer" hreflang="it"><?= $t('Condizioni di assistenza e ritiro in laboratorio', 'Workshop repairs and collection terms (in Italian)') ?></a></p>
       </div>
-
-      <p><a class="button" href="./?lang=<?= $lang ?>"><?= $t('Torna ai download', 'Back to downloads') ?></a></p>
-    </section>
+      <a href="./?lang=<?= $lang ?>#downloads"><?= $t('Torna ai download', 'Back to downloads') ?></a>
+    </main>
 
     <footer class="site-footer">
       <div class="footer-legal">
-        <span>&copy; 2026 bisp&amp;d s.r.l. · REA LI-138175 · PEC bisped@pec.it</span>
-        <span><a href="./?lang=<?= $lang ?>">Home</a> · <a href="privacy.php?lang=<?= $lang ?>">Privacy</a> · <a href="cookie-policy.php?lang=<?= $lang ?>">Cookie</a></span>
+        <span>&copy; 2026 BISP&amp;D S.r.l. · REA LI-138175 · PEC <a href="mailto:bisped@pec.it">bisped@pec.it</a></span>
+        <span><a href="./?lang=<?= $lang ?>">Home</a> · <a href="privacy.php?lang=<?= $lang ?>">Privacy</a> · <a href="cookie-policy.php?lang=<?= $lang ?>"><?= $t('Cookie', 'Cookies') ?></a></span>
       </div>
     </footer>
-  </main>
-
-  <?= Http::renderCookieBanner('terms.php', $lang) ?>
+  </div>
 </body>
 </html>
