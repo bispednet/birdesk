@@ -67,6 +67,9 @@ module.exports = async function accessBrowser({ context, base, check }) {
     await check('browser login has a full-width field, keyboard toggle and opt-in remember choice', async()=>{
       await page.goto(entry);
       await field('password').waitFor();
+      assert.equal(await page.locator('#authScreen h1').innerText(),'SmartAssist');
+      assert.equal(await field('loginSubmit').innerText(),'Accedi');
+      assert.ok(await page.locator('#authScreen h1 img').evaluate(img=>img.complete && img.naturalWidth>0));
       assert.equal(await field('loginRemember').isChecked(),false);
       await flip('password','loginTogglePw');
       for(const width of [320,390,768,851,1024,1298,1622]){
@@ -77,8 +80,26 @@ module.exports = async function accessBrowser({ context, base, check }) {
       await field('username').focus();
       await screenshot('Accesso');
       await page.locator('[data-lang-toggle]:visible').click();
+      assert.equal(await field('loginSubmit').innerText(),'Sign in');
       assert.match(await field('loginTogglePw').getAttribute('aria-label'),/^Show/);
       await page.locator('[data-lang-toggle]:visible').click();
+    });
+    await check('verification keeps its action and typed code when the language changes',async()=>{
+      const loginRoute = '**/birdesk/v1/auth/login';
+      await page.route(loginRoute, route=>reply(route,{mfa_required:true,challenge:'TEST-ONLY'}));
+      try {
+        await field('username').fill('Tecnico demo');
+        await field('password').fill('Synthetic test only');
+        await field('loginSubmit').click();
+        await field('loginCode').fill('123456');
+        assert.equal(await field('loginSubmit').innerText(),'Verifica e accedi');
+        await page.locator('[data-lang-toggle]:visible').click();
+        assert.match(await field('loginSubmit').innerText(),/^Verify/);
+        assert.equal(await field('loginCode').inputValue(),'123456');
+        await page.locator('[data-lang-toggle]:visible').click();
+        await field('loginReset').click();
+        assert.equal(await field('loginSubmit').innerText(),'Accedi');
+      } finally { await page.unroute(loginRoute); }
     });
     await check('setup confirms separately, counts Unicode, translates the draft and reports unsaved shop data',async()=>{
       screen = 'setup';

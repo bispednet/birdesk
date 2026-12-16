@@ -56,7 +56,7 @@ window.BirdeskWorkspace = (function () {
   }
 
   function empty(title, text, glyph = 'monitor') {
-    return `<div class="empty-state"><span>${icon(glyph, 30)}</span><strong>${esc(title)}</strong><p>${esc(text)}</p></div>`;
+    return `<div class="empty-state"><span>${icon(glyph, 30)}</span><strong>${esc(title)}</strong>${text ? `<p>${esc(text)}</p>` : ''}</div>`;
   }
 
   const isShop = () => C.localStore(BirdeskAuth.capabilities);
@@ -376,7 +376,7 @@ window.BirdeskWorkspace = (function () {
   function technicianCard(en) {
     return `<section class="panel shop-guide technician-panel">
       <div class="panel-kicker">${icon('monitor', 20)} BIRDESK TECHNICIAN</div>
-      <p>${en ? 'Personal address book, recent PCs, favourites, file transfers and settings.' : 'Rubrica personale, PC recenti, preferiti, trasferimento file e impostazioni.'}</p>
+      <p>${en ? 'Address book, recent PCs, favourites, file transfers and settings.' : 'Rubrica, PC recenti, preferiti, trasferimento file e impostazioni.'}</p>
       <button id="technicianHome" type="button" class="btn btn-primary" data-action="technician-home">${en ? 'Open Technician here' : 'Apri Technician qui'} ${icon('arrow',16)}</button>
       <p id="technicianState" role="status" aria-live="polite"></p>
       <button id="technicianCancel" type="button" class="text-button" data-action="technician-return" hidden>${en ? 'Stay in SmartAssist' : 'Resta in SmartAssist'}</button>
@@ -389,7 +389,7 @@ window.BirdeskWorkspace = (function () {
       <section class="connect-card panel">
         <div class="panel-kicker">${icon('monitor')}<span>${integrated() ? (en ? 'QUICK CONNECTION' : 'COLLEGAMENTO RAPIDO') : 'BIRDESK TECHNICIAN'}</span><kbd class="keyboard-hint">Alt + R</kbd></div>
         <h2>${en ? 'Connect to a customer’s PC' : 'Collegati al PC del cliente'}</h2>
-        <p>${en ? 'Ask the customer to open Birdesk Lite and read out their ID.' : 'Chiedi al cliente di aprire Birdesk Lite e di leggerti il suo ID.'}</p>
+        <p>${en ? 'Ask the customer for their Birdesk Lite ID.' : 'Chiedi al cliente il suo ID di Birdesk Lite.'}</p>
         <form id="connectionForm">
           <div class="connection-customer customer-choice">
             <div id="remoteOrigin" hidden>
@@ -405,7 +405,7 @@ window.BirdeskWorkspace = (function () {
             <input id="remoteId" name="device_id" ${local ? 'inputmode="numeric"' : ''} autocomplete="off" spellcheck="false" placeholder="123 456 789" maxlength="64" required aria-describedby="remoteIdHelp launchStatus">
             <button type="submit" class="btn btn-primary" id="connectSubmit">${connectLabel(en)} ${icon('arrow', 16)}</button>
           </div>
-          <p class="field-help" id="remoteIdHelp">${en ? 'You can paste the Lite message. Only the ID is used. Enter the password in Technician.' : 'Puoi incollare il messaggio di Lite. Usiamo solo l’ID. Inserisci la password in Technician.'}</p>
+          <p class="field-help" id="remoteIdHelp">${en ? 'Paste the Lite message to extract the ID only. Enter the password in Technician.' : 'Se incolli il messaggio di Lite, usiamo solo l’ID. Inserisci la password in Technician.'}</p>
           <div class="launch-result" hidden id="launchResult">
             <p id="launchStatus" role="status" aria-live="polite"></p>
             <button type="button" class="text-button" data-action="reset-launch" id="resetLaunch">${en ? 'New connection' : 'Nuovo collegamento'}</button>
@@ -588,10 +588,10 @@ window.BirdeskWorkspace = (function () {
       ? `<div class="remote-top local-support">${launchForm(true, en)}<div class="shop-sidebar">${shopDirectory(en)}${integrated() ? technicianCard(en) : shopGuide(en)}</div></div>`
       : `<div class="remote-top">
         ${launchForm(false, en)}
-        <aside class="overview-card panel"><div class="panel-kicker">${en ? 'STATUS RIGHT NOW' : 'LA SITUAZIONE, ADESSO'}</div><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><p class="overview-note">${icon('shield', 18)}${en ? 'Each remote session tracks its own customer and verified duration.' : 'Ogni sessione mantiene il proprio cliente e il proprio conteggio.'}</p><a class="text-button" href="https://rd.bisped.net/" target="_blank" rel="noopener">${en ? 'Open customer download portal ↗' : 'Apri il portale download clienti ↗'}</a></aside>
+        <aside class="overview-card panel"><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><a class="text-button" href="https://rd.bisped.net/" target="_blank" rel="noopener">${en ? 'Customer downloads ↗' : 'Download per i clienti ↗'}</a></aside>
       </div>
-      <section class="workspace-section"><div class="section-heading"><h2>${en ? 'Your remote sessions' : 'Le tue connessioni'} <span class="muted-count" id="sessionCount">0</span></h2><span class="field-help">${en ? 'Device-verified time · refreshes every 20s' : 'Tempo verificato dal dispositivo · aggiornamento ogni 20 s'}</span></div><div id="sessionCards" class="session-grid">${empty(en ? 'Loading sessions' : 'Caricamento connessioni', en ? 'Fetching active sessions from server.' : 'Recupero delle sessioni dal server.')}</div></section>
-      <section class="workspace-section panel directory"><div class="section-heading"><div><h2>${en ? 'Device Directory' : 'Rubrica dispositivi'}</h2><p>${en ? 'Find customer endpoints or assign newly registered IDs.' : 'Ritrova le postazioni dei clienti o associa quelle appena arrivate.'}</p></div><div class="directory-search">${icon('search', 18)}<input id="deviceSearch" type="search" placeholder="${en ? 'ID, alias or customer…' : 'ID, nome o cliente…'}" aria-label="${en ? 'Search device directory' : 'Cerca nella rubrica dispositivi'}"></div></div><div id="newDevicesNotice" class="device-notice" hidden></div><div class="table-responsive"><table><thead><tr><th>${en ? 'Device / ID' : 'Dispositivo / ID'}</th><th>${en ? 'Customer' : 'Cliente'}</th><th>${en ? 'Last seen' : 'Ultima attività'}</th><th>${en ? 'Presence' : 'Presenza'}</th><th class="text-right">${en ? 'Actions' : 'Azioni'}</th></tr></thead><tbody id="devicesBody"><tr><td colspan="5">${en ? 'Loading directory…' : 'Caricamento rubrica…'}</td></tr></tbody></table></div><p class="table-footnote">${en ? 'Presence shows recent server check-in activity. You can still connect even if status is stale.' : 'La presenza indica un’attività rilevata di recente. Se manca un dato aggiornato, puoi comunque provare a collegarti.'}</p></section>`;
+      <section class="workspace-section"><div class="section-heading"><h2>${en ? 'Your remote sessions' : 'Le tue connessioni'} <span class="muted-count" id="sessionCount">0</span></h2><span class="field-help">${en ? 'Device-verified time · refreshes every 20s' : 'Tempo verificato dal dispositivo · aggiornamento ogni 20 s'}</span></div><div id="sessionCards" class="session-grid">${empty(en ? 'Loading sessions' : 'Caricamento connessioni')}</div></section>
+      <section class="workspace-section panel directory"><div class="section-heading"><div><h2>${en ? 'Device Directory' : 'Rubrica dispositivi'}</h2></div><div class="directory-search">${icon('search', 18)}<input id="deviceSearch" type="search" placeholder="${en ? 'ID, alias or customer…' : 'ID, nome o cliente…'}" aria-label="${en ? 'Search device directory' : 'Cerca nella rubrica dispositivi'}"></div></div><div id="newDevicesNotice" class="device-notice" hidden></div><div class="table-responsive"><table><thead><tr><th>${en ? 'Device / ID' : 'Dispositivo / ID'}</th><th>${en ? 'Customer' : 'Cliente'}</th><th>${en ? 'Last seen' : 'Ultima attività'}</th><th>${en ? 'Presence' : 'Presenza'}</th><th class="text-right">${en ? 'Actions' : 'Azioni'}</th></tr></thead><tbody id="devicesBody"><tr><td colspan="5">${en ? 'Loading directory…' : 'Caricamento rubrica…'}</td></tr></tbody></table></div><p class="table-footnote">${en ? 'You can try connecting even if the status is out of date.' : 'Puoi provare a collegarti anche se lo stato non è aggiornato.'}</p></section>`;
     byId('remoteView').querySelector('.remote-top').after(hours);
     const input = byId('remoteId');
     input.value = prevRemoteId;
@@ -1229,17 +1229,10 @@ window.BirdeskWorkspace = (function () {
     byId('repairStats').style.display = next === 'repairs' ? 'grid' : 'none';
     byId('workspaceMain').querySelector('.heading-actions').hidden = next === 'remote' && isShop();
     byId('filtersSection').style.display = next === 'repairs' ? 'flex' : 'none';
-    const titles = {
-      remote: [tr('vw_remote_eyebrow', 'BISPED REMOTE DESKTOP'), tr('vw_remote_title', 'Teleassistenza.'), tr('vw_remote_desc', 'Connettiti alle postazioni dei clienti e controlla le sessioni remote.')],
-      repairs: [tr('vw_repairs_eyebrow', 'SMARTASSIST · INTERVENTI'), tr('vw_repairs_title', 'Elenco assistenze.'), tr('vw_repairs_desc', 'Dalla più recente alle precedenti. Cerca per nome, telefono, dispositivo o stato.')],
-      customers: [tr('vw_customers_eyebrow', 'SMARTASSIST · ANAGRAFICHE'), tr('vw_customers_title', 'I clienti, con la loro storia.'), tr('vw_customers_desc', 'Gli stessi clienti per laboratorio e teleassistenza, senza doppie anagrafiche.')],
-      reports: [tr('vw_reports_eyebrow', 'SMARTASSIST · LABORATORIO'), tr('vw_reports_title', 'Andamento del laboratorio'), tr('vw_reports_desc', 'Ingressi, consegne e valore per periodo e tipo di apparato.')],
-      security: [tr('vw_security_eyebrow', 'OPZIONI, ACCOUNT E ARCHIVIO'), tr('vw_security_title', 'Opzioni e impostazioni.'), tr('vw_security_desc', 'Lingua, tema, preferenze del gestionale, archivio del negozio (.bsa) e sicurezza.')]
-    };
-    [byId('sectionEyebrow').textContent, byId('sectionTitle').textContent, byId('sectionDescription').textContent] = titles[next];
-    if (next === 'remote' && isShop()) byId('sectionDescription').textContent = isEn()
-      ? 'Open each remote desktop in a separate window and keep your work here.'
-      : 'Apri ogni desktop remoto in una finestra separata e continua a lavorare qui.';
+    const heading = byId('sectionTitle');
+    const titleKey = next === 'security' ? 'nav_options' : 'nav_' + next;
+    heading.dataset.i18n = titleKey;
+    heading.textContent = tr(titleKey, 'SmartAssist');
     if (location.hash !== '#' + next) history.replaceState(null, '', '#' + next);
     return refreshCurrent();
   }
@@ -1367,7 +1360,7 @@ window.BirdeskWorkspace = (function () {
     const en = isEn();
     const active = sessions.filter(s => !['closed', 'stopped', 'expired', 'rejected'].includes(s.state));
     byId('sessionCount').textContent = active.length;
-    byId('sessionCards').innerHTML = active.length ? active.map(s => `<article class="session-card"><div class="session-top"><span class="status-pill ${s.state === 'active' ? 'online' : 'pending'}"><i></i>${esc(C.sessionLabel(s))}</span><span class="mono session-id">${esc(s.device_id)}</span></div><h3>${esc(s.customer_name || (en ? 'Unassigned session' : 'Intervento senza anagrafica'))}</h3><p>${esc(s.note || (en ? 'Remote assistance' : 'Assistenza remota'))}</p><div class="session-time"><strong>${C.duration(C.measuredSeconds(s))}</strong><span>${s.state === 'active' ? (en ? 'verified duration' : 'tempo verificato') : (en ? 'awaiting connection' : 'in attesa di connessione')}</span></div><div class="session-meta"><span>${esc(s.technician_name || (en ? 'Technician' : 'Tecnico'))}</span><button class="text-button" data-action="session-customer" data-id="${esc(s.id)}">${s.customer_id ? (en ? 'Change customer' : 'Cambia cliente') : (en ? 'Assign customer' : 'Associa cliente')}</button></div><div class="session-footer"><button type="button" class="btn btn-secondary btn-sm" data-action="session-reopen" data-id="${esc(s.id)}">${en ? 'Reopen Technician' : 'Riapri Technician'}</button><button type="button" class="text-button" data-action="session-stop" data-id="${esc(s.id)}">${en ? 'Stop recording' : 'Chiudi registrazione'}</button></div></article>`).join('') : empty(en ? 'Ready for next remote session' : 'Pronto per la prossima assistenza', en ? 'Active remote sessions and timers appear here.' : 'Le connessioni aperte compariranno qui, ognuna con il proprio tempo.');
+    byId('sessionCards').innerHTML = active.length ? active.map(s => `<article class="session-card"><div class="session-top"><span class="status-pill ${s.state === 'active' ? 'online' : 'pending'}"><i></i>${esc(C.sessionLabel(s))}</span><span class="mono session-id">${esc(s.device_id)}</span></div><h3>${esc(s.customer_name || (en ? 'Unassigned session' : 'Intervento senza anagrafica'))}</h3><p>${esc(s.note || (en ? 'Remote assistance' : 'Assistenza remota'))}</p><div class="session-time"><strong>${C.duration(C.measuredSeconds(s))}</strong><span>${s.state === 'active' ? (en ? 'verified duration' : 'tempo verificato') : (en ? 'awaiting connection' : 'in attesa di connessione')}</span></div><div class="session-meta"><span>${esc(s.technician_name || (en ? 'Technician' : 'Tecnico'))}</span><button class="text-button" data-action="session-customer" data-id="${esc(s.id)}">${s.customer_id ? (en ? 'Change customer' : 'Cambia cliente') : (en ? 'Assign customer' : 'Associa cliente')}</button></div><div class="session-footer"><button type="button" class="btn btn-secondary btn-sm" data-action="session-reopen" data-id="${esc(s.id)}">${en ? 'Reopen Technician' : 'Riapri Technician'}</button><button type="button" class="text-button" data-action="session-stop" data-id="${esc(s.id)}">${en ? 'Stop recording' : 'Chiudi registrazione'}</button></div></article>`).join('') : empty(en ? 'No active connections' : 'Nessuna connessione attiva');
   }
 
   function setLaunchCustomer(customer, prefill = false) {
@@ -2084,7 +2077,7 @@ window.BirdeskWorkspace = (function () {
         <div class="options-main">
           <div class="options-pane" data-opt-pane="general" ${securityTab !== 'general' ? 'hidden' : ''}>
             <section class="panel admin-users" style="margin-top:0">
-              <div class="section-heading"><div><h2>${esc(tr('opt_pref_title', 'Preferenze di utilizzo'))}</h2><p>${esc(tr('opt_pref_desc', 'Imposta lingua dell’interfaccia, tema visivo e numero predefinito di interventi per pagina.'))}</p></div></div>
+              <div class="section-heading"><h2>${esc(tr('opt_pref_title', 'Preferenze'))}</h2></div>
               <div style="padding:12px 24px 24px">
                 <div class="options-card-form">
                   <div class="form-group">

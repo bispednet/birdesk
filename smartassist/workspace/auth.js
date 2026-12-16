@@ -225,7 +225,33 @@ window.BirdeskAuth = (function () {
     const isDesktop = isDesktopApp();
     const screen = document.getElementById('authScreen');
     screen.hidden = false;
-    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><div class="auth-brand-wrap"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></div><div><span class="eyebrow" data-i18n="auth_story_eyebrow">SMARTASSIST DESKTOP</span><h1><span data-i18n="auth_story_h1_1">Un posto solo.</span><br><span data-i18n="auth_story_h1_2">Tutto il tuo lavoro.</span></h1><p data-i18n="auth_story_p">Teleassistenza, laboratorio e clienti. Il banco di lavoro dei tecnici Bisped.</p><div class="auth-modules"><span data-i18n="auth_mod1">Connessioni remote</span><span data-i18n="auth_mod2">SmartAssist</span><span data-i18n="auth_mod3">Ore e report</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main">${topControlsHtml()}<div class="auth-form-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow">${isDesktop ? 'SMARTASSIST DESKTOP' : '<span data-i18n="auth_card_eyebrow">AREA RISERVATA</span>'}</p><h2 data-i18n="auth_card_h2">Buon lavoro.</h2><p data-i18n="auth_card_p">Accedi con il tuo account tecnico.</p><form id="loginForm"><div id="credentialFields"><label for="username" data-i18n="auth_username">Nome utente</label><input id="username" name="username" required autocomplete="username"><label for="password" data-i18n="auth_password">Password</label><div class="password-field auth-pw-row"><input id="password" name="password" type="password" required autocomplete="current-password"><button type="button" class="password-eye" id="loginTogglePw">${BirdeskCore.escape(tr('pin_show', 'Mostra'))}</button></div>${rememberChoice('loginRemember')}</div><div id="mfaFields" hidden><label for="loginCode" data-i18n="auth_2fa_label">Codice 2FA (Authenticator o recupero)</label><input id="loginCode" name="code" autocomplete="one-time-code" spellcheck="false" placeholder="000000"><p class="field-help" data-i18n="auth_2fa_help">Inserisci il codice OTP a 6 cifre dall’app Authenticator (es. Google o Microsoft Authenticator) oppure un codice di recupero.</p></div><p id="loginError" class="form-error" role="alert">${BirdeskCore.escape(reason)}</p><button class="btn btn-primary" type="submit" id="loginSubmit"><span data-i18n="auth_submit">Accedi all’area tecnici</span> <span aria-hidden="true">→</span></button><button type="button" class="text-button" id="loginReset" hidden data-i18n="auth_back_login">Torna all’accesso</button></form><p class="auth-footnote"><span data-i18n="auth_footnote">La tua attività segue i permessi assegnati all’account.</span>${isDesktop ? '' : ' <a href="/" data-i18n="auth_portal_link">Portale clienti</a>'}</p></div></main></div>`;
+    screen.innerHTML = `<div class="auth-layout"><main class="auth-main">
+      ${topControlsHtml()}
+      <div class="auth-form-card">
+        <h1><img src="/smartassist/assets/smartassist-icon.svg" alt="" width="42" height="42">SmartAssist</h1>
+        <form id="loginForm">
+          <div id="credentialFields">
+            <label for="username" data-i18n="auth_username">Nome utente</label>
+            <input id="username" name="username" required autocomplete="username">
+            <label for="password" data-i18n="auth_password">Password</label>
+            <div class="password-field auth-pw-row">
+              <input id="password" name="password" type="password" required autocomplete="current-password">
+              <button type="button" class="password-eye" id="loginTogglePw">${BirdeskCore.escape(tr('pin_show', 'Mostra'))}</button>
+            </div>
+            ${rememberChoice('loginRemember')}
+          </div>
+          <div id="mfaFields" hidden>
+            <label for="loginCode" data-i18n="auth_2fa_label">Codice di verifica</label>
+            <input id="loginCode" name="code" autocomplete="one-time-code" spellcheck="false" aria-describedby="loginCodeHelp">
+            <p id="loginCodeHelp" class="field-help" data-i18n="auth_2fa_help">Usa il codice a 6 cifre dell’app o un codice di recupero.</p>
+          </div>
+          <p id="loginError" class="form-error" role="alert">${BirdeskCore.escape(reason)}</p>
+          <button class="btn btn-primary" type="submit" id="loginSubmit" data-i18n="auth_submit">Accedi</button>
+          <button type="button" class="text-button" id="loginReset" hidden data-i18n="auth_back_login">Torna all’accesso</button>
+        </form>
+        ${isDesktop ? '' : '<p class="auth-footnote"><a href="/" data-i18n="auth_portal_link">Portale clienti</a></p>'}
+      </div>
+    </main></div>`;
     window.BirdeskI18n?.applyDom?.(screen);
     window.BirdeskTheme?.sync?.();
     bindPasswordToggle('loginTogglePw', 'password');
@@ -277,6 +303,7 @@ window.BirdeskAuth = (function () {
         document.getElementById('loginCode').required = true;
         document.getElementById('loginCode').focus();
         document.getElementById('loginReset').hidden = false;
+        button.setAttribute('data-i18n', 'auth_verify_submit');
         button.textContent = tr('auth_verify_submit', 'Verifica e accedi');
       } else {
         applyDesktopCredsAfterAuth();
@@ -296,7 +323,12 @@ window.BirdeskAuth = (function () {
     document.getElementById('workspace').hidden = true;
     const screen = document.getElementById('authScreen');
     screen.hidden = false;
-    screen.innerHTML = `<div class="auth-layout"><div class="auth-story"><div class="auth-brand-wrap"><img class="auth-brand logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-brand logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"></div><div><span class="eyebrow" data-i18n="setup_story_eyebrow">SMARTASSIST · NEGOZIO LOCALE</span><h1><span data-i18n="setup_story_h1_1">Archivio in negozio.</span><br><span data-i18n="setup_story_h1_2">Zero dipendenze esterne.</span></h1><p data-i18n="setup_story_p">Anagrafiche clienti, schede riparazione e addebiti restano sotto il tuo controllo in modalità PC singolo o Rete LAN.</p><div class="auth-modules"><span data-i18n="setup_mod1">Standalone</span><span data-i18n="setup_mod2">Server di Rete LAN</span><span data-i18n="setup_mod3">Archivio .bsa cifrato</span></div></div><img class="auth-bisped" src="/smartassist/assets/bisped-original.svg" alt="bisped"></div><main class="auth-main auth-main-wide">${topControlsHtml()}<div class="auth-form-card auth-setup-card"><img class="auth-mobile-logo logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="auth-mobile-logo logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p class="eyebrow" data-i18n="setup_eyebrow">CONFIGURAZIONE INIZIALE GUIDATA</p><h2 data-i18n="setup_h2">Configura il tuo laboratorio.</h2><p data-i18n="setup_p">Inserisci i dati dell’attività e crea l’account titolare per iniziare subito a usare SmartAssist.</p><form id="setupForm">
+    screen.innerHTML = `<div class="auth-layout"><main class="auth-main">
+      ${topControlsHtml()}
+      <div class="auth-form-card auth-setup-card">
+        <h1><img src="/smartassist/assets/smartassist-icon.svg" alt="" width="42" height="42"><span data-i18n="setup_title">Configura SmartAssist</span></h1>
+        <p data-i18n="setup_p">Puoi aggiungere altri tecnici in Opzioni.</p>
+        <form id="setupForm">
       <section class="setup-section">
         <h3 data-i18n="setup_business"></h3>
         <div class="setup-grid">
@@ -330,7 +362,7 @@ window.BirdeskAuth = (function () {
         ${rememberChoice('setupRemember')}
       </section>
       <p id="setupError" class="form-error" role="alert"></p>
-      <button class="btn btn-primary" type="submit" id="setupSubmit"><span data-i18n="setup_submit"></span><span aria-hidden="true">→</span></button>
+      <button class="btn btn-primary" type="submit" id="setupSubmit"><span data-i18n="setup_submit"></span></button>
     </form></div></main></div>`;
     window.BirdeskI18n?.applyDom?.(screen);
     window.BirdeskTheme?.sync?.();
