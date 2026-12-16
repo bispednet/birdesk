@@ -247,6 +247,54 @@ async fn invoice_uses_customer_identity_and_never_uses_an_internal_customer_key(
 }
 
 #[tokio::test]
+async fn invoice_contains_the_confirmed_lines_without_technician_notes() {
+    let (_tmp, db, ticket) = fixture().await;
+    configure(&db).await;
+    db.update_customer(
+        &principal(false),
+        &ticket.customer_id,
+        json!({"vat_no":"IT 12345678901"}),
+    )
+    .await
+    .unwrap();
+    let ready = db
+        .update_repair(
+            &principal(false),
+            &ticket.id,
+            json!({
+                "updated_at":ticket.updated_at,
+                "customer_type":"Azienda",
+                "work_items":[
+                    {"name":"Backup & controllo","amount_cents":3500},
+                    {"name":"Ripristino <OS>","amount_cents":7000},
+                    {"name":"Controllo incluso","amount_cents":0}
+                ]
+            }),
+        )
+        .await
+        .unwrap();
+    let (status, result) = finish(&db, &ready, "I").await;
+    assert_eq!(status, 200);
+    let xml = result["xml"].as_str().unwrap();
+    assert_eq!(xml.matches("<Row>").count(), 2);
+    for wanted in [
+        "Backup &amp; controllo",
+        "Ripristino &lt;OS&gt;",
+        "<Total>105.00</Total>",
+        "<Price>35.00</Price>",
+        "<Price>70.00</Price>",
+    ] {
+        assert!(xml.contains(wanted));
+    }
+    for private in ["Private", "Controllo incluso", "<Number>", "<Payment"] {
+        assert!(!xml.contains(private));
+    }
+    if let Some(dir) = std::env::var_os("BIRDESK_TEST_HANDOVER_DIR") {
+        std::fs::write(Path::new(&dir).join("I-lines.xml"), xml).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn stale_revision_unready_ticket_and_manual_amounts_are_not_exported() {
     let (_tmp, db, ticket) = fixture().await;
     configure(&db).await;

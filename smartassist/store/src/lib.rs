@@ -2,6 +2,7 @@
 
 pub mod archive;
 pub mod auth;
+mod backup;
 pub mod config;
 pub mod crypto;
 mod local_time;
@@ -74,6 +75,7 @@ pub async fn build_state(config: StoreConfig) -> anyhow::Result<Arc<StoreState>>
         auth_db,
         smart: RwLock::new(active_smart),
         archive_lock: Mutex::new(()),
+        backups: backup::Service::default(),
         maintenance: RwLock::new(()),
         recovery_required: std::sync::atomic::AtomicBool::new(false),
     }))
@@ -103,6 +105,12 @@ pub fn build_router(state: Arc<StoreState>) -> Router {
         .route("/store/options", post(update_store_options))
         .route("/store/export", post(export_archive_handler))
         .route(
+            "/store/backups",
+            get(backup::status)
+                .post(backup::action)
+                .layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
             "/store/import-archive",
             post(import_archive_handler).layer(DefaultBodyLimit::max(MAX_ARCHIVE_UPLOAD_BYTES)),
         )
@@ -112,7 +120,10 @@ pub fn build_router(state: Arc<StoreState>) -> Router {
         ));
 
     let v1 = Router::new()
-        .route("/local-time/events", post(local_time::event).layer(DefaultBodyLimit::max(1024)))
+        .route(
+            "/local-time/events",
+            post(local_time::event).layer(DefaultBodyLimit::max(1024)),
+        )
         .route("/auth/me", get(auth_me))
         .route("/auth/setup", post(auth_setup))
         .route("/auth/login", post(auth_login))
@@ -168,6 +179,7 @@ pub async fn serve(state: Arc<StoreState>) -> anyhow::Result<()> {
         cfg.public_url.trim_end_matches('/')
     );
     let expiry = tokio::spawn(local_time::expire(state.clone()));
+    let backups = tokio::spawn(backup::schedule(state.clone()));
     let app = build_router(state);
     let result = axum::serve(
         listener,
@@ -176,6 +188,7 @@ pub async fn serve(state: Arc<StoreState>) -> anyhow::Result<()> {
     .with_graceful_shutdown(shutdown_signal())
     .await;
     expiry.abort();
+    backups.abort();
     result?;
     Ok(())
 }

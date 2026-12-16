@@ -95,7 +95,7 @@ offre lo stesso file agli utenti con GitHub bloccato o indisponibile. La sezione
 
    ```sh
    export BISPED_DOWNLOADS_CONFIG=/home/funoy/birdesk/private/downloads/config.php
-   php tools/verify-github.php 2.0.0-rc.22
+   php tools/verify-github.php 2.0.0-rc.23
    ```
 
 Il comando accede alla [API pubblica di GitHub](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name)
@@ -116,14 +116,14 @@ gli identificativi e i digest tramite la sola API pubblica. Programma il
 rinnovo ogni 20 minuti sotto lo stesso utente e con la stessa configurazione.
 
 ```sh
-php tools/verify-github.php 2.0.0-rc.22 --allow-mutable
-php tools/verify-github.php 2.0.0-rc.22 --refresh
+php tools/verify-github.php 2.0.0-rc.23 --allow-mutable
+php tools/verify-github.php 2.0.0-rc.23 --refresh
 ```
 
 Esempio per il crontab dell'utente di pubblicazione su questo host
 
 ```cron
-*/20 * * * * cd /home/funoy/birdesk/distribution/bisped-downloads && BISPED_DOWNLOADS_CONFIG=/home/funoy/birdesk/private/downloads/config.php /usr/bin/php tools/verify-github.php 2.0.0-rc.22 --refresh >/dev/null
+*/20 * * * * cd /home/funoy/birdesk/distribution/bisped-downloads && BISPED_DOWNLOADS_CONFIG=/home/funoy/birdesk/private/downloads/config.php /usr/bin/php tools/verify-github.php 2.0.0-rc.23 --refresh >/dev/null
 ```
 
 Un errore impedisce il rinnovo. Trascorsa un'ora dall'ultimo controllo riuscito,

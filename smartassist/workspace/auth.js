@@ -96,7 +96,7 @@ window.BirdeskAuth = (function () {
     return errors[code] || ({ 401: errors.unauthorized, 403: errors.forbidden, 404: errors.not_found, 409: errors.conflict, 422: errors.unprocessable, 429: errors.rate_limited })[status] || (status >= 500 ? errors.unavailable : errors.unknown);
   }
 
-  async function securedFetch(url, options = {}) {
+  async function securedFetch(url, options = {}, {quiet = false} = {}) {
     if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//') || url.includes('\\') || /[\u0000-\u0020]/.test(url)) throw new Error(tr('err_same_origin', 'Sono consentite solo richieste allo stesso server.'));
     const requestEpoch = epoch, requireSameSession = authenticated;
     const checkSession = () => {
@@ -112,7 +112,7 @@ window.BirdeskAuth = (function () {
       checkSession();
       if (e.name === 'AbortError') throw e;
       const error = new Error(tr('err_conn_lost', 'Connessione interrotta. L’esito dell’operazione non è confermato: verifica i dati prima di riprovare.'));
-      window.BirdeskWorkspace?.notify(error.message, 'error');
+      if (!quiet) window.BirdeskWorkspace?.notify(error.message, 'error');
       throw error;
     }
     checkSession();
@@ -127,7 +127,7 @@ window.BirdeskAuth = (function () {
         capabilities.mfa_enrollment_required = true;
         window.BirdeskWorkspace?.requireMfa?.();
       }
-      if (!url.includes('/auth/')) window.BirdeskWorkspace?.notify(error.message, 'error');
+      if (!quiet && !url.includes('/auth/')) window.BirdeskWorkspace?.notify(error.message, 'error');
       throw error;
     }
     // Headers may arrive before the full JSON/body. Guard consumption too, so
@@ -145,8 +145,8 @@ window.BirdeskAuth = (function () {
     return guard(response);
   }
 
-  async function request(url, method = 'GET', body) {
-    const response = await securedFetch(url, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  async function request(url, method = 'GET', body, options) {
+    const response = await securedFetch(url, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }, options);
     return response.status === 204 ? null : response.json();
   }
 

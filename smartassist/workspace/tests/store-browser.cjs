@@ -238,6 +238,33 @@ async function run() {
         assert.ok(totals.entries.find(r=>r.device_id==='012345678').customer_id);
       }
     }
+    console.log('Workshop flow on a disposable Store with a quote and a deposit');
+    const state = ui('#repairsTableBody .repair-state');
+    const waitState = value => page.waitForFunction(value =>
+      document.querySelector('#repairsTableBody .repair-state')?.value === value, value);
+    await waitState('100');
+    assert.doesNotMatch(await ui('#repairsTableBody').innerHTML(), /pin-demo!49/);
+    await state.selectOption('300');
+    await waitState('300');
+    await state.selectOption('400');
+    await ui('#flowPart').fill('RAM 16 GB');
+    await ui('#flowSave').click();
+    await waitState('400');
+    await ui('#repairsTableBody .ticket-number').click();
+    await ui('#repairDetailPart').click();
+    await ui('#flowPart').fill('SSD 1 TB');
+    await ui('#flowSave').click();
+    await ui('#repairFlowModal').waitFor({state:'hidden'});
+    await ui('#repairsTableBody .ticket-number').click();
+    await ui('#repairDetailContent .rd-timeline').waitFor();
+    const history=await ui('#repairDetailContent .rd-timeline').innerText();
+    assert.ok(history.includes('RAM 16 GB') && history.includes('SSD 1 TB'));
+    await ui('#repairDetailReveal').click();
+    assert.equal(await ui('#repairDetailPin').textContent(),marker);
+    await ui('#repairDetailEdit').click();
+    await ui('#edState').selectOption('300');
+    await ui('#editForm [type=submit]').click();
+    await waitState('300');
     console.log('Set ready for pickup, open a simulated WhatsApp draft and explicitly record the notice');
     const pickups = async filter => {
       const response=await page.context().request.get(url+'/smartassist/api/repairs'+(filter?'?pickup='+filter:''));
@@ -246,6 +273,14 @@ async function run() {
     };
     await ui('#repairsTableBody [data-action="edit"]').last().click();
     await ui('#edState').selectOption('600');
+    const service = name => ui('#edWork button[data-price]').filter({hasText:name});
+    await service('Ripristino sistema operativo').click();
+    await service('Backup dati').click();
+    assert.equal(await ui('#edTotal').inputValue(),'105.00');
+    assert.match(await ui('#edWorkDue').textContent(),/78[,.]60/);
+    await ui('#edWork .work-amount').last().fill('34,55');
+    assert.equal(await ui('#edTotal').inputValue(),'104.55');
+    assert.match(await ui('#edDueDisplay').textContent(),/78[,.]15/);
     await ui('#edSaveNotice').click();
     await ui('#waModal.active').waitFor();
     await ui('#waPhone').fill('0039 390 000 0000');
@@ -339,6 +374,15 @@ async function run() {
     await page.waitForFunction(value=>document.getElementById('optShopName')?.value===value,shop);
     assert.equal(await ui('#optPrintCredentials').isChecked(),false);
     await ui('#optPrintCredentials').check();
+    console.log('Changing the shop price list does not reprice completed work');
+    await ui('#repairPrices summary').click();
+    const backupPrice=ui('#repairPrices .work-row').filter({has:ui('input.work-name')});
+    await backupPrice.first().waitFor();
+    const backupIndex = (await ui('#repairPrices .work-name').evaluateAll(nodes=>nodes.map(n=>n.value))).indexOf('Backup dati');
+    assert.ok(backupIndex>=0);
+    await backupPrice.nth(backupIndex).locator('.work-amount').fill('39,50');
+    await ui('#repairPrices button[type=submit]').click();
+    await ui('#repairPrices [role=status]').filter({hasText:'Listino salvato'}).waitFor();
     console.log('Return a device with an advance, prepare one counter sale and one invoice for Easyfatt');
     const api=page.context().request;
     const auth=(await (await api.get(url+'/birdesk/v1/auth/me')).json());
@@ -348,6 +392,8 @@ async function run() {
     const config=async()=>(await (await api.get(metaUrl)).json()).handover;
     assert.equal((await config()).private_document,'none');
     assert.equal((await config()).business_document,'none');
+    assert.equal((await config()).epson.enabled,false);
+    assert.equal((await config()).pending,null);
     await ui('#handoverSettings summary').click();
     await ui('#handoverPrivate').selectOption('B');
     await ui('#handoverBusiness').selectOption('I');
@@ -357,17 +403,17 @@ async function run() {
     await ui('#handoverSettingsSave').click();
     await settingsSaved;
     assert.equal((await config()).private_document,'B');
-    const ready=async (type, suffix)=>{
+    const ready=async (type, suffix, state_id=600)=>{
       const resp=await api.post(repairUrl,{headers,data:{
         customer_name:'Demo '+suffix, customer_type:type, model:'PC demo', mobile:'320000000'+suffix,
-        state_id:600, total_amount:122.05, defect:'TEST-NO-EXPORT', pin:'TEST-NO-EXPORT',
+        state_id, total_amount:122.05, defect:'TEST-NO-EXPORT', pin:'TEST-NO-EXPORT',
         vat_no:type==='Azienda'?'12345678901':''
       }});
       assert.equal(resp.status(),201);
       return (await resp.json()).id;
     };
     const existing=(await pickups())[0].id;
-    const retail=await ready('Privato',1), company=await ready('Azienda',2);
+    const retail=await ready('Privato',1,300), company=await ready('Azienda',2,300);
     await ui('[data-view="repairs"]').click();
     const action=(n,id)=>ui('#repairsTableBody [data-action="'+n+'"][data-id="'+id+'"]');
     const open=async id=>{
@@ -377,10 +423,20 @@ async function run() {
     };
     await open(existing);
     assert.equal(await ui('#handoverDocument').isVisible(),false);
+    await ui('#handoverWork').click();
+    await ui('#flowWork [data-price]').filter({hasText:'Backup dati'}).waitFor();
+    assert.match(await ui('#flowWork [data-price]').filter({hasText:'Backup dati'}).innerText(),/39[,.]50/);
+    assert.equal(await ui('#flowWork .work-amount').last().inputValue(),'34,55');
+    assert.match(await ui('#flowDue').innerText(),/78[,.]15/);
+    await ui('#flowSave').click();
+    await ui('#handoverModal.active').waitFor();
     await ui('#handoverConfirm').click();
     await action('handover',existing).waitFor({state:'detached'});
     const returned=await (await api.get(repairUrl+'/'+existing)).json();
     assert.equal(returned.state_id,700);
+    assert.equal(returned.total_amount,104.55);
+    assert.equal(returned.history.filter(event=>event.work_items.length>0).length,1);
+    assert.deepEqual(returned.history.filter(event=>event.part_name).map(event=>event.part_name),['SSD 1 TB','RAM 16 GB']);
     assert.ok(!returned.handover_document);
     const getFile=async button=>{
       const [download]=await Promise.all([page.waitForEvent('download'),button.click()]);
@@ -389,12 +445,27 @@ async function run() {
       assert.doesNotMatch(xml,/TEST-NO-EXPORT|<Number>|<Payment>/);
       return xml;
     };
+    console.log('Close from a filtered row or the editor, cancel checkout and recover the ready ticket');
+    await ui('#stateFilter').selectOption('300');
+    await action('edit',existing).waitFor({state:'detached'});
     for (const [id,type] of [[retail,'B'],[company,'I']]){
-      await open(id);
+      if (type==='B') {
+        await ui('tr[data-repair-id="'+id+'"] .repair-state').selectOption('700');
+        await ui('#repairFlowModal.active #flowSave').click();
+      } else {
+        await action('edit',id).click();
+        await ui('#edState').selectOption('700');
+        await ui('#editForm [type=submit]').click();
+      }
+      await ui('#handoverModal.active').waitFor();
       assert.equal(await ui('#handoverDocument').inputValue(),type);
       await ui('#handoverDocument').selectOption('none');
       await ui('#handoverCancel').click();
       assert.equal((await (await api.get(repairUrl+'/'+id)).json()).state_id,600);
+      if (type==='B') {
+        assert.equal(await ui('#stateFilter').inputValue(),'300');
+        await ui('#resetRepairFilters').click();
+      }
       await open(id);
       assert.equal(await ui('#handoverDocument').inputValue(),type);
       const xml=await getFile(ui('#handoverConfirm'));
@@ -410,6 +481,85 @@ async function run() {
       if(process.env.SMARTASSIST_TEST_PREVIEW==='1')fs.writeFileSync(path.join(tmp,'SmartAssist-handover-'+type+'.xml'),xml);
     }
     assert.equal((await pickups()).filter(r=>r.state_id===700).length,3);
+    // Persist only a synthetic configuration. No printer check or RT sale is made.
+    const configureRt=async (settings, restore_confirmed=false)=>api.post(url+'/smartassist/api/handover-settings',{headers,data:{
+      private_document:'E', business_document:'I',vat_code:'TEST22',vat_percent:22,
+      revision:settings.revision,restore_confirmed,easyfatt_open:true,
+      epson:{enabled:true,host:'10.250.0.4',serial:'99IEB000000',operator:2,department:3}
+    }});
+    const previousSettings=await config();
+    assert.equal((await configureRt(previousSettings)).status(),200);
+    assert.equal((await configureRt(previousSettings)).status(),409);
+    const configuredRt=await config();
+    assert.equal(configuredRt.private_document,'E');
+    assert.equal(configuredRt.epson.department,3);
+    assert.equal(configuredRt.easyfatt_open,true);
+    console.log('Verify automatic backup, manual external copy and restore on the disposable Store');
+    await page.evaluate(()=>BirdeskWorkspace.openOptionsTab('archive'));
+    const backupStatus = async () => (await api.get(url+'/birdesk/v1/store/backups')).json();
+    const backupReady = async () => page.waitForFunction(()=> {
+      const run=document.getElementById('backupRun');
+      return run && !run.disabled && !document.getElementById('backupControls')?.disabled;
+    },null,{timeout:30000});
+    const backupFile = async selector => {
+      const [download] = await Promise.all([page.waitForEvent('download'),ui(selector).click()]);
+      return fs.readFileSync(await download.path());
+    };
+    await backupReady();
+    assert.equal(await ui('#backupPeriod').inputValue(),'7');
+    assert.equal(await ui('#backupDrive').isVisible(),false);
+    await ui('#backupRun').click();
+    await backupReady();
+    const before = await backupStatus();
+    assert.ok(before.local_at>0 && !before.external_at && !before.key_saved);
+    await ui('#backupKey summary').click();
+    await ui('#backupKeyPassword').fill(second);
+    const key = await backupFile('#backupKeyForm button[type=submit]');
+    await ui('#backupKeySaved').click();
+    await backupReady();
+    assert.ok((await backupStatus()).key_saved);
+    await ui('#backupUsb > summary').click();
+    const bytes = await backupFile('#backupCopy');
+    assert.ok(bytes.subarray(0,16).equals(Buffer.from('BIRDESK_BSA_V1\0\0')));
+    assert.equal((await backupStatus()).external_at,0);
+    // Simulate selecting the external file. Never pair or write to a physical USB device.
+    const archive = {name:'fixture.bsa',mimeType:'application/octet-stream',buffer:bytes};
+    await ui('#backupArchive').setInputFiles(archive);
+    await ui('#backupExternalConfirm').check();
+    await ui('#backupVerify button').click();
+    await backupReady();
+    const verified=await backupStatus();
+    assert.equal(verified.external_at,before.local_at);
+    assert.equal(verified.external_kind,'manual');
+    await ready('Privato',3);
+    assert.equal((await pickups()).length,4);
+    await ui('#importArchiveFile').setInputFiles(archive);
+    await ui('#importPassphrase').fill(key.toString('utf8'));
+    key.fill(0);
+    assert.equal(await ui('#importReplaceUsers').isChecked(),false);
+    page.once('dialog',dialog=>dialog.accept());
+    const restored=page.waitForResponse(r=>r.url().endsWith('/store/import-archive'),{timeout:30000});
+    await ui('#importArchiveBtn').click();
+    const response=await restored;
+    assert.equal(response.status(),200);
+    const result=await response.json();
+    assert.ok(result.ok && !result.users_replaced && result.repairs_count===3);
+    const afterRestore=await config();
+    assert.equal(afterRestore.private_document,'none');
+    assert.equal(afterRestore.epson.enabled,false);
+    assert.equal(afterRestore.restore_review,true);
+    assert.equal(afterRestore.business_document,'I');
+    assert.equal((await configureRt(afterRestore)).status(),400);
+    assert.equal((await configureRt(afterRestore,true)).status(),200);
+    assert.equal((await config()).restore_review,false);
+    assert.equal((await pickups()).length,3);
+    const restoredTicket = await (await api.get(repairUrl+'/'+existing)).json();
+    assert.deepEqual(restoredTicket.history,returned.history);
+    assert.deepEqual(restoredTicket.work_items,returned.work_items);
+    const restoredPrices = await (await api.get(url+'/smartassist/api/repair-prices')).json();
+    assert.equal(restoredPrices.items.find(item=>item.name==='Backup dati').amount_cents,3950);
+    assert.equal((await backupStatus()).external_at,0);
+    await page.waitForFunction(()=>!document.getElementById('importArchiveBtn')?.disabled);
     await ui('#logoutButton').click();
     await ui('#username').waitFor();
     assert.deepEqual(errors,[]);

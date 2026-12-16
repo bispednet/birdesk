@@ -132,12 +132,13 @@ test('all original SmartAssist fields and workflow entry points remain available
  for(const name of ['loadMetadata','setCustomerType','setDeviceCategory','renderCategorySpecificChips','initSuggestionChips','onNameInput','selectCustomerFromDropdown','checkCustomer','toggleWizardHistory','usePastDevice','submitWizard','loadStats','loadRepairs','renderRepairsTable','openDoubleReceipt','generateBarcodeSVG','openEditModal','recalcDue','submitEdit','deleteCurrentRepair','openCustomerHistoryModal','loadCustomers','switchView','resetFilters','openWhatsAppModal','sendWhatsApp','openShopModal','saveShop'])assert.match(js,new RegExp('function '+name+'\\('),name);
 });
 test('production HTML and data templates do not contain executable inline handlers or QA auth',()=>{
- for(const file of ['index.html','track.html','i18n.js','app.js','workspace.js','admin.js','inbox.js','customers.js']){
+ for(const file of ['index.html','track.html','i18n.js','app.js','workspace.js','admin.js','inbox.js','customers.js','backups.js','repair-detail.js','repair-flow.js','checkout.js']){
   const s=source(file);assert.doesNotMatch(s,/\son(?:click|input|change|submit|error|load)=/i,file);
   assert.doesNotMatch(s,/<script(?![^>]*\bsrc=)[^>]*>/i,file);
   assert.doesNotMatch(s,/qa-mock|qa-only-token|window\.fetch\s*=/,file);
  }
  assert.doesNotMatch(source('auth.js'),/(localStorage|sessionStorage)\s*\./);
+ assert.doesNotMatch(source('backups.js'),/(localStorage|sessionStorage|indexedDB)\s*\./);
 });
 test('static event bindings point at preserved controls without eval',()=>{
  const html=source('index.html'),bindings=source('bindings.js');

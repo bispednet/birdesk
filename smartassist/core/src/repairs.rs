@@ -1,3 +1,4 @@
+use crate::workshop::WorkUpdate;
 use crate::{error::*, models::*, *};
 use serde_json::{json, Value};
 use sqlx::{sqlite::SqliteRow, QueryBuilder, Row, Sqlite};
@@ -78,6 +79,8 @@ fn repair_select() -> QueryBuilder<Sqlite> {
          p.pickup_token, p.pickup_notified_at, p.pickup_last_notified_at,
          (SELECT document_type FROM repair_handover_documents
           WHERE repair_id=repairs.id) handover_document,
+         (SELECT label FROM checkout_attempts WHERE repair_id=repairs.id AND status='issued') epson_receipt,
+         EXISTS(SELECT 1 FROM checkout_attempts WHERE repair_id=repairs.id AND status='pending') epson_pending,
          EXISTS(SELECT 1 FROM remote_devices d WHERE d.customer_id=repairs.customer_id) has_remote",
     );
     q.push(REPAIR_FROM);
@@ -105,6 +108,8 @@ impl SmartAssist {
             state_since_approximate: n(row, "estimated") != 0,
             pickup_token: s(row, "pickup_token"),
             handover_document: s(row, "handover_document"),
+            epson_receipt: s(row, "epson_receipt"),
+            epson_pending: n(row, "epson_pending") != 0,
             pickup_notified_at: s(row, "pickup_notified_at"),
             pickup_last_notified_at: s(row, "pickup_last_notified_at"),
             customer_id: s(row, "customer_id"),
@@ -240,14 +245,24 @@ impl SmartAssist {
         Ok((items, total))
     }
     pub async fn get_repair(&self, id: &str) -> Result<Repair> {
+        self.read_repair(id, true).await
+    }
+    async fn read_repair(&self, id: &str, include_history: bool) -> Result<Repair> {
+        let mut tx = self.pool.begin().await?;
         let row = repair_select()
             .push(" WHERE repairs.id=")
             .push_bind(id.to_owned())
             .build()
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *tx)
             .await?
             .ok_or(Error::NotFound)?;
-        Ok(alerts::Clock::new(chrono::Utc::now()).annotate(self.repair(&row, true)?))
+        let mut ticket = self.repair(&row, true)?;
+        ticket.work_items = Some(workshop::summary(&mut tx, id).await?.work_items);
+        if include_history {
+            workshop::attach_history(&mut tx, &mut ticket).await?;
+        }
+        tx.commit().await?;
+        Ok(alerts::Clock::new(chrono::Utc::now()).annotate(ticket))
     }
     /// Record the operator's explicit confirmation, not the opening of a chat.
     /// The one-use token binds the form to one ticket, cycle and notice.
@@ -585,14 +600,19 @@ impl SmartAssist {
         if r.state_id == 700 {
             record_closure(&mut tx, &r.id, Some(&r.updated_at)).await?;
         }
+        WorkUpdate::default()
+            .record(&mut tx, p, &r.id, None)
+            .await?;
         self.audit(&mut tx, &p.id, "create", "repair", &r.id)
             .await?;
         tx.commit().await?;
         self.get_repair(&r.id).await
     }
-    pub async fn update_repair(&self, p: &Principal, id: &str, patch: Value) -> Result<Repair> {
+    pub async fn update_repair(&self, p: &Principal, id: &str, mut patch: Value) -> Result<Repair> {
         let _guard = self.writes.lock().await;
-        let old = self.get_repair(id).await?;
+        // Never feed an unbounded timeline into the editor's size validation.
+        // The current lines alone suffice for compatibility and change detection.
+        let old = self.read_repair(id, false).await?;
         if let Some(expected) = patch.get("updated_at") {
             if expected.as_str() != Some(old.updated_at.as_str()) {
                 return Err(Error::Conflict(
@@ -600,7 +620,7 @@ impl SmartAssist {
                 ));
             }
         }
-        let r: Repair = merge_fields(
+        let mut r: Repair = merge_fields(
             &old,
             patch.clone(),
             &[
@@ -625,8 +645,10 @@ impl SmartAssist {
                 "total_amount",
             ],
         )?;
+        let work = WorkUpdate::prepare(&old, &mut patch, &mut r)?;
         validate_repair(&r, Some(old.state_id))?;
         let mut tx = self.pool.begin().await?;
+        crate::checkout::ensure_editable(&mut tx, id).await?;
         let values = serde_json::to_value(&r)?;
         let fields = [
             "state_id",
@@ -695,24 +717,43 @@ impl SmartAssist {
             )
             .await?;
         }
+        if r.state_id != old.state_id || work.changed() {
+            work.record(&mut tx, p, id, Some(old.state_id)).await?;
+        }
         self.audit(&mut tx, &p.id, "update", "repair", id).await?;
         tx.commit().await?;
         self.get_repair(id).await
     }
     pub async fn set_repair_status(&self, p: &Principal, id: &str, state: i64) -> Result<()> {
+        self.set_repair_status_if(p, id, state, None).await
+    }
+    pub(crate) async fn set_repair_status_if(
+        &self,
+        p: &Principal,
+        id: &str,
+        state: i64,
+        expected: Option<&str>,
+    ) -> Result<()> {
         if !valid_state(state) {
             return Err(Error::Validation("Stato non valido".into()));
         }
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
+        crate::checkout::ensure_editable(&mut tx, id).await?;
         let stamp = local_now();
         // Read the previous state within the same write transaction. Repeating a closed
         // status must not move historical revenue into the current month.
-        let previous: i64 = sqlx::query_scalar("SELECT state_id FROM repairs WHERE id=?")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(Error::NotFound)?;
+        let (previous, updated_at): (i64, String) =
+            sqlx::query_as("SELECT state_id,updated_at FROM repairs WHERE id=?")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(Error::NotFound)?;
+        if expected.is_some_and(|value| value != updated_at) {
+            return Err(Error::Conflict(
+                "Lo stato della scheda è cambiato. Aggiorna l’elenco.".into(),
+            ));
+        }
         let result = sqlx::query("UPDATE repairs SET state_id=?,updated_at=? WHERE id=?")
             .bind(state)
             .bind(&stamp)
@@ -724,6 +765,9 @@ impl SmartAssist {
         }
         if previous != state {
             record_closure(&mut tx, id, if state == 700 { Some(&stamp) } else { None }).await?;
+            WorkUpdate::default()
+                .record(&mut tx, p, id, Some(previous))
+                .await?;
         }
         self.audit(&mut tx, &p.id, "status", "repair", id).await?;
         tx.commit().await?;
@@ -735,6 +779,7 @@ impl SmartAssist {
         }
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
+        crate::checkout::ensure_editable(&mut tx, id).await?;
         let result = sqlx::query("DELETE FROM repairs WHERE id=?")
             .bind(id)
             .execute(&mut *tx)
@@ -896,7 +941,11 @@ fn normalize_phone(raw: &str) -> String {
     digits
 }
 fn literal_like(value: &str) -> String {
-    value.trim().replace('!', "!!").replace('%', "!%").replace('_', "!_")
+    value
+        .trim()
+        .replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_")
 }
 
 fn push_customer_phone(q: &mut QueryBuilder<Sqlite>, digits: &str) {
@@ -926,15 +975,31 @@ fn push_customer_filters(q: &mut QueryBuilder<Sqlite>, f: &CustomerFilter) -> Re
         let pattern = format!("%{}%", literal_like(term));
         q.push(" AND (");
         for (i, col) in [
-            "c.name", "c.id", "c.mobile", "c.phone", "c.email",
-            "c.city", "c.address", "c.fiscal_code", "c.vat_no",
-        ].into_iter().enumerate() {
+            "c.name",
+            "c.id",
+            "c.mobile",
+            "c.phone",
+            "c.email",
+            "c.city",
+            "c.address",
+            "c.fiscal_code",
+            "c.vat_no",
+        ]
+        .into_iter()
+        .enumerate()
+        {
             if i > 0 {
                 q.push(" OR ");
             }
-            q.push(col).push(" LIKE ").push_bind(pattern.clone()).push(" ESCAPE '!'");
+            q.push(col)
+                .push(" LIKE ")
+                .push_bind(pattern.clone())
+                .push(" ESCAPE '!'");
         }
-        if term.chars().all(|c| c.is_ascii_digit() || "+ ()-.".contains(c)) {
+        if term
+            .chars()
+            .all(|c| c.is_ascii_digit() || "+ ()-.".contains(c))
+        {
             let digits = normalize_phone(term);
             if !digits.is_empty() {
                 q.push(" OR ");
@@ -953,27 +1018,40 @@ fn push_customer_filters(q: &mut QueryBuilder<Sqlite>, f: &CustomerFilter) -> Re
     }
     for (col, value) in [("c.city", &f.city), ("c.email", &f.email)] {
         if !value.trim().is_empty() {
-            q.push(" AND ").push(col).push(" LIKE ")
-                .push_bind(format!("%{}%", literal_like(value))).push(" ESCAPE '!'");
+            q.push(" AND ")
+                .push(col)
+                .push(" LIKE ")
+                .push_bind(format!("%{}%", literal_like(value)))
+                .push(" ESCAPE '!'");
         }
     }
     if !f.customer_type.is_empty() {
         if !matches!(f.customer_type.as_str(), "Privato" | "Azienda") {
             return Err(Error::Validation("Tipo cliente non valido".into()));
         }
-        q.push(" AND c.customer_type=").push_bind(f.customer_type.clone());
+        q.push(" AND c.customer_type=")
+            .push_bind(f.customer_type.clone());
     }
     for (table, flag) in [("repairs", f.has_repairs), ("remote_devices", f.has_remote)] {
         if let Some(wanted) = flag {
-            q.push(if wanted { " AND EXISTS" } else { " AND NOT EXISTS" })
-                .push("(SELECT 1 FROM ").push(table).push(" WHERE customer_id=c.id)");
+            q.push(if wanted {
+                " AND EXISTS"
+            } else {
+                " AND NOT EXISTS"
+            })
+            .push("(SELECT 1 FROM ")
+            .push(table)
+            .push(" WHERE customer_id=c.id)");
         }
     }
     let group = f.duplicate_group.trim().to_ascii_uppercase();
     if !group.is_empty() {
         q.push(" AND EXISTS(SELECT 1 FROM customer_duplicate_review WHERE customer_id=c.id");
         if group != "*" {
-            if group.len() != 4 || !group.starts_with('D') || !group[1..].bytes().all(|b| b.is_ascii_digit()) {
+            if group.len() != 4
+                || !group.starts_with('D')
+                || !group[1..].bytes().all(|b| b.is_ascii_digit())
+            {
                 return Err(Error::Validation("Gruppo di verifica non valido".into()));
             }
             q.push(" AND group_code=").push_bind(group);

@@ -29,7 +29,9 @@ impl ActiveSmart {
         let core = Arc::new(SmartAssist::open(db_path, secret_key).await?);
         let directory = smartassist_core::remote_router(core.clone())
             .layer(axum::Extension(smartassist_core::LocalDeviceDirectory));
-        let v2_router = smartassist_core::private_router(core.clone()).merge(directory);
+        let v2_router = smartassist_core::private_router(core.clone())
+            .layer(axum::Extension(smartassist_core::LocalCheckout))
+            .merge(directory);
         let public_router = smartassist_core::public_router(core.clone());
         Ok(Self {
             core,
@@ -47,6 +49,7 @@ pub struct StoreState {
     pub auth_db: SqlitePool,
     pub smart: RwLock<ActiveSmart>,
     pub archive_lock: Mutex<()>,
+    pub(crate) backups: crate::backup::Service,
     /// Archive swaps acquire exclusive access; normal HTTP operations retain a reader.
     pub maintenance: RwLock<()>,
     pub recovery_required: std::sync::atomic::AtomicBool,

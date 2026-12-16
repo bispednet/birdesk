@@ -1,0 +1,409 @@
+//! All data and operators in these tests are synthetic.
+use axum::{body::Body, http::Request, Extension};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use smartassist_core::{private_router, Principal, Repair, SmartAssist};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+fn actor(admin: bool) -> Principal {
+    Principal {
+        id: if admin { "manager" } else { "operator" }.into(),
+        name: if admin { "Manager" } else { "Tecnico demo" }.into(),
+        is_admin: admin,
+    }
+}
+
+async fn fixture() -> (tempfile::TempDir, Arc<SmartAssist>, String, Repair) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SmartAssist::open(dir.path().join("demo.db"), [17; 32])
+        .await
+        .unwrap();
+    let ticket = db
+        .create_repair(
+            &actor(false),
+            Repair {
+                customer_name: "Test workshop".into(),
+                mobile: "0000000000".into(),
+                model: "Notebook demo".into(),
+                pin: "Synthetic only".into(),
+                resolution: "First note".into(),
+                quote_amount: 80.0,
+                advance_amount: 10.0,
+                ..Repair::default()
+            },
+        )
+        .await
+        .unwrap();
+    let path = format!("/repairs/{}", ticket.id);
+    (dir, Arc::new(db), path, ticket)
+}
+
+async fn request(
+    db: &Arc<SmartAssist>,
+    admin: bool,
+    method: &str,
+    path: &str,
+    body: Value,
+    expected: u16,
+) -> Value {
+    let req = Request::builder()
+        .uri(path)
+        .method(method)
+        .header("Content-Type", "application/json")
+        .body(if body.is_null() {
+            Body::empty()
+        } else {
+            Body::from(body.to_string())
+        })
+        .unwrap();
+    let res = private_router(db.clone())
+        .layer(Extension(actor(admin)))
+        .oneshot(req)
+        .await
+        .unwrap();
+    assert_eq!(res.status().as_u16(), expected);
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+async fn get(db: &Arc<SmartAssist>, path: &str) -> Value {
+    request(db, false, "GET", path, Value::Null, 200).await
+}
+
+#[tokio::test]
+async fn parts_append_under_revision_control_without_resetting_wait_or_leaking_details() {
+    let (_dir, db, path, r) = fixture().await;
+    let first = json!({"updated_at":r.updated_at, "state_id":400, "part_name":"  GPU  ",
+        "actor_name":"spoof", "history":[{"state_id":700}]});
+    let waiting = request(&db, false, "PUT", &path, first.clone(), 200).await;
+    request(&db, false, "PUT", &path, first, 409).await;
+    assert_eq!(waiting["pin"], "");
+    assert_eq!(waiting["pin_present"], true);
+    assert_eq!(waiting["history"][0]["actor_name"], "Tecnico demo");
+    assert_eq!(waiting["history"][0]["part_name"], "GPU");
+    assert_eq!(waiting["history"][0]["from_state_id"], 100);
+    assert_eq!(waiting["history"][0]["at"], waiting["updated_at"]);
+    assert_eq!(waiting["history"][1]["from_state_id"], Value::Null);
+    let second = json!({"updated_at":waiting["updated_at"],"part_name":"RAM"});
+    let operator = actor(false);
+    let (a, b) = tokio::join!(
+        db.update_repair(&operator, &r.id, second.clone()),
+        db.update_repair(&operator, &r.id, second)
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(_), Err(smartassist_core::Error::Conflict(_)))
+            | (Err(smartassist_core::Error::Conflict(_)), Ok(_))
+    ));
+    let detail = get(&db, &path).await;
+    assert_eq!(detail["history"].as_array().unwrap().len(), 3);
+    assert_eq!(detail["history"][0]["part_name"], "RAM");
+    assert_eq!(detail["history"][1]["part_name"], "GPU");
+    assert_eq!(detail["pin"], r.pin);
+    assert_eq!(detail["resolution"], r.resolution);
+    let entered: String =
+        sqlx::query_scalar("SELECT entered_at FROM repair_state_clock WHERE repair_id=?")
+            .bind(&r.id)
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(entered, waiting["updated_at"]);
+    let status_path = format!("{path}/status");
+    request(
+        &db,
+        false,
+        "POST",
+        &status_path,
+        json!({"state_id":300,"updated_at":r.updated_at}),
+        409,
+    )
+    .await;
+    request(
+        &db,
+        false,
+        "POST",
+        &status_path,
+        json!({"state_id":300,"updated_at":detail["updated_at"]}),
+        200,
+    )
+    .await;
+    assert_eq!(get(&db, &path).await["history"][0]["from_state_id"], 400);
+    let page = get(&db, "/repairs").await;
+    assert!(page[0].get("history").is_none());
+    assert!(page[0].get("work_items").is_none());
+    let public = db.public_tracking(&r.tracking_code, None).await.unwrap();
+    for field in ["history", "work_items", "actor_name", "part_name"] {
+        assert!(public.get(field).is_none());
+    }
+}
+
+#[tokio::test]
+async fn totals_and_work_survive_reopening_handover_and_catalog_edits() {
+    let (dir, db, path, r) = fixture().await;
+    let items = json!([{"name":"Ripristino sistema operativo","amount_cents":7000},
+                       {"name":"Backup dati","amount_cents":3515}]);
+    let ready = request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":r.updated_at,"state_id":600,"work_items":items}),
+        200,
+    )
+    .await;
+    assert_eq!(ready["total_amount"], 105.15);
+    assert_eq!(ready["due_amount"], 95.15);
+    assert_eq!(ready["advance_amount"], 10.0);
+    assert_eq!(ready["quote_amount"], 80.0);
+    assert_eq!(ready["resolution"], r.resolution);
+    assert_eq!(ready["history"][0]["total_cents"], 10515);
+    assert_eq!(ready["history"][0]["work_items"], items);
+    assert_eq!(ready["work_items"], items);
+    assert_eq!(db.stats().await.unwrap().closed_month, 0);
+    let changed = json!({"revision":1,"items":[{"name":"Backup dati","amount_cents":1234}]});
+    request(&db, true, "PUT", "/repair-prices", changed, 200).await;
+    request(
+        &db,
+        false,
+        "POST",
+        &format!("{path}/handover"),
+        json!({"updated_at":ready["updated_at"],"document_type":"none"}),
+        200,
+    )
+    .await;
+    assert_eq!(db.stats().await.unwrap().closed_month, 1);
+    db.close().await;
+    let db = Arc::new(
+        SmartAssist::open(dir.path().join("demo.db"), [17; 32])
+            .await
+            .unwrap(),
+    );
+    let delivered = get(&db, &path).await;
+    assert_eq!(delivered["history"][0]["from_state_id"], 600);
+    assert_eq!(delivered["history"][0]["state_id"], 700);
+    assert_eq!(delivered["work_items"], items);
+    assert_eq!(
+        get(&db, "/repair-prices").await["items"][0]["amount_cents"],
+        1234
+    );
+    let mut old_editor = delivered;
+    old_editor["state_id"] = json!(100);
+    let reopened = request(&db, false, "PUT", &path, old_editor, 200).await;
+    assert_eq!(reopened["work_items"], items);
+    assert_eq!(db.stats().await.unwrap().closed_month, 0);
+    let quick = format!("{path}/work");
+    assert_eq!(
+        get(&db, &quick).await,
+        json!({"updated_at":reopened["updated_at"], "work_items":items})
+    );
+    let manual = request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":reopened["updated_at"],"total_amount":55}),
+        200,
+    )
+    .await;
+    assert_eq!(manual["work_items"], json!([]));
+    let reverted = request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":manual["updated_at"],"total_amount":105.15}),
+        200,
+    )
+    .await;
+    assert_eq!(reverted["work_items"], json!([]));
+    assert_eq!(reverted["history"][4]["work_items"], items);
+    let free = json!([{"name":"Garanzia","amount_cents":0}]);
+    request(&db,false,"PUT",&path,
+        json!({"updated_at":reverted["updated_at"],"state_id":600,"advance_amount":0,"work_items":free}),200).await;
+    assert_eq!(get(&db, &quick).await["work_items"], free);
+}
+
+#[tokio::test]
+async fn reviewing_the_same_lines_is_not_a_second_job_and_manual_totals_can_replace_them() {
+    let (_dir, db, path, r) = fixture().await;
+    let items = json!([{"name":"Backup dati","amount_cents":3500}]);
+    let initial = request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":r.updated_at, "state_id":600, "work_items":items}),
+        200,
+    )
+    .await;
+    let review = request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":initial["updated_at"], "state_id":600, "work_items":items}),
+        200,
+    )
+    .await;
+    assert_eq!(review["history"], initial["history"]);
+    assert_eq!(review["work_items"], items);
+    request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":review["updated_at"], "work_items":[]}),
+        400,
+    )
+    .await;
+    let manual = request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":review["updated_at"], "total_amount":35.0, "work_items":[]}),
+        200,
+    )
+    .await;
+    assert_eq!(manual["work_items"], json!([]));
+    assert_eq!(manual["history"][1]["work_items"], items);
+    assert_eq!(manual["history"][0]["total_cents"], 3500);
+    assert_eq!(manual["pickup_token"], initial["pickup_token"]);
+}
+
+#[tokio::test]
+async fn ticket_size_check_is_independent_of_accumulated_history() {
+    let (_dir, db, path, ticket) = fixture().await;
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2000)
+         INSERT INTO repair_work_events(repair_id,at,actor_id,actor_name,from_state_id,
+              state_id,part_name,total_cents)
+         SELECT ?, '2026-01-01 09:00:00','actor','Demo', 400,400,'Ricambio ' || i,0 FROM n",
+    )
+    .bind(&ticket.id)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    assert!(get(&db, &path).await["history"].to_string().len() > 262144);
+    let result = request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":ticket.updated_at,"state_id":400,"part_name":"GPU"}),
+        200,
+    )
+    .await;
+    assert_eq!(result["history"].as_array().unwrap().len(), 2002);
+    assert_eq!(result["history"][0]["part_name"], "GPU");
+}
+
+#[tokio::test]
+async fn list_is_shared_admin_only_versioned_and_validated() {
+    let (_dir, db, _, _) = fixture().await;
+    let path = "/repair-prices";
+    let original = get(&db, path).await;
+    assert_eq!(original["revision"], 1);
+    for (i, cents) in [7000, 6500, 3500, 2500, 4000, 3000, 1200]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(original["items"][i]["amount_cents"], cents);
+    }
+    request(&db, false, "PUT", path, original.clone(), 403).await;
+    let duplicate = json!({"revision":1,"items":[{"name":"x","amount_cents":0},{"name":" X ","amount_cents":400}]});
+    request(&db, true, "PUT", path, duplicate, 400).await;
+    let empty = json!({"revision":1,"items":[]});
+    request(&db, true, "PUT", path, empty, 400).await;
+    let revised = json!({"revision":1,"items":[{"name":" Garanzia ","amount_cents":0}]});
+    let saved = request(&db, true, "PUT", path, revised, 200).await;
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(saved["items"][0]["name"], "Garanzia");
+    request(&db, true, "PUT", path, original, 409).await;
+    assert_eq!(get(&db, path).await, saved);
+}
+
+#[tokio::test]
+async fn work_edits_fail_atomically_on_invalid_input_or_database_error() {
+    let (_dir, db, path, r) = fixture().await;
+    let item = json!({"name":"Job","amount_cents":100});
+    let original = get(&db, &path).await;
+    request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"state_id":400,"part_name":"RAM"}),
+        400,
+    )
+    .await;
+    for mut patch in [
+        json!({"state_id":400,"part_name":"  "}),
+        json!({"state_id":400,"part_name":"R\nAM"}),
+        json!({"state_id":400,"part_name":"x".repeat(129)}),
+        json!({"state_id":100,"part_name":"RAM"}),
+        json!({"state_id":100,"work_items":[item]}),
+        json!({"state_id":600,"total_amount":2.5,"work_items":[item]}),
+        json!({"state_id":600,"work_items":[]}),
+        json!({"state_id":600,"work_items":[{"name":"X","amount_cents":0.1}]}),
+        json!({"state_id":600,"work_items":[{"name":"X","amount_cents":-1}]}),
+        json!({"state_id":600,"work_items":[{"name":"X","amount_cents":100000000000i64},item]}),
+        json!({"state_id":600,"work_items":vec![item.clone();41]}),
+    ] {
+        patch["updated_at"] = json!(r.updated_at);
+        request(&db, false, "PUT", &path, patch, 400).await;
+    }
+    sqlx::raw_sql(
+        "CREATE TRIGGER reject_work BEFORE INSERT ON repair_work_events
+                   BEGIN SELECT RAISE(ABORT,'Test only'); END;",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":r.updated_at,"state_id":600,"work_items":[item]}),
+        500,
+    )
+    .await;
+    assert_eq!(get(&db, &path).await, original);
+    assert_eq!(db.stats().await.unwrap().ready_to_pickup, 0);
+}
+
+#[tokio::test]
+async fn migrating_a_legacy_ticket_does_not_invent_work_or_reprice_it() {
+    let (dir, db, path, r) = fixture().await;
+    sqlx::raw_sql(
+        "DROP TABLE repair_prices; DROP TABLE repair_work_events;
+                   UPDATE repairs SET state_id=400,total_amount=34.55;",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.close().await;
+    let db = Arc::new(
+        SmartAssist::open(dir.path().join("demo.db"), [17; 32])
+            .await
+            .unwrap(),
+    );
+    let mut detail = get(&db, &path).await;
+    assert_eq!(detail["history"], json!([]));
+    assert_eq!(detail["work_items"], json!([]));
+    assert_eq!(detail["total_amount"], 34.55);
+    assert_eq!(detail["updated_at"], r.updated_at);
+    detail["state_id"] = json!(600);
+    let old_editor = request(&db, false, "PUT", &path, detail, 200).await;
+    assert_eq!(old_editor["history"][0]["from_state_id"], 400);
+    assert_eq!(old_editor["history"][0]["total_cents"], 3455);
+    assert_eq!(get(&db, "/repair-prices").await["revision"], 1);
+    db.delete_repair(&actor(true), &r.id).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM repair_work_events")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+}

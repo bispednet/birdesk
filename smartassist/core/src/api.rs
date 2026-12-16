@@ -15,16 +15,20 @@ use std::sync::Arc;
 pub fn private_router(app: Arc<SmartAssist>) -> Router {
     Router::new()
         .route("/stats", get(stats))
+        .route("/repair-prices", get(repair_prices).put(save_repair_prices))
         .route("/repairs", get(repairs).post(create_repair))
         .route(
             "/repairs/{id}",
             get(repair).put(update_repair).delete(delete_repair),
         )
         .route("/repairs/{id}/status", post(repair_status))
+        .route("/repairs/{id}/work", get(repair_work))
         .route("/repairs/{id}/pickup-notice", post(pickup_notice))
         .route("/repairs/{id}/handover", post(handover))
         .route("/repairs/{id}/handover-document", get(handover_document))
         .route("/handover-settings", post(save_handover_settings))
+        .route("/epson/check", post(epson_check))
+        .route("/epson/resolve", post(epson_resolve))
         .route("/customers", get(customers).post(create_customer))
         .route("/customers/check", get(check_customer))
         .route("/customers/{id}", get(customer).put(update_customer))
@@ -81,8 +85,10 @@ struct Duplicate {
     name: String,
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct StatusInput {
     state_id: i64,
+    updated_at: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -137,6 +143,24 @@ async fn repairs(
 async fn repair(State(a): App, Extension(_): User, Path(id): Path<String>) -> Result<Json<Repair>> {
     Ok(Json(a.get_repair(&id).await?))
 }
+async fn repair_prices(State(a): App, Extension(_): User) -> Result<Json<workshop::PriceList>> {
+    Ok(Json(a.repair_prices().await?))
+}
+async fn save_repair_prices(
+    State(a): App,
+    Extension(p): User,
+    Json(input): Json<Value>,
+) -> Result<Json<workshop::PriceList>> {
+    Ok(Json(a.save_repair_prices(&p, input).await?))
+}
+async fn repair_work(
+    State(a): App,
+    Extension(_): User,
+    Path(id): Path<String>,
+) -> Result<Json<workshop::WorkSummary>> {
+    let mut db = a.pool.acquire().await?;
+    Ok(Json(workshop::summary(&mut db, &id).await?))
+}
 async fn create_repair(
     State(a): App,
     Extension(p): User,
@@ -150,7 +174,12 @@ async fn update_repair(
     Path(id): Path<String>,
     Json(input): Json<Value>,
 ) -> Result<Json<Repair>> {
-    Ok(Json(a.update_repair(&p, &id, input).await?))
+    let include_pin = input.get("pin").is_some();
+    let mut repair = a.update_repair(&p, &id, input).await?;
+    if !include_pin {
+        repair.pin.clear();
+    }
+    Ok(Json(repair))
 }
 async fn delete_repair(
     State(a): App,
@@ -166,7 +195,8 @@ async fn repair_status(
     Path(id): Path<String>,
     Json(input): Json<StatusInput>,
 ) -> Result<Json<Value>> {
-    a.set_repair_status(&p, &id, input.state_id).await?;
+    a.set_repair_status_if(&p, &id, input.state_id, input.updated_at.as_deref())
+        .await?;
     Ok(Json(json!({"success":true,"state_id":input.state_id})))
 }
 async fn pickup_notice(
@@ -184,9 +214,39 @@ async fn handover(
     State(a): App,
     Extension(p): User,
     Path(id): Path<String>,
+    local: Option<Extension<LocalCheckout>>,
     Json(input): Json<handover::HandoverInput>,
 ) -> Result<Json<Value>> {
+    if input.document_type == "E" {
+        if local.is_none() {
+            return Err(Error::Forbidden);
+        }
+        return Ok(Json(a.epson_sale(&p, &id, input).await?));
+    }
     Ok(Json(a.handover(&p, &id, input).await?))
+}
+async fn epson_check(
+    State(a): App,
+    Extension(p): User,
+    local: Option<Extension<LocalCheckout>>,
+    Json(input): Json<checkout::Check>,
+) -> Result<Json<epson::Status>> {
+    if local.is_none() || !p.is_admin {
+        return Err(Error::Forbidden);
+    }
+    Ok(Json(a.epson_check(&input.host).await?))
+}
+async fn epson_resolve(
+    State(a): App,
+    Extension(p): User,
+    local: Option<Extension<LocalCheckout>>,
+    Json(input): Json<checkout::Resolution>,
+) -> Result<Json<Value>> {
+    if local.is_none() || !p.is_admin {
+        return Err(Error::Forbidden);
+    }
+    a.resolve_epson(&p, input).await?;
+    Ok(Json(json!({"ok":true})))
 }
 async fn handover_document(
     State(a): App,
@@ -198,9 +258,13 @@ async fn handover_document(
 async fn save_handover_settings(
     State(a): App,
     Extension(p): User,
+    local: Option<Extension<LocalCheckout>>,
     Json(settings): Json<handover::Settings>,
-) -> Result<Json<handover::Settings>> {
-    Ok(Json(a.save_handover_settings(&p, settings).await?))
+) -> Result<Json<Value>> {
+    Ok(Json(
+        a.save_handover_settings(&p, settings, local.is_some())
+            .await?,
+    ))
 }
 async fn customers(
     State(a): App,
@@ -259,10 +323,14 @@ fn suggestion_data() -> Value {
 async fn suggestions(Extension(_): User) -> Json<Value> {
     Json(suggestion_data())
 }
-async fn meta(State(a): App, Extension(_): User) -> Result<Json<Value>> {
+async fn meta(
+    State(a): App,
+    Extension(p): User,
+    local: Option<Extension<LocalCheckout>>,
+) -> Result<Json<Value>> {
     Ok(Json(
         json!({"shop":a.shop_config().await?,"states":models::states(),"suggestions":suggestion_data(),
-               "handover":a.handover_settings().await?}),
+               "handover":a.handover_settings(&p, local.is_some()).await?}),
     ))
 }
 async fn save_meta(
@@ -345,8 +413,14 @@ async fn associate_device(
         _ => return Err(Error::Validation("Cliente non valido".into())),
     };
     Ok(Json(
-        a.link_device(&p, &id, customer_id, input.expected_revision, local.is_some())
-            .await?,
+        a.link_device(
+            &p,
+            &id,
+            customer_id,
+            input.expected_revision,
+            local.is_some(),
+        )
+        .await?,
     ))
 }
 async fn sessions(

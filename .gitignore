@@ -41,6 +41,12 @@ dati-riservati/
 **/*.jks
 **/*.keystore
 **/*.bsa
+**/automatic-backup-*.sealed
+**/automatic-backup-epoch
+**/google-drive-desktop.json
+**/client_secret_*.json
+**/SmartAssist-chiave-ripristino*.txt
+**/Passphrase-archivio*.txt
 **/*.db-wal
 **/*.db-shm
 **/*.db-journal

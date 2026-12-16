@@ -26,9 +26,7 @@ html[data-theme="light"]{--c-bg:#F4F4F6;--c-bg2:#FFFFFF;--c-surface:#FFFFFF;--c-
 .filter-field-wide{flex:1.6 1 240px;min-width:220px}
 .filter-field-date{flex:0 1 150px;min-width:140px}
 .filter-field-state{flex:1 1 226px;min-width:min(222px,100%)}
-#repairAlerts{
-  --alert-ink:#ffcb84;
-  --alert-bg:#403023;
+.repair-filter-tools{
   flex:1 0 100%;
   min-width:0;
   display:flex;
@@ -36,6 +34,22 @@ html[data-theme="light"]{--c-bg:#F4F4F6;--c-bg2:#FFFFFF;--c-surface:#FFFFFF;--c-
   gap:14px;
   padding-bottom:13px;
   border-bottom:1px solid var(--border);
+}
+#repairAlerts{
+  --alert-ink:#ffcb84;
+  --alert-bg:#403023;
+  display:flex;
+  align-items:center;
+  min-width:0;
+  flex:1;
+  gap:14px;
+}
+.repair-no-alerts{font-size:13px;color:var(--text-secondary)}
+#repairAlerts:not([hidden])+.repair-no-alerts{display:none}
+#resetRepairFilters{margin-left:auto;min-height:42px;padding:8px 15px;font-size:13px;flex-shrink:0;white-space:nowrap}
+@container surface (max-width:940px){
+  .repair-filter-tools{flex-wrap:wrap;gap:9px}
+  #repairAlerts{flex:1 1 100%;order:1}
 }
 html[data-theme="light"] #repairAlerts{--alert-ink:#834600;--alert-bg:#fff0d6}
 .repair-alert-heading{display:flex;flex-direction:column;align-items:flex-start;gap:3px;flex-shrink:0;min-width:66px}
@@ -748,3 +762,75 @@ body > #desktopUpdate{margin:12px}
   .update-actions{margin-left:0}
 }
 @media print{#desktopUpdate{display:none!important}}
+
+/* Shared SmartAssist PCs and personal Technician tools stay visibly separate. */
+.shop-sidebar{display:flex;flex-direction:column;gap:14px}
+.local-support:has(#shopMatches:not([hidden]))>.connect-card{align-self:start}
+.shop-sidebar .shop-guide,.shop-directory{padding:20px;min-width:0}
+.shop-sidebar .shop-guide{flex:auto;justify-content:center}
+.shop-directory label,.shop-results-tools,.shop-result-actions,.shop-directory li{display:flex;align-items:center;gap:10px}
+.shop-directory label{font-size:15px;color:var(--text-primary);margin:0 0 12px}
+.shop-directory .keyboard-hint{font-size:11px}
+.shop-directory label svg,.shop-directory .directory-search svg{color:var(--text-secondary);flex:none}
+.shop-directory .directory-search{width:100%}
+.shop-directory .directory-search input{font-size:14px;min-width:0;min-height:40px}
+.shop-results-tools,.shop-directory li{margin-top:10px;justify-content:space-between;font-size:13px;flex-wrap:wrap}
+.shop-results-tools{color:var(--text-secondary)}
+#shopSearchStatus{flex:1 1 90px}
+.shop-directory :is(.btn,.text-button){font-size:13px;min-height:30px}
+.shop-directory ul{list-style:none;padding:0;margin:0}
+.shop-directory li{padding-top:10px;border-top:1px solid var(--border)}
+.shop-directory li>div:first-child{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;line-height:1.45}
+.shop-directory li span{display:block;color:var(--text-secondary)}
+.shop-directory .mono{white-space:nowrap}
+.shop-result-actions{margin-left:auto}
+
+/* SmartAssist backups. Status polling updates the text in place. */
+#backupNotice,#backupPanel .backup-warning {
+  color:#ffda8b;
+  background:rgba(227,151,28,.1);
+  border:1px solid rgba(227,151,28,.38);
+  border-radius:9px;
+}
+html[data-theme="light"] :is(#backupNotice,#backupPanel .backup-warning) {color:#774309;background:#fff7e2}
+#backupNotice{display:flex;align-items:center;gap:12px;padding:8px 14px;margin:0 0 16px;font-size:14px;line-height:1.45;flex-wrap:wrap}
+#backupNotice svg{flex:none}
+#backupNotice strong{font-weight:600;flex:1 1 190px}
+#backupNotice .btn{min-height:32px;padding:6px 12px}
+#backupPanel{margin:0 0 20px;min-width:0;padding:20px 24px;line-height:1.5;overflow-wrap:anywhere;container-type:inline-size}
+#backupPanel fieldset{margin:0;min-width:0;padding:0;border:0}
+#backupPanel .backup-line{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+#backupPanel .backup-head{justify-content:space-between;align-items:center}
+#backupPanel :is(p,label,.btn,select,input){font-size:13px;line-height:1.45}
+#backupPanel .btn{white-space:normal;min-height:40px}
+#backupPanel h2{color:var(--text-primary);font:700 19px/1.35 var(--font-display);margin:0}
+#backupPanel h3{color:var(--text-primary);font-size:14px;font-weight:600;margin:6px 0}
+#backupPanel h3.backup-manual{padding-top:14px;margin-top:16px;border-top:1px dashed var(--border)}
+#backupUsbAuto{padding:0 0 2px 16px}
+#backupPanel #backupUnpairOptions{border:0;padding:0}
+#backupPanel #backupUnpairOptions summary{font-weight:500;color:var(--text-secondary)}
+#backupPanel p{color:var(--text-secondary);margin:4px 0 0}
+#backupPanel .backup-warning,#backupPanel #backupFeedback{margin:10px 0;padding:8px 12px}
+#backupPanel #backupFeedback:not(.backup-warning){color:var(--text-primary);border-left:3px solid var(--primary);background:var(--c-surface-alt)}
+#backupPanel .backup-metrics{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:16px 0}
+#backupPanel .backup-metrics>div{flex:1 1 145px}
+#backupPanel .backup-metrics>div span,#backupPanel .backup-metrics label{font-size:13px;color:var(--text-secondary);font-weight:500}
+#backupPanel .backup-metrics strong{display:block;font-size:15px;line-height:1.45;color:var(--text-primary)}
+#backupPanel details{border-top:1px solid var(--border)}
+#backupPanel details[open]{padding-bottom:14px}
+#backupPanel summary{padding:10px 0;cursor:pointer;font-size:14px;font-weight:600}
+#backupPanel summary span{font-size:13px;color:var(--text-secondary);font-weight:500;margin-inline-start:12px}
+#backupPanel summary .backup-warning{padding:2px 6px;margin:0 0 0 12px}
+#backupPanel :is(input:not([type=checkbox]),select){width:100%;min-width:0;min-height:40px}
+#backupPanel .form-group{min-width:0;flex:1 1 220px;margin:0}
+#backupPanel #backupSettings .form-group{flex-basis:160px}
+#backupPanel details :is(form,.backup-line,#backupKeySaved,#backupCopy,#backupVerifyHelp){margin-top:12px}
+#backupPanel .backup-confirm{display:flex;align-items:center;gap:8px;margin:12px 0}
+#backupPanel .backup-confirm input{width:17px;height:17px;flex:none;margin:0}
+#backupPanel :is(input,summary,.btn,a):focus-visible{outline:2px solid var(--text-primary);outline-offset:2px}
+#backupPanel .btn:disabled,#backupPanel fieldset[disabled] .btn{opacity:.55;cursor:default}
+@container (max-width:570px){
+  #backupPanel .backup-line>.btn,#backupPanel .backup-line>.form-group,#backupPanel #backupSettings {flex:1 1 100%}
+  #backupPanel summary span{display:block;margin-left:16px}
+}
+@media(max-width:650px){#backupPanel{padding:14px}#backupNotice .btn{margin-left:auto}}

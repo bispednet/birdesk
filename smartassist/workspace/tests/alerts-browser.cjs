@@ -108,7 +108,8 @@ module.exports = async function alertsBrowser({context, base, check}) {
       await choose('quote');
       await choose('parts');
       await preview('ricambi');
-      await rows.first().getByRole('button',{name:'Cambia stato'}).click();
+      assert.equal(await rows.first().getByRole('combobox',{name:/Cambia stato/}).inputValue(),'400');
+      await rows.first().getByRole('button',{name:/Modifica #/}).click();
       await el('#editModal.active').waitFor();
       await page.waitForFunction(()=>document.activeElement?.id==='edState');
       assert.equal(await el('#edState').inputValue(),'400');

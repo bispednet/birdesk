@@ -2,7 +2,7 @@
 
 SmartAssist raccoglie anagrafiche, interventi di laboratorio e collegamenti alle postazioni dei clienti. Birdesk Technician apre il desktop remoto sulla postazione del tecnico. Al cliente che chiede un intervento occasionale basta Birdesk Lite.
 
-**SmartAssist 2.0.0-rc.17 per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician rc.13. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. Aggiorna anche Technician autonomo alla rc.13. I clienti possono continuare a usare Lite rc.10.
+**SmartAssist per Windows.** Il setup della [pagina download](https://rd.bisped.net/#downloads) comprende Birdesk Technician della stessa versione. Se hai già configurato il negozio, aggiorna sul PC che ospita i dati dopo avere fatto un backup. Mantieni la stessa installazione. I collegamenti GitHub e BISPED della stessa versione distribuiscono gli stessi file.
 
 | Se devi… | Apri |
 | --- | --- |
@@ -83,7 +83,7 @@ La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazion
 
 ### Avvisi del banco
 
-Apri **Interventi**. La fascia **Avvisi** indica le attività che richiedono attenzione in tutto l’archivio. Premi un contatore per vedere le schede corrispondenti e i recapiti. Puoi cercare un cliente nell’elenco e scorrere tutte le pagine. **Annulla filtro** riporta alla vista normale.
+Apri **Interventi**. La fascia **Avvisi** indica le attività che richiedono attenzione in tutto l’archivio. Premi un contatore per vedere le schede corrispondenti e i recapiti. Puoi cercare un cliente nell’elenco e scorrere tutte le pagine. **Annulla filtro** toglie solo l’avviso selezionato. **Azzera filtri**, a destra, cancella anche la ricerca, le date, lo stato e la categoria e torna alla prima pagina con la dimensione preferita.
 
 | Avviso | Quando compare | Cosa fare |
 | --- | --- | --- |
@@ -105,7 +105,15 @@ Si contano i giorni di calendario in Italia. Il giorno d’ingresso nello stato 
 
 ### Lavorazione e riconsegna
 
-Apri **Modifica** sulla scheda e aggiorna **Stato avanzamento** in base a ciò che è realmente avvenuto.
+**Per consultare** fai clic sulla riga o premi Invio sul numero della scheda. Vedi difetto, dati da salvare, accessori, recapiti, importi e storico. **Mostra** rivela il PIN. Se cambi finestra si nasconde di nuovo. Il nome cliente apre lo storico dei suoi apparati. Con **Modifica** o la matita entri nella scheda modificabile.
+
+**Per cambiare stato** usa il menu direttamente sulla riga. I passaggi ordinari, ad esempio in lavorazione, si salvano alla selezione. Nei passaggi che chiedono altri dati puoi annullare prima di salvare.
+
+* **Attesa ricambi** richiede il nome del pezzo. Scrivi ad esempio «RAM 16 GB DDR4» e premi Invio. Se ne serve un secondo, apri la scheda e scegli **Aggiungi ricambio**. Ogni registrazione conserva data e operatore. Il secondo pezzo non azzera i giorni di attesa. Il costo si decide separatamente.
+* **Pronta per il ritiro** apre i lavori eseguiti. Seleziona una o più voci, correggi nome e prezzo sulla singola scheda oppure usa **+ Altra voce** per un ricambio o un lavoro fuori listino. Le voci sostituiscono il totale precedente. Il preventivo resta visibile. Per togliere una riga premi ×. Per azzerare il conto rimuovi le voci e scegli **Senza addebito**.
+* **Chiusa / Riconsegnata** serve quando il cliente ha ritirato l’apparato. Dalla scheda pronta puoi passare direttamente a **Riconsegna**. Se per il cliente è previsto un documento, anche la chiusura dall’elenco o da **Modifica** apre il riepilogo di cassa. Annullando in questo punto conservi i lavori e la scheda resta pronta.
+
+Se un collega ha già cambiato la scheda, il gestionale segnala il conflitto. Copia le modifiche della bozza, riapri la scheda e confrontale con i dati salvati. Lo storico parte dai nuovi aggiornamenti. I passaggi precedenti all’aggiornamento restano documentati nelle note esistenti, se presenti.
 
 | Stato | Controllo dell’operatore |
 | --- | --- |
@@ -116,11 +124,13 @@ Apri **Modifica** sulla scheda e aggiorna **Stato avanzamento** in base a ciò c
 | Chiusa / Riconsegnata | Registra l’intervento eseguito e le note di riconsegna. Verifica la restituzione degli accessori. |
 | Annullata | Conserva la scheda dell’intervento annullato. **Elimina** richiede conferma e rimuove la scheda. |
 
-Nel campo dell’importo totale inserisci il prezzo **prima** di sottrarre l’acconto. Per esempio, con un totale di 90 € e 20 € già versati, il saldo da ritirare è 70 €. Premi **Salva Modifiche** e verifica la riga aggiornata.
+Nel campo dell’importo totale inserisci il prezzo **prima** di sottrarre l’acconto. Un ripristino da 70 € e un backup da 35 € danno un totale di 105 €. Se il cliente ha anticipato 20 €, il saldo è 85 €. Quando l’acconto supera il totale, verifica la differenza in cassa.
+
+**Listino del negozio.** L’amministratore apre **Opzioni → Generale e Laboratorio → Listino interventi**, modifica le voci e preme **Salva listino**. I prezzi iniziali proposti sono ripristino sistema operativo 70 €, rimozione virus 65 €, backup dati 35 €, installazione software 25 €, pulizia interna 40 €, montaggio ricambio 30 € e diagnosi 12 €. Le modifiche al listino valgono per le scelte successive. I lavori già salvati mantengono gli importi concordati.
 
 ### Avvisare il cliente e controllare i ritiri
 
-1. Apri **Interventi**, modifica la scheda e seleziona **Pronta per Ritiro**. Verifica apparato, numero di telefono e saldo. Scegli **Salva e apri WhatsApp**. Se preferisci avvisare il cliente più tardi, scegli **Salva Modifiche** e usa **Avvisa via WhatsApp** nella riga dell’intervento.
+1. In **Interventi** seleziona **Pronta per Ritiro** dalla riga. Controlla lavori, apparato e saldo. **Salva e avvisa** apre la bozza WhatsApp. Se preferisci avvisare il cliente più tardi scegli **Salva** e usa **Avvisa via WhatsApp** nella riga. Nel modulo di modifica il comando equivalente è **Salva e apri WhatsApp**.
 2. Su Windows, con un cellulare valido, il gestionale apre la bozza in WhatsApp Desktop. Se l’app non è associata o Windows ne rifiuta l’avvio, usa il collegamento web. Nel browser o se manca il cellulare controlla l’anteprima, completa il numero e premi **Apri WhatsApp**. La correzione del numero vale solo per questo messaggio. Personalizza il testo in **Opzioni → Generale e Laboratorio → Dati Laboratorio, Ricevute e WhatsApp**.
 3. Controlla destinatario e testo nella chat, premi **Invia** e torna in SmartAssist. Premi **Confermo l’invio**. Se hai annullato o WhatsApp non è partito, chiudi con **Annulla**. La scheda resta pronta e puoi riprovare.
 4. Controlla **Primo avviso** sulla riga. L’ora è quella della conferma del tecnico. SmartAssist non verifica consegna o lettura su WhatsApp. Se la conferma è incerta, aggiorna l’elenco e verifica la data prima di inviare di nuovo il messaggio.
@@ -136,25 +146,28 @@ Per un secondo contatto scegli **Invia sollecito** e conferma dopo l’invio. Co
 
 ### Riconsegnare al banco
 
-Su un intervento pronto premi **Riconsegna**. Verifica cliente, apparato e saldo. Se il negozio ha configurato Danea, controlla il documento proposto e cambialo solo se necessario. Premi **Riconsegna** per chiudere la scheda. Premendo **Annulla** non cambia nulla.
+Su una scheda pronta premi **Riconsegna**. Verifica cliente, apparato e saldo. Il documento è proposto in base alla categoria. Cambialo se necessario. Con **Rivedi lavori e importi** puoi correggere le voci destinate al cliente.
 
 | Scelta | Al banco |
 | --- | --- |
-| **Solo riconsegna** | La scheda passa a **Chiusa / Riconsegnata**. Gestisci pagamento e documento in cassa. |
-| **Vendita al banco** | Scarica automaticamente il file XML per Easyfatt. Importa e controlla la vendita prima di concluderla sul registratore telematico. |
-| **Fattura** | Scarica automaticamente la fattura in formato Easyfatt-Xml. Importala, verifica intestazione e importi e completa l’emissione in Easyfatt. |
+| **Scontrino fiscale · Epson RT** | Dopo l’incasso premi **Contanti ricevuti** oppure **Carta già approvata**. Il pulsante indica l’importo ed emette lo scontrino. Attendi numero e conferma della Epson. La carta va addebitata sul POS separatamente. |
+| **Fattura · Easyfatt** | Da Desktop scegli **Riconsegna e apri fattura**. Controlla intestatario e righe, premi **Importa** in Easyfatt e completa lì l’emissione. |
+| **Vendita al banco · Easyfatt** | Importa l’XML scaricato e gestisci la vendita in Danea. |
+| **Solo riconsegna** | Registra la consegna. Gestisci pagamento e documento in cassa. |
 
-**Impostazione iniziale.** Entrambe le categorie usano **Solo riconsegna**. Un amministratore può cambiare i valori in **Opzioni → Generale e Laboratorio → Riconsegna e Danea Easyfatt**. Per esempio, scegli **Vendita al banco** per i privati e **Fattura** per le aziende. Inserisci il codice IVA esatto della tabella Easyfatt e la relativa aliquota. Salva e verifica in un archivio di prova. L’importo è trattato come totale IVA inclusa con una sola aliquota. Per acconti, importi nulli, più aliquote o voci da distinguere, gestisci il documento in cassa. Quando risulta un acconto o un totale nullo, SmartAssist propone solo la riconsegna.
+In **Opzioni → Generale e Laboratorio → Cassa e fatturazione** l’amministratore sceglie i documenti per privati e aziende. Configura la Epson indicando indirizzo nella rete privata, operatore e reparto IVA. Premi **Verifica stampante** a cassa libera e controlla la matricola. Per Danea indica codice e aliquota IVA e abilita l’apertura da Desktop. Salva. Le nuove installazioni partono da **Solo riconsegna**. Segui la [guida di configurazione e verifica della cassa](CASSA-EPSON.md) prima di usare i documenti reali.
 
-**Importazione.** In Easyfatt usa **Utilità → Importa documenti Easyfatt-Xml**. Il file scaricato è per lo scambio dati. SmartAssist non incassa, non invia al Sistema di Interscambio e non comanda il registratore. Per la fattura controlla che l’intestatario coincida con l’anagrafica e che ci sia un codice cliente Danea verificato oppure una partita IVA o un codice fiscale utilizzabile. Un errore di preparazione lascia la scheda pronta. Correggi i dati o scegli **Solo riconsegna**. Se manca il download, **Scarica XML** sulla riga recupera lo stesso file. Verifica prima di non averlo già importato. Il cambio di stato dall’editor, da solo, non genera documenti.
+**Epson.** Il servizio gestisce un registratore e un reparto per documento. Riserva la stampante a una sola operazione per volta. In caso di risposta incerta evita un secondo invio. L’amministratore verifica l’operazione nel giornale Epson e registra l’esito in **Cassa e fatturazione**. Dopo il ripristino di un archivio controlla anche le operazioni successive al backup prima di riattivare la stampa. Per acconti, più aliquote, pagamenti misti o contanti che richiedono arrotondamento gestisci il documento in cassa.
 
-Danea descrive [l’importazione di documenti](https://help.danea.it/easyfatt/Trasferire_documenti_in_formato_Easyfatt-Xml.htm) e [la vendita al banco nelle edizioni Enterprise One ed Enterprise](https://help.danea.it/easyfatt/Stampa_dello_scontrino_tramite_la_vendita_al_banco.htm). Per Epson verifica [i registratori compatibili](https://help.danea.it/easyfatt/Registratori_telematici_supportati.htm) e [le indicazioni per il collegamento](https://help.danea.it/easyfatt/Protocollo_EPSON.htm) con il manutentore della cassa. Non usare dati di produzione durante il collaudo.
+**Danea.** Verifica nome e codice cliente Easyfatt oppure partita IVA o codice fiscale nell’anagrafica. La bozza usa importi IVA inclusa. Un errore di preparazione lascia la scheda pronta. Una volta preparata, la scheda viene riconsegnata anche se Danea non si apre. Controlla gli import già effettuati e recupera il file originale con **Scarica XML** dalla riga. In Easyfatt usa **Utilità → Importa documenti Easyfatt-Xml**. L’invio allo SdI resta in Danea. Consulta la [procedura Danea](https://help.danea.it/easyfatt/Importazione_dei_documenti.htm).
 
 ### Consultazione dello stato della riparazione
 
 - **Tracciamento** è disponibile all’indirizzo del negozio se la pagina è raggiungibile dal cliente. Dove disponibile, aprila da **Opzioni → Account e Sicurezza → Apri tracciamento clienti**. Nella rc.10 l’app locale collegata via HTTP nasconde questo collegamento. Chiedi al sistemista l’eventuale indirizzo da comunicare al cliente. Usa il codice completo della ricevuta. Le ricevute precedenti possono richiedere anche il cellulare registrato. Dopo la consultazione scegli **Nascondi dati ed esci**.
 
 ## Teleassistenza
+
+Dalla RC23 **Ctrl+K** apre la [Rubrica negozio](RUBRICA-NEGOZIO.md). I tecnici che usano lo stesso archivio possono cercare il cliente, il nome del PC o l'ID e avviare Technician. Le rubriche personali dei singoli tecnici rimangono separate.
 
 ### Dalla postazione completa alla scheda
 
@@ -244,6 +257,8 @@ Il modello WhatsApp riconosce `[NOME]`, `[ID_RPR_NO]`, `[MODEL]`, `[DUE]` e `[SH
 4. Per cambiare la password personale inserisci quella attuale e due volte quella nuova. **Cambia password ed esci** disconnette l’account da tutti i dispositivi. Aggiorna gli eventuali accessi ricordati al successivo ingresso.
 
 ## Archivio e rete LAN
+
+Dalla RC23 puoi configurare il [backup automatico e la copia USB](BACKUP-SMARTASSIST.md). Per la RC22 usa l'esportazione manuale descritta sotto.
 
 Queste procedure riguardano il servizio SmartAssist Store e richiedono un amministratore. Per il backup completo del server consulta [Manutenzione](MANUTENZIONE.md).
 

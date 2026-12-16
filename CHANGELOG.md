@@ -1,5 +1,15 @@
 # Changelog della distribuzione birdesk
 
+## Birdesk e SmartAssist 2.0.0-rc.23 — 2026-12-16
+
+- **Interventi** apre la scheda in consultazione dalla riga. Sono disponibili il cambio di stato rapido, il ripristino dei filtri, lo storico ricambi e il listino modificabile con calcolo del saldo.
+- **Opzioni → Generale e Laboratorio → Cassa e fatturazione** permette di configurare lo scontrino Epson FP-81 II RT per i privati e la fattura precompilata Easyfatt per le aziende. L'operatore conferma l'importazione in Danea. La stampa diretta parte disattivata e richiede il collaudo al banco.
+- In caso di risposta incerta della Epson, SmartAssist sospende le emissioni fino al controllo del giornale. Un ripristino dell'archivio richiede una nuova verifica prima della riattivazione. Vedi la [guida alla cassa](docs/CASSA-EPSON.md).
+
+- SmartAssist Store crea backup locali cifrati ogni settimana o ogni giorno. Conserva otto copie e segnala all'amministratore quando manca da sette giorni una copia esterna verificata. Sono disponibili associazione di un supporto rimovibile Windows e verifica manuale del file esterno. Google Drive resta disattivato nella configurazione standard.
+- In **Teleassistenza → Rubrica negozio**, Ctrl+K apre la ricerca dei PC associati ai clienti per i tecnici collegati allo stesso archivio.
+- Due icone basate sul simbolo BISP&D distinguono Birdesk e SmartAssist nella barra delle applicazioni.
+
 ## Birdesk e SmartAssist 2.0.0-rc.22 — 2026-12-15
 
 - **Interventi → Avvisi → Cambia stato** seleziona subito il campo Stato anche sui PC che impiegano più tempo a disegnare la finestra. Si può scegliere il nuovo stato da tastiera senza un altro clic.

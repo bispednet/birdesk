@@ -130,11 +130,12 @@ function Inspect-NativeExecutable([string]$Path) {
     } | Sort-Object -Unique)
     if ($Dependencies.Count -eq 0) { throw 'No Windows system imports found; dependency inspection is incomplete.' }
     $SystemNames = @('advapi32.dll','authz.dll','bcrypt.dll','bcryptprimitives.dll','cabinet.dll','cfgmgr32.dll','combase.dll',
-        'credui.dll','crypt32.dll','cryptbase.dll','cryptsp.dll','dbghelp.dll','dnsapi.dll','dwmapi.dll','gdi32.dll',
+        'comdlg32.dll','credui.dll','crypt32.dll','cryptbase.dll','cryptsp.dll','dbghelp.dll','dnsapi.dll','dwmapi.dll','gdi32.dll',
         'imm32.dll','iphlpapi.dll','kernel32.dll','kernelbase.dll','msvcrt.dll','ncrypt.dll','netapi32.dll','normaliz.dll',
         'ntdll.dll','ole32.dll','oleaut32.dll','powrprof.dll','psapi.dll','rpcrt4.dll','secur32.dll','setupapi.dll',
         'shell32.dll','shlwapi.dll','user32.dll','userenv.dll','ucrtbase.dll','uxtheme.dll','version.dll','wevtapi.dll',
-        'winhttp.dll','wininet.dll','winmm.dll','winspool.drv','wintrust.dll','wldap32.dll','ws2_32.dll','wtsapi32.dll')
+        'winhttp.dll','wininet.dll','winmm.dll','winspool.drv','wintrust.dll','wldap32.dll','ws2_32.dll','wtsapi32.dll',
+        'xmllite.dll')
     $Records = @()
     foreach ($Dependency in $Dependencies) {
         if ($Dependency -like 'api-ms-win-*.dll' -or $Dependency -like 'ext-ms-win-*.dll') {
@@ -335,7 +336,7 @@ try {
         $DesktopOutDir = Join-Path $Cache "$Target/release"
         $null = New-Item -ItemType Directory -Force $DesktopObj
         $DesktopSrc = Join-Path $Repo 'smartassist/desktop-win'
-        $ResDir = Join-Path $Repo 'clients/native/res'
+        $ResDir = Join-Path $Repo 'branding'
         $DesktopRes = Join-Path $DesktopObj 'SmartAssist.res'
         $DesktopExe = Join-Path $DesktopOutDir 'SmartAssist.exe'
         Invoke-Checked 'rc.exe' @('/nologo', '/c65001', '/I', $ResDir, '/I', $DesktopSrc, "/DSMARTASSIST_VERSION_STR=\`"$Version\`"", "/DSMARTASSIST_VERSION_NUM=$($WindowsVersion.Replace('.',','))", '/fo', $DesktopRes, (Join-Path $DesktopSrc 'SmartAssist.rc'))
@@ -411,7 +412,9 @@ try {
             }
             if ($Name.EndsWith('.ps1')) { Sign-OwnFile $Destination }
         }
-        Copy-Item -LiteralPath (Join-Path $Repo 'clients/native/res/icon.ico') -Destination (Join-Path $Payload 'smartassist.ico')
+        # Both Inno templates use the same payload filename, but the Store has its own icon.
+        $ProductIcon = if ($Item -eq 'store') { 'branding/smartassist.ico' } else { 'branding/birdesk.ico' }
+        Copy-Item -LiteralPath (Join-Path $Repo $ProductIcon) -Destination (Join-Path $Payload 'smartassist.ico')
         $Inventory = @{}
         foreach ($File in Get-ChildItem -LiteralPath $Payload -File) { $Inventory[$File.Name] = Get-Hash $File.FullName }
         if ($Item -eq 'store' -and $null -ne $Technician -and $Inventory[$IntegratedName] -cne $Technician.sha256) {

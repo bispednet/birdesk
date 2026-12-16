@@ -36,6 +36,8 @@ let whatsappVersion = 0;
 let langListenerBound = false;
 
 function suspendSmartAssist() {
+  window.RepairDetail?.suspend();
+  window.RepairFlow?.suspend();
   clearTimeout(debounceTimer); clearTimeout(checkCustomerTimer); clearTimeout(nameSearchTimer);
   clearWhatsAppDraft(true);
   dismissPickupPrompt();
@@ -649,13 +651,15 @@ function renderRepairsTable(list) {
   }
 
   const queue = document.getElementById('stateFilter').value;
-  const changeState = saIsEn() ? 'Change status' : 'Cambia stato';
+  const editLabel = saTr('btn_edit', 'Modifica');
   tbody.innerHTML = list.map(r => {
     const dateFormatted = escapeHtml(r.created_at ? r.created_at.substring(0, 10) : '');
     const pinTitle = saIsEn() ? 'Open ticket to view unlock PIN' : 'Apri la scheda per visualizzare il PIN';
-    const pinBadge = (r.pin_present || r.pin) ? `<button type="button" class="pin-tag" title="${escapeHtml(pinTitle)}" data-action="edit" data-id="${escapeHtml(r.id)}">${escapeHtml(saIsEn() ? '🔒 Present' : '🔒 Presente')}</button>` : '<span style="color:var(--text-muted); font-size:0.75rem;">-</span>';
-    const backupTitle = (saIsEn() ? 'Backup data: ' : 'Dati da salvare: ') + (r.backup_data || '');
-    const backupBadge = r.backup_data ? `<br><span class="backup-tag" title="${escapeHtml(backupTitle)}">💾 ${escapeHtml(r.backup_data)}</span>` : '';
+    const pinBadge = (r.pin_present || r.pin) ? `<button type="button" class="pin-tag" title="${escapeHtml(pinTitle)}" data-action="detail" data-id="${escapeHtml(r.id)}">${escapeHtml(saIsEn() ? '🔒 Present' : '🔒 Presente')}</button>` : '<span style="color:var(--text-muted); font-size:0.75rem;">-</span>';
+    const defect = BirdeskCore.receiptText(r.defect, '', false, true);
+    const backup = BirdeskCore.receiptText(r.backup_data, '', false, true);
+    const backupTitle = (saIsEn() ? 'Backup data: ' : 'Dati da salvare: ') + backup;
+    const backupBadge = backup ? `<br><span class="backup-tag" title="${escapeHtml(backupTitle)}">💾 ${escapeHtml(backup)}</span>` : '';
     const due = (r.total_amount - r.advance_amount).toFixed(2);
     const hasAdvance = r.advance_amount > 0 ? `<br><small style="color:var(--text-muted)">${escapeHtml(saTr('advance_paid', `Acc: €${r.advance_amount.toFixed(2)}`, { amt: r.advance_amount.toFixed(2) }))}</small>` : '';
     const catIcon = getCategoryIcon(r.device_category);
@@ -663,7 +667,6 @@ function renderRepairsTable(list) {
     const displayState = saStateName(r.state_id, r.state_name);
     const ready = r.state_id === 600;
     const focusState = !ready && r.alert && queue === 'alert-' + r.alert;
-    const editLabel = focusState ? changeState : saTr('ed_title', 'Gestisci Scheda');
     const stateAge = !ready && r.alert && Number.isInteger(r.state_days) && r.state_days > 0
       ? (saIsEn()
         ? `${r.state_since_approximate ? 'At least ' : ''}${r.state_days} days in this status`
@@ -672,9 +675,9 @@ function renderRepairsTable(list) {
     const noticeLabel = r.pickup_notified_at ? (saIsEn() ? 'Send reminder' : 'Invia sollecito') : saTr('pickup_notify', 'Avvisa via WhatsApp');
 
     return `
-      <tr>
+      <tr data-repair-id="${escapeHtml(r.id)}">
         <td>
-          <span class="ticket-number">#${r.number}/${r.year}</span>
+          <button type="button" class="ticket-number" data-action="detail" data-id="${escapeHtml(r.id)}" title="${saIsEn() ? 'View ticket' : 'Consulta scheda'}">#${r.number}/${r.year}</button>
           <br><small class="repair-tracking mono" title="${escapeHtml(r.tracking_code || '')}">${escapeHtml(r.tracking_code || '')}</small>
         </td>
         <td style="white-space:nowrap; font-size:0.8rem; color:var(--text-secondary);">${dateFormatted}</td>
@@ -691,8 +694,8 @@ function renderRepairsTable(list) {
           ${r.brand ? `<br><small style="font-size:0.75rem; color:var(--text-secondary);">${escapeHtml(r.brand)}</small>` : ''}
         </td>
         <td>
-          <div style="max-width:260px; font-size:0.8rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(r.defect)}">
-            ${escapeHtml(r.defect)}
+          <div style="max-width:260px; font-size:0.8rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(defect)}">
+            ${escapeHtml(defect)}
           </div>
           ${backupBadge}
         </td>
@@ -702,20 +705,20 @@ function renderRepairsTable(list) {
           ${hasAdvance}
         </td>
         <td>
-          <span class="badge${ready ? ' pickup-ready' : ''}" style="background: ${BirdeskCore.safeColor(r.state_color)}25; color: ${BirdeskCore.safeColor(r.state_color)}; border: 1px solid ${BirdeskCore.safeColor(r.state_color)}50;">
-            <span class="badge-dot" style="background: ${BirdeskCore.safeColor(r.state_color)};"></span>
-            ${escapeHtml(displayState)}
-          </span>
+          ${window.RepairFlow?.selector(r) || escapeHtml(displayState)}
+          ${r.epson_receipt ? `<div class="checkout-receipt">${escapeHtml(r.epson_receipt)}</div>` : ''}
+          ${r.epson_pending ? `<div class="checkout-pending">${saIsEn() ? 'Receipt to check' : 'Scontrino da verificare'}</div>` : ''}
           ${ready ? `<div class="pickup-info">${pickupInfo(r)}</div>` : ''}
           ${stateAge ? `<div class="repair-state-age">${stateAge}</div>` : ''}
         </td>
         <td style="text-align: right;">
-          ${ready ? `<button type="button" class="btn btn-primary btn-sm handover-action" data-action="handover" data-id="${escapeHtml(r.id)}">${saIsEn() ? 'Return device' : 'Riconsegna'}</button>` : ''}
+          ${r.epson_pending ? `<button type="button" class="btn btn-secondary btn-sm handover-action" data-action="epson-review">${saIsEn() ? 'Check receipt' : 'Verifica in cassa'}</button>` : ''}
+          ${ready && !r.epson_pending && !r.epson_receipt ? `<button type="button" class="btn btn-primary btn-sm handover-action" data-action="handover" data-id="${escapeHtml(r.id)}">${saIsEn() ? 'Return device' : 'Riconsegna'}</button>` : ''}
           ${['B','I'].includes(r.handover_document) ? `<button type="button" class="btn btn-secondary btn-sm handover-action" data-action="handover-download" data-id="${escapeHtml(r.id)}" title="${saIsEn() ? 'Download the existing Easyfatt document' : 'Recupera il documento Easyfatt già preparato'}">${saIsEn() ? 'Download XML' : 'Scarica XML'}</button>` : ''}
           <div style="display:flex; justify-content:flex-end; gap:0.35rem;">
             ${!ready && r.mobile ? `<button class="btn btn-whatsapp btn-sm" title="WhatsApp" data-action="whatsapp" data-id="${escapeHtml(r.id)}">💬</button>` : ''}
             <button class="btn btn-secondary btn-sm" title="${escapeHtml(saTr('rcp_title', 'Stampa Ricevuta Doppia A4'))}" data-action="receipt" data-id="${escapeHtml(r.id)}">${escapeHtml(saTr('btn_print', '📄 Stampa'))}</button>
-            <button type="button" class="btn ${ready ? 'btn-secondary' : 'btn-primary'} btn-sm" title="${escapeHtml(editLabel)}" aria-label="${escapeHtml(editLabel)}" data-action="edit" data-id="${escapeHtml(r.id)}" data-focus-state="${!!focusState}">${focusState ? changeState : '✏️'}</button>
+            ${r.epson_pending || r.epson_receipt ? '' : `<button type="button" class="btn ${ready ? 'btn-secondary' : 'btn-primary'} btn-sm" title="${escapeHtml(editLabel)}" aria-label="${escapeHtml(editLabel)} #${r.number}/${r.year}" data-action="edit" data-id="${escapeHtml(r.id)}" data-focus-state="${!!focusState}">✏️</button>`}
           </div>
         </td>
       </tr>
@@ -1096,6 +1099,11 @@ async function openEditModal(id, focusState = false) {
     if (!res.ok) return;
     const r = await res.json();
     if (version !== detailsVersion) return;
+    if (r.epson_pending || r.epson_receipt) {
+      BirdeskWorkspace.notify(saIsEn() ? 'Epson receipt. Check the ticket at the till.' : 'Operazione Epson. Verifica la scheda in cassa.', 'error');
+      await loadRepairs();
+      return;
+    }
     currentRepair = r;
 
     document.getElementById('editTitle').textContent = saTr('ed_title_item', `⚙️ Scheda #${r.number}/${r.year} - ${r.customer_name}`, { num: r.number, year: r.year, name: r.customer_name });
@@ -1120,6 +1128,7 @@ async function openEditModal(id, focusState = false) {
     document.getElementById('edResolution').value = r.resolution || '';
     document.getElementById('edTotal').value = (r.total_amount || 0).toFixed(2);
     document.getElementById('edAdvance').value = (r.advance_amount || 0).toFixed(2);
+    window.RepairFlow?.prepareEdit(r);
 
     recalcDue();
     const form = document.getElementById('editForm');
@@ -1159,6 +1168,7 @@ async function submitEdit(e, openNotice = false) {
   e.preventDefault();
   const id = document.getElementById('edId').value;
   const r = currentRepair || {};
+  if (r.epson_receipt || r.epson_pending) return;
   let amounts;
   try { amounts = repairAmounts({ quote_amount: 'edQuote', total_amount: 'edTotal', advance_amount: 'edAdvance' }); }
   catch (error) { alert(error.message); return; }
@@ -1196,6 +1206,15 @@ async function submitEdit(e, openNotice = false) {
   delete payload.state_since;
   delete payload.state_since_approximate;
   delete payload.handover_document;
+  delete payload.epson_receipt;
+  delete payload.epson_pending;
+  delete payload.history;
+  delete payload.work_items;
+  try { Object.assign(payload, window.RepairFlow?.editFields()); }
+  catch (error) { finish(); alert(error.message); return; }
+  const checkout = payload.state_id === 700 && r.state_id !== 700 && window.RepairFlow?.usesCheckout(payload);
+  // Keep the repair ready for collection until the operator confirms the document.
+  if (checkout) payload.state_id = 600;
 
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(id), {
@@ -1207,11 +1226,12 @@ async function submitEdit(e, openNotice = false) {
       const active = currentRepair === r;
       if (active) closeModal('editModal');
       const refresh = Promise.all([loadRepairs(), loadStats()]);
-      if (active && payload.state_id === 600) {
+      if (active && payload.state_id === 600 && !checkout) {
         if (openNotice) await openWhatsAppModal(id, true);
         else if (r.state_id !== 600) showPickupPrompt(payload);
       }
       await refresh;
+      if (active && checkout) await window.RepairFlow.continueCheckout(await res.json());
     }
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
@@ -1220,6 +1240,7 @@ async function submitEdit(e, openNotice = false) {
 }
 
 async function deleteCurrentRepair() {
+  if (currentRepair?.epson_receipt || currentRepair?.epson_pending) return;
   const id = document.getElementById('edId').value;
   if (!confirm(saTr('confirm_delete_repair', 'Eliminare definitivamente questa scheda di riparazione?'))) return;
   const finish = BirdeskCore.beginSubmission(document.getElementById('editForm'));

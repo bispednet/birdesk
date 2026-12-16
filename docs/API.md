@@ -90,11 +90,16 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 | GET | `/stats` | KPI laboratorio, chiusure/ricavi per mese di chiusura, numero clienti e conteggi globali `alerts` |
 | GET | `/repairs` | Query `q`, `name`, `phone`, `category`, `state`, `pickup`, `alert`, `from`, `to`, `limit` (default 25, max 500), `offset`. Array schede e header `X-Total-Count` |
 | POST | `/repairs` | Scheda; risposta 201 con ID/numero/tracking assegnati dal server |
-| GET | `/repairs/{id}` | Scheda completa, PIN decifrato per uso autorizzato |
-| PUT | `/repairs/{id}` | Modifica parziale dei campi ammessi; quelli omessi restano intatti |
+| GET | `/repairs/{id}` | Scheda completa, PIN decifrato per uso autorizzato, `work_items` correnti e `history` dal più recente |
+| GET | `/repairs/{id}/work` | Solo `updated_at` e `work_items` per il riepilogo al banco |
+| PUT | `/repairs/{id}` | Modifica parziale dei campi ammessi. Quelli omessi restano intatti. La risposta omette il valore del PIN quando la richiesta non lo modifica. |
+| GET | `/repair-prices` | Listino condiviso con `revision` e `items` |
+| PUT | `/repair-prices` | Solo amministratori. Invia la revisione letta e da 1 a 64 voci con nomi distinti. Restituisce la nuova revisione e le voci salvate. |
 | POST | `/repairs/{id}/status` | `{state_id:600}` → `{success:true,state_id:600}` |
 | POST | `/repairs/{id}/pickup-notice` | Corpo JSON con il solo campo `pickup_token`. Registra la conferma del tecnico e restituisce 200. |
-| POST | `/repairs/{id}/handover` | Registra la riconsegna di un apparato pronto e prepara l’eventuale XML. |
+| POST | `/repairs/{id}/handover` | Riconsegna, eventuale bozza Easyfatt o vendita Epson sul servizio di negozio. |
+| POST | `/epson/check` | Verifica matricola e stato senza emettere documenti. Solo amministratori del negozio. |
+| POST | `/epson/resolve` | Registra la verifica del giornale su una vendita sospesa. Solo amministratori del negozio. |
 | GET | `/repairs/{id}/handover-document` | Recupera il documento Easyfatt originale, 404 se assente. |
 | POST | `/handover-settings` | Salva le preferenze di riconsegna del negozio. Solo amministratori. |
 | DELETE | `/repairs/{id}` | Admin; `{deleted:true}` |
@@ -108,9 +113,17 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 | GET | `/meta` | `{shop,states,suggestions,handover}` |
 | POST | `/meta` | Admin; salva configurazione negozio → `{updated:true}` |
 
-**Riconsegna.** `GET /meta` restituisce anche `handover`. I campi `private_document` e `business_document` accettano `none` (predefinito), `B` (vendita al banco) o `I` (fattura). `vat_code` è il codice IVA configurato in Easyfatt e `vat_percent` la relativa aliquota. Per abilitare la scelta del documento serve almeno una categoria con `B` o `I` e un codice IVA valorizzato. L’aggiornamento delle preferenze richiede un amministratore.
+**Lavorazioni.** Il client invia sempre `updated_at` della riga insieme a `state_id`. Un conflitto di versione restituisce 409. Per lo stato 400 aggiunge `part_name` anche per registrare un altro pezzo senza cambiare stato. Negli stati 600 e 700 può inviare `work_items` con 1–40 voci. Ogni voce di scheda o listino contiene `name` (1–128 caratteri) e `amount_cents` (centesimi interi non negativi). Il servizio calcola la somma e controlla che corrisponda a `total_amount` in euro se fornito. Per eliminare la suddivisione esistente e tornare al totale manuale inviare `work_items: []` con `total_amount`. La revisione è obbligatoria per registrare ricambi o voci. Le modifiche allo stato e alle voci vengono salvate con il relativo evento nella stessa transazione. Lo storico interno conserva operatore, ora, stato precedente e successivo, ricambio, voci confermate e totale in centesimi. Non viene incluso nella lista o nel tracciamento del cliente.
 
-Il tecnico invia `updated_at` della riga e `document_type` selezionato. Il servizio applica la transizione 600 → 700 e l’eventuale preparazione XML nella stessa transazione. Una versione superata, un intervento già chiuso o un secondo tentativo di generare un documento restituiscono 409. Per un importo nullo o un acconto usa `none`. In risposta, `document_type` è accompagnato da `filename` e `xml` se è stato preparato un file. La scheda autenticata espone `handover_document` per offrire il recupero del file originale. Il servizio non esegue stampe, pagamenti, importazioni o invii fiscali. Il formato segue il [tracciato Easyfatt-Xml](https://www.danea.it/software/easyfatt/xml/documenti/).
+**Riconsegna.** `GET /meta` restituisce `handover`. I campi `private_document` e `business_document` accettano `none` (predefinito), `B` (vendita al banco) o `I` (fattura). Per Easyfatt servono `vat_code` e `vat_percent`. Solo il servizio di negozio accetta `E` per i privati. Il router ospitato non dispone dell’estensione `LocalCheckout`.
+
+Con BirdeskStore, `POST /handover-settings` richiede a un amministratore di specificare anche `revision`, `easyfatt_open` e `epson` con `enabled`, `host`, `serial`, `operator` e `department`. L’abilitazione deve coincidere con la scelta `E`. Il servizio supporta la configurazione precedente quando la Epson è disattivata. Il tecnico riceve host e matricola vuoti. Dopo un ripristino `restore_review` segnala la necessità di controllo. La riattivazione richiede `restore_confirmed: true`. Il servizio blocca un ripristino se l’archivio corrente ha una vendita in sospeso.
+
+Il tecnico invia `updated_at`, `document_type` e la `revision` delle opzioni. Per `none`, `B` e `I` la transizione 600 → 700 e l’eventuale preparazione XML sono atomiche. Un documento già preparato si recupera dalla scheda tramite `handover-document`. La risposta contiene il tipo e, per XML, `filename` e `xml`. Le descrizioni e gli importi derivano dalle lavorazioni a pagamento o dal totale manuale. L’XML segue il [tracciato Danea](https://www.danea.it/software/easyfatt/xml/documenti/). Il client Windows può aprire l’importazione di una fattura. La conferma e l’emissione sono esterne al servizio.
+
+Con `E` sono obbligatori anche `total_cents` e `payment` (`cash` o `card` già incassati). Il servizio controlla anagrafica privata, stato, acconto nullo e totale. Registra una richiesta persistente prima di comunicare con la Epson. L’esito confermato restituisce `receipt` con `number`, `z_number`, `date`, `time`, `serial` e `total_cents`. Una risposta incerta non viene ritentata. La scheda rimane pronta, `epson_pending` è vero e le nuove emissioni sono bloccate. Se la risposta HTTP viene persa, rileggi scheda e `meta.handover.pending` prima di procedere. Una vendita confermata espone `epson_receipt` e protegge la scheda da modifiche, riapertura o cancellazione.
+
+`POST /epson/check` accetta `host` e restituisce `ready`, `message` e `serial`. L’indirizzo deve essere IPv4 privato. Percorso, porta e comandi di verifica sono fissi. `POST /epson/resolve` richiede `attempt_id`, `issued`, `note` e i tre campi `number`, `z_number` e `date`. Questi ultimi valgono stringa vuota per mancata emissione, altrimenti numeri del giornale e data YYYY-MM-DD. La verifica manuale registra operatore ed esito senza contattare la Epson. Entrambe le operazioni richiedono amministratore e servizio di negozio. Vedi la [guida alla cassa](CASSA-EPSON.md).
 
 **Avvisi.** Le chiavi di `stats.alerts` corrispondono ai valori del filtro `alert`. Il servizio filtra prima della paginazione. Ogni scheda espone `alert` (gruppo oppure stringa vuota), `state_since` (data locale YYYY-MM-DD se nota), `state_since_approximate`, `state_days` e `pickup_days`. Il calcolo usa le date di calendario di Europe/Rome. Un normale salvataggio senza cambio di stato conserva la data d’ingresso.
 

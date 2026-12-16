@@ -6,6 +6,14 @@ distribuzione stabile.
 
 Vedi la [verifica SmartAssist del 12 dicembre 2026](VERIFICA-SMARTASSIST.md) per gli esiti, i menu coperti e le prove ancora necessarie.
 
+## Cassa e fatturazione RC23
+
+I test in `smartassist/core/src/epson.rs` simulano FpMate su loopback, compresa la perdita della risposta dopo l'invio. `checkout_tests.rs` controlla la riconsegna, l'esclusione dei doppioni, il blocco dopo riavvio e la verifica manuale. `repair_handover.rs` produce una fattura a più righe da validare sullo schema Danea. Per riprodurla imposta `BIRDESK_TEST_HANDOVER_DIR` su una cartella temporanea vuota esistente e controlla `I-lines.xml`.
+
+La suite browser include `checkout-browser.cjs`. La prova con il servizio reale e un archivio temporaneo in `store-browser.cjs` controlla anche la chiusura da una riga filtrata, la conferma da Modifica e la disattivazione Epson dopo il ripristino. Il test Windows `smartassist/desktop-win/tests/easyfatt_test.cpp` sostituisce il programma contabile con un simulatore.
+
+Per accettare la funzione al banco segui la [checklist Epson e Danea](CASSA-EPSON.md#collaudo-prima-delluso-quotidiano). Il superamento dei test locali non certifica la configurazione reale di registratore, POS o gestionale contabile.
+
 ## Suite automatiche riproducibili
 
 Tutti i test utilizzano esclusivamente fixture sintetiche e non toccano archivi

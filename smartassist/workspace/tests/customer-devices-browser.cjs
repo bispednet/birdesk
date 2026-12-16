@@ -9,7 +9,9 @@ module.exports = async function customerDevices({context,base,check}) {
     {id:'C1',name:'Alpha Demo',customer_type:'Privato',mobile:'00000000'},
     {id:'C2',name:'Beta Demo',customer_type:'Privato',mobile:'00000001'}
   ];
-  const links = new Map();
+  const links = new Map(), searches = [];
+  let mode = 'standalone', failSearch = false, finishSearch, signalSearch;
+  const pendingSearch = new Promise(resolve => { signalSearch=resolve; });
   const el = selector => page.locator(selector);
   const click = selector => el(selector).click();
   const linked = id => [...links.values()].filter(d => d.customer_id === id);
@@ -20,7 +22,7 @@ module.exports = async function customerDevices({context,base,check}) {
     const reply = (json,status=200) => route.fulfill({json,status});
     if(path==='/birdesk/v1/auth/me')return reply({
       user:{id:'T1',name:'Demo',is_admin:false},csrf_token:'synthetic',
-      capabilities:{store_mode:'standalone',vps_auth_required:false}
+      capabilities:{store_mode:mode,vps_auth_required:false}
     });
     if(path==='/smartassist/api/meta')return reply({shop:{name:'Demo'},states:[],suggestions:{}});
     if(path==='/smartassist/api/stats')return reply({});
@@ -30,6 +32,14 @@ module.exports = async function customerDevices({context,base,check}) {
     });
     if(path.startsWith('/smartassist/api/customers/'))return reply(rows.find(r=>path.endsWith('/'+r.id)));
     if(/^\/birdesk\/v2\/customers\/C\d\/devices$/.test(path))return reply(linked(path.split('/')[4]));
+    if(path==='/birdesk/v2/sessions' && req.method()==='GET')return reply([]);
+    if(path==='/birdesk/v2/devices' && req.method()==='GET'){
+      const q=url.searchParams.get('q');
+      searches.push(q);
+      if(failSearch)return reply({error:'unavailable'},503);
+      if(q==='Beta')await new Promise(resolve=>{finishSearch=resolve;signalSearch();});
+      return reply([...links.values()].filter(d=>[d.id,d.alias,d.customer_name].join(' ').includes(q)));
+    }
     if(path.startsWith('/birdesk/v2/devices/')){
       const id=path.split('/')[4], old=links.get(id);
       if(req.method()==='GET')return reply(old);
@@ -92,6 +102,92 @@ module.exports = async function customerDevices({context,base,check}) {
       assert.deepEqual(writes.at(-1),{id:'123456789',customer_id:null,expected_revision:2});
       assert.equal(linked('C1').length,1);
       assert.equal(linked('C2').length,0);
+      assert.deepEqual(errors,[]);
+    });
+    await check('Shop directory searches linked PCs on demand, ignores stale replies and launches only the selected ID',async()=>{
+      const before=writes.length;
+      links.get('987654321').alias='PC <Ufficio>';
+      for (let i=0;i<5;i++){
+        const id='00012345'+i;
+        links.set(id,{id,customer_id:'C2',customer_name:'Beta Demo',revision:1,notes:'private-demo-note'});
+      }
+      await page.keyboard.press('Escape');
+      await click('[data-view="remote"]');
+      assert.deepEqual(searches,[]);
+      await page.keyboard.press('Control+k');
+      await el('#shopResults li').nth(3).waitFor();
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'deviceSearch');
+      assert.equal(await el('#shopSearchStatus').textContent(),'1–4 di 6');
+      assert.doesNotMatch(await el('#shopResults').innerHTML(),/private-demo-note|<ufficio>/i);
+      assert.match(await el('#shopResults').textContent(),/PC <Ufficio>/);
+      await click('#shopNext');
+      assert.equal(await el('#shopSearchStatus').textContent(),'5–6 di 6');
+      await click('#shopPrev');
+      const search=el('#deviceSearch');
+      await search.fill('Beta');
+      await search.press('Enter');
+      await Promise.race([pendingSearch,page.waitForTimeout(3000).then(()=>{throw Error('Missing shop search');})]);
+      await search.fill('Ufficio');
+      await el('#shopResults li').waitFor();
+      assert.equal(searches.at(-1),'Ufficio');
+      const late=page.waitForResponse(r=>new URL(r.url()).searchParams.get('q')==='Beta');
+      finishSearch();
+      await late;
+      assert.match(await el('#shopResults').textContent(),/Alpha Demo/);
+      await search.evaluate(input=>{
+        const clip=new DataTransfer();
+        clip.setData('text/plain','birdesk · ID: 987 654 321\r\nPassword: synthetic-ignore');
+        input.dispatchEvent(new ClipboardEvent('paste',{cancelable:true,bubbles:true,clipboardData:clip}));
+      });
+      await el('#shopResults li').waitFor();
+      assert.equal(searches.at(-1),'987654321');
+      assert.ok(!searches.some(q=>q.includes('synthetic-ignore')));
+      await click('[data-shop-edit]');
+      await el('#launchDeviceLinks [data-use-device]').waitFor();
+      assert.equal(await el('#remoteId').inputValue(),'987654321');
+      assert.deepEqual(await page.evaluate(()=>window.viewerLinks),[]);
+      await search.fill('Alpha');
+      await click('[data-shop-connect]');
+      await el('#launchStatus').waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.viewerLinks),['birdesk://connection/new/987654321']);
+      assert.equal(writes.length,before);
+      assert.deepEqual(errors,[]);
+    });
+    await check('LAN directory retries safely, checks changed owners and protects an existing draft',async()=>{
+      mode='network';
+      await page.reload();
+      await el('#deviceSearch').waitFor();
+      await page.evaluate(()=>BirdeskI18n.set('en',true));
+      await page.setViewportSize({width:390,height:844});
+      assert.match(await el('#shopDirectoryLabel').textContent(),/Shop address book/);
+      const search=el('#deviceSearch'), before=writes.length;
+      failSearch=true;
+      await search.fill('000 123 450');
+      await el('#shopRetry').waitFor();
+      failSearch=false;
+      await click('#shopRetry');
+      await el('[data-shop-connect]').waitFor();
+      assert.equal(searches.at(-1),'000123450');
+      assert.ok(await el('#remoteView').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+      Object.assign(links.get('000123450'),{customer_id:'C1',customer_name:'Alpha Demo',revision:2});
+      await click('[data-shop-connect]');
+      await el('#shopResults li:has-text("Alpha Demo")').waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.viewerLinks),[]);
+      await el('#remoteId').fill('111111111');
+      page.once('dialog',d=>d.dismiss());
+      await click('[data-shop-connect]');
+      await page.waitForFunction(()=>!document.querySelector('[data-shop-connect]').disabled);
+      assert.equal(await el('#remoteId').inputValue(),'111111111');
+      assert.deepEqual(await page.evaluate(()=>window.viewerLinks),[]);
+      page.once('dialog',d=>d.accept());
+      await click('[data-shop-connect]');
+      await el('#launchStatus').waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.viewerLinks),['birdesk://connection/new/000123450']);
+      assert.equal(writes.length,before);
+      await click('[data-view="repairs"]');
+      assert.equal(await search.inputValue(),'');
+      assert.equal(await el('#shopResults li').count(),0);
+      await page.evaluate(()=>BirdeskI18n.set('it',true));
       assert.deepEqual(errors,[]);
     });
   } finally { await page.close(); }

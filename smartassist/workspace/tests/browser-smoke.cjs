@@ -107,6 +107,7 @@ const server = http.createServer(async(req,res)=>{
   requests.push({path:p,method:req.method,query:url.search,body});
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'");
   res.setHeader('Referrer-Policy','no-referrer');
+  if(p==='/birdesk/v1/store/backups'&&req.method==='GET')return json(res,{enabled:true,interval_days:7,local_at:0,external_at:0,days_without_external:0,overdue:false,error:null,busy:false,drive_email:null,google_configured:false,oauth:'none',pending_email:null,local_admin:true,external_kind:null,key_saved:false});
   if(p==='/birdesk/v2/reports/lab'){
    const period=url.searchParams.get('period');
    const compare=url.searchParams.get('compare');
@@ -480,15 +481,15 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
   try{
    await menus.goto(base+'/smartassist/');
    await check('repairs menu changes page sizes, searches by fields and resets an empty result',async()=>{
-    await ui('[data-repair-id="R25"]').waitFor();
+    await ui('tr[data-repair-id="R25"]').waitFor();
     for(const size of [50,100]){
      await ui('#pageSizeSelect').selectOption(String(size));
-     await ui('[data-repair-id="R'+size+'"]').waitFor();
+     await ui('tr[data-repair-id="R'+size+'"]').waitFor();
      assert.equal(await ui('#repairsTableBody tr').count(),size);
     }
-    await ui('#repairsNextBottom').click();await ui('[data-repair-id="R125"]').waitFor();
+    await ui('#repairsNextBottom').click();await ui('tr[data-repair-id="R125"]').waitFor();
     assert.ok(await ui('#repairsNextTop').isDisabled());
-    await ui('#repairsPrevTop').click();await ui('[data-repair-id="R1"]').waitFor();
+    await ui('#repairsPrevTop').click();await ui('tr[data-repair-id="R1"]').waitFor();
     await ui('#nameFilter').fill('Alfa');await ui('#phoneFilter').fill('0000');
     await ui('#searchInput').fill('Fixture');await ui('#categoryFilter').selectOption('Computer');
     await ui('#stateFilter').selectOption('100');await ui('#dateFromFilter').fill('2026-12-01');
@@ -496,7 +497,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     assert.deepEqual(query(repairsApi),{q:'Fixture',name:'Alfa',phone:'0000',category:'Computer',state:'100',from:'2026-12-01',to:'2026-12-12',limit:'100',offset:'0'});
     await ui('#searchInput').fill('Missing device');
     await ui('#repairsTableBody td[colspan="9"]').waitFor();
-    await ui('[data-bind-click="2"]').click();await ui('[data-repair-id="R25"]').waitFor();
+    await ui('[data-bind-click="2"]').click();await ui('tr[data-repair-id="R25"]').waitFor();
     assert.deepEqual(query(repairsApi),{limit:'25',offset:'0'});
    });
    await check('repair history and receipt use the selected customer, WhatsApp opens only a preview',async()=>{
@@ -532,7 +533,7 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     await ui('[data-action="edit"][data-id="R2"]').last().click();await ui('#editModal.active').waitFor();
     assert.equal(await ui('#edResolution').inputValue(),'Verifica QA');await ui('[data-bind-click="25"]').click();
     await ui('[data-action="edit"][data-id="R3"]').last().click();await ui('#editModal.active').waitFor();
-    await ui('[data-bind-click="24"]').click();await ui('[data-repair-id="R3"]').waitFor({state:'detached'});
+    await ui('[data-bind-click="24"]').click();await ui('tr[data-repair-id="R3"]').waitFor({state:'detached'});
     assert.ok(recent(repairsApi+'/R3','DELETE'));
    });
    await check('new intake selects a customer and prior device, and applies category suggestions',async()=>{
@@ -756,10 +757,14 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
   }finally{session=priorSession;await menus.close();}
   await require('./pickup-browser.cjs')({context,base,check});
   await require('./alerts-browser.cjs')({context,base,check});
+  await require('./repair-detail-browser.cjs')({context,base,check});
+  await require('./repair-flow-browser.cjs')({context,base,check});
+  await require('./checkout-browser.cjs')({context,base,check});
   await require('./update-browser.cjs')({context,base,check});
   await require('./customer-devices-browser.cjs')({context,base,check});
   await require('./access-browser.cjs')({context,base,check});
   await require('./options-browser.cjs')({context,base,check});
+  await require('./backups-browser.cjs')({context,base,check});
   await check('duplicate intake submits create exactly one ticket and preserve drafts on language changes',async()=>{
    await page.locator('[data-bind-click="0"]').click();await page.locator('#wzName').fill('Browser fixture');await page.locator('#wzMobile').fill('00000000');await page.locator('#wzModel').fill('Fixture PC');await page.locator('#wzDefect').fill('Synthetic failure');
    await page.evaluate(()=>BirdeskI18n.set('en',true));assert.equal(await page.locator('#wzName').inputValue(),'Browser fixture');

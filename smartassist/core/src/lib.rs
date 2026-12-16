@@ -3,7 +3,9 @@
 mod alerts;
 mod api;
 mod billing;
+mod checkout;
 mod crypto;
+mod epson;
 pub mod error;
 mod handover;
 mod lab;
@@ -13,6 +15,7 @@ pub mod migration;
 pub mod models;
 mod remote;
 mod repairs;
+mod workshop;
 pub use api::{private_router, public_router, remote_router};
 pub use billing::{DaneaExport, DaneaExportRequest};
 use crypto::Secrets;
@@ -27,10 +30,15 @@ use sqlx::{
 use std::{path::Path, time::Duration};
 use tokio::sync::Mutex;
 
+/// Installed only by BirdeskStore, never by the hosted SmartAssist router.
+#[derive(Clone, Copy)]
+pub struct LocalCheckout;
+
 pub struct SmartAssist {
     pub(crate) pool: SqlitePool,
     pub(crate) secrets: Secrets,
     pub(crate) writes: Mutex<()>,
+    cashier: Mutex<()>,
 }
 impl SmartAssist {
     pub async fn open(path: impl AsRef<Path>, key: [u8; 32]) -> Result<Self> {
@@ -62,6 +70,7 @@ impl SmartAssist {
             pool,
             secrets: Secrets::new(&key),
             writes: Mutex::new(()),
+            cashier: Mutex::new(()),
         };
         app.migrate(path, existing).await?;
         #[cfg(unix)]
@@ -96,6 +105,7 @@ impl SmartAssist {
             pool,
             secrets: Secrets::new(&key),
             writes: Mutex::new(()),
+            cashier: Mutex::new(()),
         })
     }
     pub fn pool(&self) -> &SqlitePool {

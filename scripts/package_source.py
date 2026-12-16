@@ -150,6 +150,12 @@ def excluded(relative: Path, directory=False):
         return True
     if directory:
         return False
+    lower = n.casefold()
+    if (lower in {"automatic-backup-epoch", "google-drive-desktop.json"}
+        or lower.endswith((".sealed", ".bsa"))
+        or (lower.startswith("client_secret_") and lower.endswith(".json"))
+        or (lower.startswith(("smartassist-chiave-ripristino", "passphrase-archivio")) and lower.endswith(".txt"))):
+        return True
     # Keep historical files in Git without bringing removed deployment/language
     # variants back into the public product source distribution.
     if "docker" in n.lower() or n in {"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}:

@@ -30,7 +30,8 @@ Official pages:
 
 ### 4. Local Store Management (SmartAssist)
 - **Local-first storage**: SmartAssist installs as a standalone local PC service or local LAN server for customer records, service tickets, and repairs. Official installers ship with zero preloaded customer records and initialize a fresh SQLite database on first run.
-- **No external cloud sync**: Customer and repair records remain strictly on the operator's PC or local LAN and are never sent to external servers or `rd.bisped.net`.
+- When enabled, checkout sends priced work descriptions, amounts and payment type to the local Epson. Easyfatt invoice drafts include customer details and are stored with the repair. SmartAssist Desktop clears temporary handoff files older than 24 hours on its next startup or handoff. Manually downloaded documents remain under the operator’s control.
+- Automatic backups in RC23 stay on the Store computer by default. A local administrator can pair a removable volume for encrypted copies. Backup files and recovery keys are not sent to `rd.bisped.net`. The optional Drive integration requires separate configuration, consent and confirmation of the destination account. Only the encrypted archive is uploaded.
 
 ### 5. Download Portal (`https://rd.bisped.net/`), Optional Account & Legal Bases (GDPR)
 - Legal bases: execution of remote support sessions and optional Address Book synchronization requested by the user (Art. 6(1)(b) GDPR), and strictly technical network/DDoS protection logs (Art. 6(1)(f) GDPR). Data subjects may exercise GDPR Articles 15–22 rights via `negozio@bisped.net` or `bisped@pec.it`, or delete their account directly inside the web portal (`Art. 17`).
@@ -73,7 +74,8 @@ Pagine ufficiali:
 
 ### 4. Gestionale locale (SmartAssist)
 - **Database solo locale**: SmartAssist si installa su singolo PC o rete locale LAN per clienti, ticketing e riparazioni. Gli installer ufficiali sono distribuiti senza dati precaricati e creano un database nuovo al primo avvio.
-- **Nessuna sincronizzazione cloud esterna**: i dati di clienti e interventi restano esclusivamente sul PC o sulla rete locale dell'operatore e non vengono inviati a server esterni né a `rd.bisped.net`.
+- Se abilitata, la cassa invia alla Epson locale descrizioni dei lavori, importi e tipo di pagamento. Le bozze Easyfatt includono i dati del cliente e restano associate alla scheda. SmartAssist Desktop elimina le copie temporanee più vecchie di 24 ore al successivo avvio o passaggio a Easyfatt. I file scaricati manualmente restano sotto il controllo dell’operatore.
+- Dalla RC23 il servizio conserva per impostazione iniziale i backup sul PC del negozio. Un amministratore locale può associare un supporto rimovibile per le copie cifrate. Archivi e chiavi di ripristino non vengono inviati a `rd.bisped.net`. L'integrazione opzionale con Drive richiede configurazione separata, consenso e conferma dell'account di destinazione. Viene caricato soltanto l'archivio cifrato.
 
 ### 5. Sito dei download (`https://rd.bisped.net/`) e Account facoltativo
 - Il portale download impiega esclusivamente cookie tecnici essenziali (`birdesk_consent`, `birdesk_theme`, e `birdesk_session` solo per chi effettua l'accesso all'Area Account), senza cookie di profilazione né analisi pubblicitarie.

@@ -234,6 +234,47 @@ try {
             Assert-True (-not $Match.Value.Contains('{app}')) "$Fn expanded {app} before directory initialization."
         }
     }
+    Run-Test 'Birdesk and SmartAssist ship distinct Windows icons at standard and high DPI' {
+        $Hashes = @{}
+        foreach ($Product in 'birdesk','smartassist') {
+            $IconPath = Join-Path $Repository "branding/$Product.ico"
+            $Hashes[$Product] = Get-BirdeskSha256 $IconPath
+            $Bytes = [IO.File]::ReadAllBytes($IconPath)
+            Assert-True ([BitConverter]::ToUInt32($Bytes, 0) -eq 65536) "Invalid $Product ICO header."
+            $Sizes = @{}
+            for ($i = 0; $i -lt [BitConverter]::ToUInt16($Bytes, 4); $i++) {
+                $Index = 6 + 16 * $i
+                $Size = if ($Bytes[$Index]) { [int]$Bytes[$Index] } else { 256 }
+                $Offset = [BitConverter]::ToUInt32($Bytes, $Index + 12)
+                $Length = [BitConverter]::ToUInt32($Bytes, $Index + 8)
+                Assert-True ($Length -gt 24 -and $Offset + $Length -le $Bytes.Length) "Truncated $Product icon."
+                Assert-True ([Text.Encoding]::ASCII.GetString($Bytes, $Offset + 1, 3) -ceq 'PNG') "Expected PNG frames in $Product icon."
+                $Sizes[$Size] = $true
+            }
+            foreach ($Size in 16,20,24,28,32,40,48,64,96,128,192,256) {
+                Assert-True ($Sizes.ContainsKey($Size)) "Missing $Size px $Product icon."
+            }
+        }
+        Assert-True ($Hashes.birdesk -ne $Hashes.smartassist) 'The two products must use different icons.'
+        foreach ($Path in 'res/icon.ico','res/tray-icon.ico','flutter/windows/runner/resources/app_icon.ico') {
+            Assert-True ((Get-BirdeskSha256 (Join-Path $Repository "clients/native/$Path")) -eq $Hashes.birdesk) "Stale Birdesk asset $Path."
+        }
+        $Resource = Get-Content -LiteralPath (Join-Path $Repository 'smartassist/desktop-win/SmartAssist.rc') -Raw
+        $Builder = Get-Content -LiteralPath (Join-Path $Repository 'scripts/build-server.ps1') -Raw
+        Assert-True ($Resource -match 'IDI_SMARTASSIST\s+ICON\s+"smartassist\.ico"') 'Wrong SmartAssist desktop icon.'
+        Assert-True ($Builder.Contains('branding/smartassist.ico')) 'Missing SmartAssist setup icon.'
+    }
+    Run-Test 'Easyfatt uses approved Windows libraries for file selection and XML validation' {
+        $Builder = Get-Content -LiteralPath (Join-Path $Repository 'scripts/build-server.ps1') -Raw
+        $Picker = Get-Content -LiteralPath (Join-Path $Repository 'smartassist/desktop-win/easyfatt.h') -Raw
+        $SystemNames = [regex]::Match($Builder, '(?s)\$SystemNames\s*=\s*@\((.*?)\)').Groups[1].Value
+        $Imports = [regex]::Matches($Picker, '#pragma\s+comment\(lib,\s*"([a-z0-9]+)\.lib"\)')
+        Assert-True ($Imports.Count -gt 0) 'No Easyfatt library imports found.'
+        foreach ($Import in $Imports) {
+            $Dll = $Import.Groups[1].Value + '.dll'
+            Assert-True ($SystemNames.Contains("'$Dll'")) "Missing Windows dependency for Easyfatt: $Dll"
+        }
+    }
     Run-Test 'Inno Setup invokes 64-bit PowerShell without WOW64 redirection and sets branded icon' {
         $IssPath = Join-Path $Repository 'infra/deploy/windows/setup-common.iss'
         $IssText = Get-Content -LiteralPath $IssPath -Raw

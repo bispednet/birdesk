@@ -1,10 +1,11 @@
-//! A single ready-to-returned transition, optionally with one Easyfatt draft.
-//! Printing, payment and actual invoice issuance belong to the cash desk.
+//! Manual return and Easyfatt drafts. Direct RT sales are handled in checkout.
 use crate::{
     billing::{escape, money, tag},
+    checkout,
     legacy::{clean_fiscal_code, clean_vat},
     local_now,
     repairs::{record_closure, s},
+    workshop::WorkUpdate,
     Error, Principal, Result, SmartAssist,
 };
 use serde::{Deserialize, Serialize};
@@ -14,17 +15,29 @@ use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HandoverInput {
-    updated_at: String,
-    document_type: String,
+    pub updated_at: String,
+    pub document_type: String,
+    #[serde(default)]
+    pub payment: String,
+    pub revision: Option<i64>,
+    pub total_cents: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Settings {
-    private_document: String,
+    pub private_document: String,
     business_document: String,
     vat_code: String,
     vat_percent: f64,
+    #[serde(skip_serializing)]
+    pub epson: Option<checkout::Printer>,
+    #[serde(skip_serializing)]
+    pub easyfatt_open: Option<bool>,
+    #[serde(skip_serializing)]
+    pub revision: Option<i64>,
+    #[serde(default, skip_serializing)]
+    pub restore_confirmed: bool,
 }
 
 fn validate_type(kind: &str) -> Result<()> {
@@ -35,7 +48,7 @@ fn validate_type(kind: &str) -> Result<()> {
 }
 
 impl Settings {
-    async fn read(db: &mut SqliteConnection) -> Result<Self> {
+    pub(crate) async fn read(db: &mut SqliteConnection) -> Result<Self> {
         let row = sqlx::query("SELECT * FROM handover_settings WHERE id=1")
             .fetch_one(db)
             .await?;
@@ -44,15 +57,21 @@ impl Settings {
             business_document: row.try_get("business_document")?,
             vat_code: row.try_get("vat_code")?,
             vat_percent: row.try_get("vat_percent")?,
+            epson: None,
+            easyfatt_open: None,
+            revision: None,
+            restore_confirmed: false,
         })
     }
 
     fn enabled(&self) -> bool {
-        self.private_document != "none" || self.business_document != "none"
+        matches!(self.private_document.as_str(), "I" | "B") || self.business_document != "none"
     }
 
     fn validate(&self) -> Result<()> {
-        validate_type(&self.private_document)?;
+        if self.private_document != "E" {
+            validate_type(&self.private_document)?;
+        }
         validate_type(&self.business_document)?;
         if (self.enabled() && self.vat_code.trim().is_empty())
             || self.vat_code.chars().count() > 32
@@ -69,16 +88,19 @@ impl Settings {
 }
 
 impl SmartAssist {
-    pub(crate) async fn handover_settings(&self) -> Result<Settings> {
-        let mut db = self.pool.acquire().await?;
-        Settings::read(&mut db).await
+    pub(crate) async fn handover_settings(&self, p: &Principal, local: bool) -> Result<Value> {
+        let mut db = self.pool.begin().await?;
+        let result = checkout::preferences(&mut db, p, local).await?;
+        db.commit().await?;
+        Ok(result)
     }
 
     pub(crate) async fn save_handover_settings(
         &self,
         p: &Principal,
         mut settings: Settings,
-    ) -> Result<Settings> {
+        local: bool,
+    ) -> Result<Value> {
         if !p.is_admin {
             return Err(Error::Forbidden);
         }
@@ -86,11 +108,16 @@ impl SmartAssist {
         settings.validate()?;
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
+        checkout::configure(&mut tx, &settings, local).await?;
         sqlx::query(
             "UPDATE handover_settings SET private_document=?,business_document=?,
              vat_code=?,vat_percent=? WHERE id=1",
         )
-        .bind(&settings.private_document)
+        .bind(if settings.private_document == "E" {
+            "none"
+        } else {
+            &settings.private_document
+        })
         .bind(&settings.business_document)
         .bind(&settings.vat_code)
         .bind(settings.vat_percent)
@@ -98,8 +125,9 @@ impl SmartAssist {
         .await?;
         self.audit(&mut tx, &p.id, "update", "handover_settings", "1")
             .await?;
+        let result = checkout::preferences(&mut tx, p, local).await?;
         tx.commit().await?;
-        Ok(settings)
+        Ok(result)
     }
 
     pub(crate) async fn handover(
@@ -110,15 +138,22 @@ impl SmartAssist {
     ) -> Result<Value> {
         let kind = input.document_type.as_str();
         validate_type(kind)?;
+        if !input.payment.is_empty() {
+            return Err(Error::Validation(
+                "Pagamento non valido per il documento selezionato.".into(),
+            ));
+        }
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
+        checkout::ensure_editable(&mut tx, id).await?;
+        checkout::check_revision(&mut tx, input.revision).await?;
         let stamp = local_now();
         // Take the writer lock before reading any amounts or settings. If any
         // check fails, the transaction also restores the pending pickup notice.
         let row = sqlx::query(
             "UPDATE repairs SET state_id=700,updated_at=?
              WHERE id=? AND state_id=600 AND updated_at=?
-             RETURNING number,year,customer_id,customer_name,total_amount,advance_amount",
+             RETURNING id,number,year,customer_id,customer_name,total_amount,advance_amount",
         )
         .bind(&stamp)
         .bind(id)
@@ -167,6 +202,9 @@ impl SmartAssist {
             document_response(&row, kind, &xml)?
         };
         record_closure(&mut tx, id, Some(&stamp)).await?;
+        WorkUpdate::default()
+            .record(&mut tx, p, id, Some(600))
+            .await?;
         self.audit(&mut tx, &p.id, "handover", "repair", id).await?;
         tx.commit().await?;
         Ok(result)
@@ -239,28 +277,29 @@ async fn draft_xml(
              ON e.customer_id=c.id AND e.system='DaneaEasyfatt' WHERE c.id=?",
         )
         .bind(row.try_get::<String, _>("customer_id")?)
-        .fetch_one(db)
+        .fetch_one(&mut *db)
         .await?;
         add_customer(&mut xml, &customer, &s(row, "customer_name"))?;
     }
     tag(&mut xml, "PricesIncludeVat", "true");
     tag(&mut xml, "Total", &amount);
     tag(&mut xml, "DocReference", &reference);
-    xml.push_str("<Rows><Row>");
-    tag(
-        &mut xml,
-        "Description",
-        &format!("Assistenza di laboratorio - {reference}"),
-    );
-    tag(&mut xml, "Qty", "1");
-    tag(&mut xml, "Price", &amount);
-    xml.push_str(&format!(
-        "<VatCode Perc=\"{:.2}\">{}</VatCode>",
-        settings.vat_percent,
-        escape(&settings.vat_code)
-    ));
-    tag(&mut xml, "Stock", "false");
-    xml.push_str("</Row></Rows></Document></Documents></EasyfattDocuments>\n");
+    let items = checkout::lines(db, row.try_get("id")?, cents as i64, &reference).await?;
+    xml.push_str("<Rows>");
+    for item in items {
+        xml.push_str("<Row>");
+        tag(&mut xml, "Description", &item.name);
+        tag(&mut xml, "Qty", "1");
+        tag(&mut xml, "Price", &money(item.amount_cents));
+        xml.push_str(&format!(
+            "<VatCode Perc=\"{:.2}\">{}</VatCode>",
+            settings.vat_percent,
+            escape(&settings.vat_code)
+        ));
+        tag(&mut xml, "Stock", "false");
+        xml.push_str("</Row>");
+    }
+    xml.push_str("</Rows></Document></Documents></EasyfattDocuments>\n");
     Ok(xml)
 }
 

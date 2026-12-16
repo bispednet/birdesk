@@ -395,6 +395,39 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
         .ends_with('Z'));
     assert!(notice.get("pin").is_none() && notice.get("mobile").is_none());
 
+    // Both the confirmed price and the independent shop catalog travel in the archive.
+    let lines = json!([{"name":"Montaggio SSD demo","amount_cents":3050}]);
+    let prices = json!([{"name":"Montaggio SSD demo","amount_cents":3500}]);
+    for (url, body) in [
+        (
+            format!(
+                "/smartassist/api/repairs/{}",
+                ticket["id"].as_str().unwrap()
+            ),
+            json!({"updated_at":ticket["updated_at"],"work_items":lines}),
+        ),
+        (
+            "/smartassist/api/repair-prices".to_owned(),
+            json!({"revision":1,"items":prices}),
+        ),
+    ] {
+        let response = app_src
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(url)
+                    .header("content-type", "application/json")
+                    .header("cookie", &cookie_src)
+                    .header("x-csrf-token", &csrf_src)
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
     // Export encrypted .bsa bundle
     let resp = app_src
         .clone()
@@ -604,6 +637,22 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
         "detail error status={status} headers={headers:?} body={body_text}"
     );
     let detail: Value = serde_json::from_slice(&raw_bytes).unwrap();
+    assert_eq!(detail["work_items"], lines);
+    assert_eq!(detail["history"][0]["work_items"], lines);
+    assert_eq!(detail["total_amount"], 30.50);
+    let catalog = app_dst
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/smartassist/api/repair-prices")
+                .header("cookie", &tech_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(catalog.status(), StatusCode::OK);
+    assert_eq!(body_json(catalog).await["items"], prices);
     assert_eq!(detail["pin"], "PIN-9988-SEG");
 
     // Verify raw SQLite storage on Destination does NOT store plaintext PIN
@@ -644,7 +693,8 @@ async fn minimum_password_10_chars_and_remember_session_ttl() {
                 .uri("/birdesk/v1/auth/setup")
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    serde_json::to_vec(&json!({"username":"admin","password":"NineChar9"})).unwrap(),
+                    serde_json::to_vec(&json!({"username":"admin","password":"NineChar9"}))
+                        .unwrap(),
                 ))
                 .unwrap(),
         )
@@ -661,7 +711,8 @@ async fn minimum_password_10_chars_and_remember_session_ttl() {
                 .uri("/birdesk/v1/auth/setup")
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    serde_json::to_vec(&json!({"username":"admin","password":"TenChars10"})).unwrap(),
+                    serde_json::to_vec(&json!({"username":"admin","password":"TenChars10"}))
+                        .unwrap(),
                 ))
                 .unwrap(),
         )
@@ -727,7 +778,10 @@ async fn minimum_password_10_chars_and_remember_session_ttl() {
         .to_str()
         .unwrap()
         .to_owned();
-    assert!(rem_set_cookie.contains("Max-Age=2592000"), "{rem_set_cookie}");
+    assert!(
+        rem_set_cookie.contains("Max-Age=2592000"),
+        "{rem_set_cookie}"
+    );
     let rem_cookie = extract_cookie(&rem_resp);
 
     let me_resp = app

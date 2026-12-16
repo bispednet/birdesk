@@ -70,6 +70,7 @@ window.BirdeskWorkspace = (function () {
   let updateTimer;
 
   function updateBlocker() {
+    if (window.BirdeskBackups?.busy() || BirdeskCheckout.busy()) return 'busy';
     if (!hasUpdater() || document.hidden || document.querySelector('.modal-overlay.active, dialog[open], form[aria-busy="true"]')) return 'busy';
     if (!BirdeskAuth.authenticated) {
       const login = byId('loginForm');
@@ -375,13 +376,11 @@ window.BirdeskWorkspace = (function () {
   function technicianCard(en) {
     return `<section class="panel shop-guide technician-panel">
       <div class="panel-kicker">${icon('monitor', 20)} BIRDESK TECHNICIAN</div>
-      <h3>${en ? 'Full workspace' : 'Postazione completa'}</h3>
-      <p>${en ? 'Use your address book, recent devices, favourites, file transfers and settings.' : 'Ritrova rubrica, recenti, preferiti, trasferimento file e impostazioni.'}</p>
+      <p>${en ? 'Personal address book, recent PCs, favourites, file transfers and settings.' : 'Rubrica personale, PC recenti, preferiti, trasferimento file e impostazioni.'}</p>
       <button id="technicianHome" type="button" class="btn btn-primary" data-action="technician-home">${en ? 'Open Technician here' : 'Apri Technician qui'} ${icon('arrow',16)}</button>
       <p id="technicianState" role="status" aria-live="polite"></p>
       <button id="technicianCancel" type="button" class="text-button" data-action="technician-return" hidden>${en ? 'Stay in SmartAssist' : 'Resta in SmartAssist'}</button>
-      <div class="shop-note">${icon('people',18)}<p>${en ? 'The customer only needs Lite. Your current repair stays open in SmartAssist.' : 'Al cliente basta Lite. La scheda in corso resta aperta in SmartAssist.'}</p></div>
-      <a class="text-button" href="https://rd.bisped.net/#downloads" target="_blank" rel="noopener noreferrer">${en ? 'Customer downloads ↗' : 'Download per il cliente ↗'}</a>
+      <a class="text-button" href="https://rd.bisped.net/#downloads" target="_blank" rel="noopener noreferrer">${en ? 'Download Lite for customers ↗' : 'Scarica Lite per il cliente ↗'}</a>
     </section>`;
   }
 
@@ -421,13 +420,159 @@ window.BirdeskWorkspace = (function () {
 
   function shopGuide(en) {
     return `<aside class="panel shop-guide">
-      <div class="panel-kicker">${icon('people', 20)} ${en ? 'AT THE SERVICE DESK' : 'AL BANCO'}</div>
-      <h3>${en ? 'Before you connect' : 'Prima di iniziare'}</h3>
-      <p>${en ? 'Install Technician on this PC. The customer only needs Lite.' : 'Installa Technician su questo PC. Al cliente basta Lite.'}</p>
+      <div class="panel-kicker">${icon('monitor', 20)} BIRDESK TECHNICIAN</div>
+      <p>${en ? 'Install Technician on this PC. Customers only need Lite. To disconnect, close the session in Technician.' : 'Installa Technician su questo PC. Al cliente basta Lite. Per disconnetterti, chiudi la sessione in Technician.'}</p>
       <a class="text-button" href="https://rd.bisped.net/#downloads" target="_blank" rel="noopener noreferrer">${en ? 'Go to downloads ↗' : 'Vai ai download ↗'}</a>
-      <div class="shop-note">${icon('clock', 19)}<p>${en ? 'Technician starts recording only once the customer’s PC is connected. Check pairing below.' : 'Il conteggio parte quando Technician si collega al PC del cliente. Verifica l’associazione qui sotto.'}</p></div>
-      <p>${en ? 'End remote access from the Technician window.' : 'Per terminare l’assistenza, disconnettiti dalla finestra di Technician.'}</p>
     </aside>`;
+  }
+
+  function shopDirectory(en) {
+    return `<section class="panel shop-directory" aria-labelledby="shopDirectoryLabel">
+      <label id="shopDirectoryLabel" for="deviceSearch">${icon('people', 19)} ${en ? 'Shop address book' : 'Rubrica negozio'} <kbd class="keyboard-hint">Ctrl + K</kbd></label>
+      <div class="directory-search">${icon('search', 18)}
+        <input id="deviceSearch" type="search" autocomplete="off" spellcheck="false" maxlength="160" aria-controls="shopMatches"
+          placeholder="${en ? 'Customer, PC name or ID' : 'Cliente, nome PC o ID'}">
+      </div>
+      <div id="shopMatches" hidden>
+        <div class="shop-results-tools">
+          <span id="shopSearchStatus" role="status"></span>
+          <button type="button" class="text-button" id="shopRetry" hidden>${en ? 'Retry' : 'Riprova'}</button>
+          <button type="button" class="text-button" id="shopClose">${en ? 'Close' : 'Chiudi'}</button>
+        </div>
+        <ul id="shopResults"></ul>
+        <div class="shop-results-tools" id="shopPages" hidden>
+          <button type="button" class="btn btn-secondary btn-sm" id="shopPrev">← ${en ? 'Previous' : 'Indietro'}</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="shopNext">${en ? 'Next' : 'Avanti'} →</button>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  // The shared directory belongs to this store. Fetch only on demand and never
+  // copy devices, notes or credentials to a Technician account or browser storage.
+  let dismissShopSearch;
+  function bindShopDirectory() {
+    const en = isEn(), epoch = generation, search = byId('deviceSearch'), panel = byId('shopMatches');
+    const list = byId('shopResults'), status = byId('shopSearchStatus'), pages = byId('shopPages');
+    const retry = byId('shopRetry'), previous = byId('shopPrev'), next = byId('shopNext');
+    const pageSize = 4;
+    let rows = [], start = 0, timer, version = 0, capped = false;
+    const current = token => token === version && epoch === generation && search.isConnected && launchAllowed() && isShop();
+    function clear() {
+      clearTimeout(timer);
+      version++;
+      rows = [];
+      start = 0;
+      list.replaceChildren();
+      pages.hidden = retry.hidden = true;
+      status.textContent = '';
+    }
+    dismissShopSearch = () => {
+      clear();
+      panel.hidden = true;
+      search.value = '';
+    };
+    function render() {
+      const end = Math.min(start + pageSize, rows.length);
+      status.textContent = rows.length
+        ? `${start + 1}–${end} ${en ? 'of' : 'di'} ${rows.length}`
+        : search.value.trim() ? (en ? 'No linked PC found.' : 'Nessun PC associato trovato.')
+        : (en ? 'Link a PC from the customer record.' : 'Associa un PC dalla scheda cliente.');
+      if (capped) status.textContent += en ? ' Partial list. Refine your search.' : ' Elenco parziale. Affina la ricerca.';
+      pages.hidden = rows.length <= pageSize;
+      previous.disabled = !start;
+      next.disabled = end === rows.length;
+      list.innerHTML = rows.slice(start, end).map(({name, id, label}, index) =>
+        `<li><div><strong>${esc(name)}</strong><span>${label ? esc(label) + ' · ' : ''}<bdi class="mono">${esc(id)}</bdi></span></div>
+          <div class="shop-result-actions"><button type="button" class="text-button" data-shop-edit="${start + index}" aria-label="${en ? 'Manage PCs for' : 'Gestisci PC di'} ${esc(name)} · ${esc(id)}">${en ? 'Manage' : 'Gestisci'}</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-shop-connect="${start + index}" aria-label="${en ? 'Connect to' : 'Connetti a'} ${esc(name)} · ${esc(id)}">${en ? 'Connect' : 'Connetti'}</button></div></li>`
+      ).join('');
+    }
+    async function lookup(token, query) {
+      if (!current(token)) return;
+      try {
+        const result = await api('/devices?q=' + encodeURIComponent(query));
+        if (!current(token)) return;
+        const items = Array.isArray(result) ? result : result.items;
+        capped = items.length >= 2000 || result.total > items.length;
+        rows = items.filter(d => d.customer_id && /^\d{6,16}$/.test(d.id))
+          .map(d => ({ id:d.id, customer:d.customer_id, name:d.customer_name || d.customer_id, label:d.alias || d.hostname }))
+          .sort((a,b) => a.name.localeCompare(b.name, locale()) || a.id.localeCompare(b.id));
+        render();
+      } catch {
+        if (!current(token)) return;
+        status.textContent = en ? 'Address book unavailable.' : 'Rubrica non disponibile.';
+        retry.hidden = false;
+      }
+    }
+    const sensitive = /[\r\n]|(?:password|\bpwd|\bpin|\bpasscode)\s*[:=]|^birdesk · ID:/i;
+    function schedule(delay) {
+      clear();
+      panel.hidden = false;
+      const raw = search.value.trim();
+      if (sensitive.test(raw)) {
+        search.value = '';
+        status.textContent = en ? 'Paste only the ID.' : 'Incolla solo l’ID.';
+        return;
+      }
+      const query = /^[\d\s]+$/.test(raw) ? raw.replace(/\s/g, '') : raw;
+      status.textContent = en ? 'Searching…' : 'Ricerca in corso…';
+      timer = setTimeout(lookup, delay, version, query);
+    }
+    search.addEventListener('focus', () => schedule(180));
+    search.addEventListener('input', () => schedule(180));
+    search.addEventListener('paste', e => {
+      const raw = e.clipboardData?.getData('text/plain') || '';
+      if (!sensitive.test(raw)) return;
+      e.preventDefault();
+      try { search.value = C.pastedSupportId(raw, true).id; schedule(0); }
+      catch { dismissShopSearch(); notify(en ? 'Paste only the ID.' : 'Incolla solo l’ID.', 'error'); }
+    });
+    search.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); schedule(0); }
+    });
+    search.closest('.shop-directory').addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismissShopSearch(); byId('remoteId').focus(); }
+    });
+    byId('shopClose').onclick = () => { dismissShopSearch(); byId('remoteId').focus(); };
+    retry.onclick = () => schedule(0);
+    previous.onclick = () => { start -= pageSize; render(); };
+    next.onclick = () => { start += pageSize; render(); };
+    list.addEventListener('click', async event => {
+      const button = event.target.closest('[data-shop-edit],[data-shop-connect]');
+      if (!button || launching || !current(version)) return;
+      const row = rows[button.dataset.shopEdit ?? button.dataset.shopConnect];
+      if (!row) return;
+      const token = ++version, input = byId('remoteId'), draft = input.value, customer = selectedCustomer, launch = lastLaunch;
+      button.disabled = true;
+      try {
+        // A colleague may have reassigned or unlinked this PC since the search.
+        const fresh = await api('/devices/' + encodeURIComponent(row.id));
+        if (!current(token) || !button.isConnected || launching || input.value !== draft || selectedCustomer !== customer || lastLaunch !== launch ||
+            document.querySelector('.modal-overlay.active')) return;
+        if (fresh.id !== row.id || fresh.customer_id !== row.customer) {
+          notify(en ? 'PC link changed. Check the refreshed list.' : 'Associazione cambiata. Verifica l’elenco aggiornato.', 'error');
+          schedule(0);
+          return;
+        }
+        const changing = (customer && customer.id !== row.customer) || (draft && draft.replace(/\s/g, '') !== row.id);
+        if (changing && !lastLaunch && !confirm(en ? 'Replace the current connection details?' : 'Sostituire i dati già inseriti per questa connessione?')) return;
+        clearLaunchStatus();
+        setLaunchCustomer({ id:row.customer, name:fresh.customer_name || row.name });
+        input.value = row.id;
+        dismissShopSearch();
+        if (button.hasAttribute('data-shop-connect')) {
+          byId('connectionForm').requestSubmit();
+          byId('launchStatus').scrollIntoView({block:'nearest'});
+        } else {
+          input.focus();
+          input.select();
+          byId('launchDeviceLinks').scrollIntoView({block:'nearest'});
+        }
+      } catch {
+        if (current(token)) notify(en ? 'Could not verify this PC. Search again.' : 'Impossibile verificare il PC. Ripeti la ricerca.', 'error');
+      } finally { button.disabled = false; }
+    });
   }
 
   function renderRemoteShell() {
@@ -440,7 +585,7 @@ window.BirdeskWorkspace = (function () {
     const prevRemoteId = byId('remoteId')?.value || '';
     const prevNote = byId('connectionNote')?.value || '';
     byId('remoteView').innerHTML = local
-      ? `<div class="remote-top local-support">${launchForm(true, en)}${integrated() ? technicianCard(en) : shopGuide(en)}</div>`
+      ? `<div class="remote-top local-support">${launchForm(true, en)}<div class="shop-sidebar">${shopDirectory(en)}${integrated() ? technicianCard(en) : shopGuide(en)}</div></div>`
       : `<div class="remote-top">
         ${launchForm(false, en)}
         <aside class="overview-card panel"><div class="panel-kicker">${en ? 'STATUS RIGHT NOW' : 'LA SITUAZIONE, ADESSO'}</div><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><p class="overview-note">${icon('shield', 18)}${en ? 'Each remote session tracks its own customer and verified duration.' : 'Ogni sessione mantiene il proprio cliente e il proprio conteggio.'}</p><a class="text-button" href="https://rd.bisped.net/" target="_blank" rel="noopener">${en ? 'Open customer download portal ↗' : 'Apri il portale download clienti ↗'}</a></aside>
@@ -470,7 +615,9 @@ window.BirdeskWorkspace = (function () {
         launchMessage(error.message, true);
       }
     });
-    if (!local) {
+    if (local) {
+      bindShopDirectory();
+    } else {
       byId('deviceSearch').value = prevQ;
       byId('connectionNote').value = prevNote;
       byId('deviceSearch').addEventListener('input', renderDevices);
@@ -817,14 +964,26 @@ window.BirdeskWorkspace = (function () {
           </div>
           <div class="modal-body">
             <div id="handoverSummary"></div>
+            <button type="button" class="text-button" id="handoverWork">${en ? 'Review work and prices' : 'Rivedi lavori e importi'}</button>
             <div class="form-group" id="handoverChoice" hidden>
-              <label for="handoverDocument">${en ? 'Document for Danea Easyfatt' : 'Documento per Danea Easyfatt'}</label>
-              <select id="handoverDocument" aria-describedby="handoverNote">${handoverOptions(en)}</select>
+              <label for="handoverDocument">${en ? 'Document' : 'Documento'}</label>
+              <select id="handoverDocument" aria-describedby="handoverNote"></select>
             </div>
             <p class="field-help" id="handoverNote" aria-live="polite"></p>
             <p class="form-error" id="handoverError" role="alert"></p>
+            <button type="button" class="text-button" id="handoverReview" data-action="epson-review" hidden>${en ? 'Check receipt' : 'Verifica in cassa'}</button>
           </div>
           <div class="modal-footer">
+            <div class="checkout-pay" id="epsonPayment" hidden>
+              <button type="button" class="btn btn-secondary" id="epsonCash" data-payment="cash">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M5 12h1m12 0h1"/></svg>
+                <span><span id="epsonCashLabel"></span><strong></strong></span>
+              </button>
+              <button type="button" class="btn btn-secondary" id="epsonCard" data-payment="card">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>
+                <span>${en ? 'Card approved' : 'Carta già approvata'}<strong></strong></span>
+              </button>
+            </div>
             <button type="button" class="btn btn-secondary" id="handoverCancel" data-action="close-modal" data-modal="handoverModal">${esc(tr('btn_cancel', 'Annulla'))}</button>
             <button type="button" class="btn btn-primary" id="handoverConfirm">${en ? 'Return device' : 'Riconsegna'}</button>
           </div>
@@ -837,7 +996,18 @@ window.BirdeskWorkspace = (function () {
     byId('billingForm').addEventListener('submit', singleSubmission(saveBilling));
     byId('deviceEditForm').addEventListener('submit', singleSubmission(saveDevice));
     byId('handoverDocument').addEventListener('change', updateHandoverChoice);
-    byId('handoverConfirm').addEventListener('click', confirmHandover);
+    byId('handoverConfirm').addEventListener('click', () => confirmHandover());
+    byId('epsonPayment').querySelectorAll('button').forEach(button => {
+      button.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+      button.addEventListener('click', () => confirmHandover(button.dataset.payment));
+    });
+    byId('handoverWork').addEventListener('click', () => {
+      if (!handover || handover.saving) return;
+      const r = allRepairs.find(item => item.id === handover.id && item.updated_at === handover.revision) || handover.saved;
+      closeModal('handoverModal');
+      if (r) window.RepairFlow.review(r);
+      else notify(isEn() ? 'Refresh the ticket and try again.' : 'Aggiorna la scheda e riprova.', 'error');
+    });
   }
 
   function syncFullscreen() {
@@ -987,6 +1157,7 @@ window.BirdeskWorkspace = (function () {
       : (isEn() ? 'Showing sessions and hours for your account. Billing confirmation is admin-only.' : 'La vista mostra le sessioni e le ore del tuo account. La conferma per la fatturazione è riservata all’amministratore.');
     document.querySelectorAll('[data-admin-only]').forEach(n => n.hidden = !C.isAdmin(user));
     if (enrollmentRequired()) { requireMfa(); return; }
+    if (isShop() && C.isAdmin(user)) window.BirdeskBackups?.start();
     const desired = location.hash.slice(1);
     const initial = ['repairs','customers','remote','reports','security'].includes(desired) ? desired : 'repairs';
     switchView(initial);
@@ -999,6 +1170,8 @@ window.BirdeskWorkspace = (function () {
   }
 
   function suspend() {
+    window.BirdeskBackups?.suspend();
+    BirdeskCheckout.suspend();
     closeAccountMenu();
     clearTimeout(updateTimer);
     updatePending = ''; updateManual = false;
@@ -1018,6 +1191,7 @@ window.BirdeskWorkspace = (function () {
     byId('reportsView')?.replaceChildren();
     if (typeof suspendSmartAssist === 'function') suspendSmartAssist();
     sessions = []; devices = []; report = null; selectedBilling = null; selectedCustomer = null;
+    dismissShopSearch?.();
     reportFilters = {}; customerTarget = null;
     launchSource = null; lastLaunch = null; launching = false;
     for (const id of ['remoteOriginLabel','launchStatus','launchDeviceLinks']) byId(id)?.replaceChildren();
@@ -1046,8 +1220,9 @@ window.BirdeskWorkspace = (function () {
     if (enrollmentRequired()) next = 'security';
     if (!['repairs', 'customers', 'reports', 'remote', 'security'].includes(next)) return;
     if (view === 'security' && next !== 'security') BirdeskAuth.maskFields(byId('securityView'));
-    if (next !== 'remote') releaseTechnician();
+    if (next !== 'remote') { releaseTechnician(); dismissShopSearch?.(); }
     view = next;
+    window.BirdeskBackups?.show(view, securityTab);
     document.querySelectorAll('.view-panel').forEach(p => p.style.display = 'none');
     byId(next + 'View').style.display = 'block';
     document.querySelectorAll('[data-view]').forEach(b => { b.classList.toggle('active', b.dataset.view === next); b.setAttribute('aria-current', b.dataset.view === next ? 'page' : 'false'); });
@@ -1525,39 +1700,31 @@ window.BirdeskWorkspace = (function () {
     return html;
   }
 
-  function handoverOptions(en) {
-    return `<option value="none">${en ? 'Return only' : 'Solo riconsegna'}</option>
-      <option value="B">${en ? 'Counter sale' : 'Vendita al banco'}</option>
-      <option value="I">${en ? 'Invoice' : 'Fattura'}</option>`;
-  }
-
-  function handoverEnabled(settings) {
-    return [settings?.private_document, settings?.business_document].some(type => type === 'B' || type === 'I');
-  }
-
   function resetHandover() {
     handover = null;
     for (const id of ['handoverSummary', 'handoverNote', 'handoverError']) byId(id)?.replaceChildren();
     if (byId('handoverDocument')) byId('handoverDocument').value = 'none';
+    if (byId('handoverCancel')) byId('handoverCancel').textContent = tr('btn_cancel', 'Annulla');
+    byId('epsonPayment')?.querySelectorAll('strong').forEach(el => { el.textContent = ''; });
     byId('handoverModal')?.querySelectorAll('button').forEach(button => { button.disabled = false; });
     if (byId('handoverConfirm')) byId('handoverConfirm').textContent = isEn() ? 'Return device' : 'Riconsegna';
   }
 
-  async function openHandover(id, button) {
+  async function openHandover(id, button, saved = null) {
     if (handover) return;
-    const r = allRepairs.find(item => item.id === id);
+    const r = allRepairs.find(item => item.id === id) || saved;
     if (!r || r.state_id !== 600 || !r.updated_at) {
       notify(isEn() ? 'Refresh the ticket and try again.' : 'Aggiorna la scheda e riprova.', 'error');
       return;
     }
     // Keep only the revision shown in the list. Opening the summary never
     // requests the full ticket or its device password.
-    const draft = { id, revision:r.updated_at, saving:false, manual:'' };
+    const draft = { id, revision:r.updated_at, saved, saving:false, manual:'' };
     handover = draft;
-    button.disabled = true;
+    if (button) button.disabled = true;
     try {
       const {handover:settings} = await legacy('/meta');
-      if (draft !== handover || view !== 'repairs' || !button.isConnected ||
+      if (draft !== handover || view !== 'repairs' || (button && !button.isConnected) ||
           document.querySelector('.modal-overlay.active')) return;
       meta.handover = settings;
       const en = isEn(), business = r.customer_type === 'Azienda';
@@ -1570,32 +1737,81 @@ window.BirdeskWorkspace = (function () {
         <dl>
           <div><dt>${en ? 'Total' : 'Totale'}</dt><dd>${C.money(total)}</dd></div>
           <div><dt>${en ? 'Deposit' : 'Acconto'}</dt><dd>${C.money(paid)}</dd></div>
-          <div><dt>${en ? 'Balance due' : 'Saldo'}</dt><dd>${C.money(Math.max(0, total - paid))}</dd></div>
+          <div><dt>${paid > total ? (en ? 'Excess deposit' : 'Acconto eccedente') : (en ? 'Balance due' : 'Saldo')}</dt><dd>${C.money(Math.abs(total - paid))}</dd></div>
         </dl>`;
-      if (['B', 'I'].includes(r.handover_document)) {
+      const pending = settings?.pending;
+      draft.settings = settings;
+      draft.total = total;
+      draft.blocked = Boolean(r.epson_pending || pending?.id === id || r.epson_receipt);
+      if (r.epson_receipt) {
+        draft.manual = (en ? 'Already issued · ' : 'Già emesso · ') + r.epson_receipt;
+      } else if (draft.blocked) {
+        draft.manual = en ? 'Check this receipt in the Epson journal before continuing.' : 'Verifica lo scontrino sul giornale Epson prima di continuare.';
+      } else if (['B', 'I'].includes(r.handover_document)) {
         draft.manual = en ? 'Document already prepared. Download the existing XML from the ticket row.' : 'Documento già preparato. Puoi scaricare il file XML dalla riga della scheda.';
       } else if (!(total > 0) || paid !== 0) {
         draft.manual = en ? 'Check the amount and any deposit at the till. Only the return will be recorded.' : 'Verifica importo ed eventuale acconto in cassa. Verrà registrata solo la riconsegna.';
       }
       const choice = byId('handoverDocument');
-      const enabled = !draft.manual && handoverEnabled(settings) && Boolean(settings.vat_code?.trim());
       const preferred = business ? settings?.business_document : settings?.private_document;
-      choice.value = enabled && ['I','B'].includes(preferred) ? preferred : 'none';
+      const easyfatt = [settings?.private_document, settings?.business_document].some(k => k === 'B' || k === 'I')
+        && Boolean(settings?.vat_code?.trim());
+      const epson = isShop() && r.customer_type === 'Privato' && settings?.epson?.enabled &&
+        Number.isSafeInteger(settings.revision) && !settings.restore_review;
+      choice.innerHTML = BirdeskCheckout.options({easyfatt, epson});
+      const enabled = !draft.manual && (easyfatt || epson);
+      choice.value = enabled && Array.from(choice.options).some(o => o.value === preferred) ? preferred : 'none';
       byId('handoverChoice').hidden = choice.disabled = !enabled;
+      byId('handoverWork').hidden = draft.blocked;
       updateHandoverChoice();
       openModal('handoverModal');
     } finally {
-      button.disabled = false;
+      if (button) button.disabled = false;
       if (draft === handover && !byId('handoverModal').classList.contains('active')) resetHandover();
     }
   }
 
   function updateHandoverChoice() {
-    const en = isEn(), type = byId('handoverDocument').value;
-    byId('handoverError').textContent = '';
-    byId('handoverNote').textContent = handover?.manual || (type === 'none'
-      ? (en ? 'The ticket will close. Handle payment separately.' : 'La scheda verrà chiusa. Gestisci l’incasso in cassa.')
-      : (en ? 'Import the XML into Easyfatt. Check payment and issue the document there.' : 'Importa il file XML in Easyfatt. Verifica lì l’incasso ed emetti il documento.'));
+    if (!handover || handover.saving || handover.uncertain) return;
+    const en = isEn(), type = byId('handoverDocument').value, epson = type === 'E';
+    const {settings, total, blocked, manual} = handover;
+    const pending = settings?.pending;
+    const auto = type === 'I' && BirdeskCheckout.autoOpen(settings);
+    const confirm = byId('handoverConfirm');
+    confirm.hidden = blocked || epson;
+    confirm.textContent = auto ? (en ? 'Return and open invoice' : 'Riconsegna e apri fattura')
+      : type === 'none' ? (en ? 'Return device' : 'Riconsegna')
+      : (en ? 'Return and download XML' : 'Riconsegna e scarica XML');
+    byId('handoverReview').hidden = !((pending && (epson || blocked)) && C.isAdmin(user));
+    byId('epsonPayment').hidden = !epson || Boolean(pending) || total > 999999999;
+    byId('epsonPayment').querySelectorAll('strong').forEach(el => {
+      el.textContent = (en ? 'Issue ' : 'Emetti ') + C.money(total);
+    });
+    const roundCash = epson && total % 5 !== 0;
+    byId('epsonCash').disabled = roundCash;
+    byId('epsonCashLabel').textContent = roundCash
+      ? (en ? 'Cash' : 'Contanti') : (en ? 'Cash received' : 'Contanti ricevuti');
+    if (roundCash) byId('epsonCash').querySelector('strong').textContent = en ? 'Handle at till' : 'Gestisci in cassa';
+    let note = manual, error = '';
+    if (!note && epson) {
+      if (pending) error = (en ? 'Receipts paused. Check ' : 'Emissioni sospese. Verifica ') + BirdeskCheckout.pendingLabel(pending)
+        + (C.isAdmin(user) ? '' : en ? ' with an administrator.' : ' con un amministratore.');
+      else if (total > 999999999) error = en ? 'Amount exceeds the Epson limit.' : 'Importo oltre il limite della Epson.';
+      else if (roundCash) note = en
+        ? 'Cash needs rounding at the till. The receipt lists the work performed. For cards, wait for terminal approval.'
+        : 'Per i contanti serve l’arrotondamento in cassa. Lo scontrino riporta le voci di lavoro. Per la carta attendi la conferma del POS.';
+      else note = en
+        ? 'The receipt lists the work performed. Only issue it after payment. For cards, wait for terminal approval.'
+        : 'Lo scontrino riporta le voci di lavoro. Emettilo solo dopo l’incasso. Per la carta attendi la conferma del POS.';
+    } else if (!note && type === 'none') {
+      note = en ? 'The ticket will close. Handle payment separately.' : 'La scheda verrà chiusa. Gestisci l’incasso in cassa.';
+    } else if (!note) {
+      note = auto
+        ? (en ? 'In Easyfatt, check the invoice and click Import.' : 'In Easyfatt controlla la fattura e premi Importa.')
+        : (en ? 'Import the XML into Easyfatt. Check payment and issue the document there.' : 'Importa il file XML in Easyfatt. Verifica lì l’incasso ed emetti il documento.');
+    }
+    byId('handoverError').textContent = error;
+    byId('handoverNote').textContent = note;
   }
 
   function downloadHandover(file) {
@@ -1627,57 +1843,100 @@ window.BirdeskWorkspace = (function () {
     }
   }
 
-  async function confirmHandover() {
+  async function confirmHandover(payment) {
     const draft = handover;
-    if (!draft || draft.saving) return;
+    if (!draft || draft.saving || draft.uncertain || draft.blocked) return;
     const en = isEn(), choice = byId('handoverDocument');
     const type = choice.disabled ? 'none' : choice.value;
+    const epson = type === 'E';
+    if (epson && (!['cash', 'card'].includes(payment) || byId('epsonPayment').hidden)) return;
+    if (payment === 'cash' && draft.total % 5 !== 0) return;
+    if (!epson && payment) return;
     const controls = byId('handoverModal').querySelectorAll('button,select');
     const busy = active => {
       controls.forEach(control => { control.disabled = active; });
       choice.disabled = active || byId('handoverChoice').hidden;
-      byId('handoverConfirm').textContent = active
-        ? (en ? 'Saving…' : 'Salvataggio…') : (en ? 'Return device' : 'Riconsegna');
       draft.saving = active;
+      if (!active) updateHandoverChoice();
+      else if (epson) byId('handoverNote').textContent = en ? 'Waiting for the Epson receipt…' : 'Attendo la conferma della Epson…';
+      else byId('handoverConfirm').textContent = en ? 'Saving…' : 'Salvataggio…';
     };
     busy(true);
     byId('handoverError').textContent = '';
+    const body = {updated_at:draft.revision, document_type:type};
+    if (Number.isSafeInteger(draft.settings?.revision)) body.revision = draft.settings.revision;
+    if (epson) Object.assign(body, {payment, total_cents:draft.total});
     let file;
     try {
       const response = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(draft.id) + '/handover', {
         method:'POST', headers:{ 'Content-Type':'application/json' },
-        body:JSON.stringify({updated_at:draft.revision, document_type:type}),
-        signal:globalThis.AbortSignal?.timeout?.(15000)
-      });
+        body:JSON.stringify(body), signal:globalThis.AbortSignal?.timeout?.(epson ? 45000 : 15000)
+      }, {quiet:true});
       file = await response.json();
+      if (epson && (file?.document_type !== 'E' || !file.receipt?.number || file.receipt.total_cents !== draft.total)) {
+        throw new Error('receipt_unconfirmed');
+      }
     } catch (error) {
       if (handover !== draft) return;
       busy(false);
       if (error.status === 400 && type !== 'none') {
-        byId('handoverError').textContent = type === 'I'
+        byId('handoverError').textContent = error.data?.error || (type === 'I'
           ? (en ? 'Check the customer name and Easyfatt code, VAT number or tax ID. You can also choose Return only.' : 'Controlla il nome e il codice cliente Easyfatt, la partita IVA o il codice fiscale. Puoi scegliere Solo riconsegna.')
-          : (en ? 'Verify the amount and VAT settings or choose Return only.' : 'Verifica importo e impostazioni IVA o scegli Solo riconsegna.');
+          : (en ? 'Verify the amount and tax settings.' : 'Verifica importo e impostazioni fiscali.'));
         choice.focus();
         return;
       }
-      closeModal('handoverModal');
-      notify(error.status === 409
-        ? (en ? 'Ticket changed. Check its current status before continuing.' : 'Scheda modificata. Controlla lo stato aggiornato prima di continuare.')
-        : (en ? 'Return not confirmed. Check the ticket before retrying.' : 'Riconsegna non confermata. Controlla la scheda prima di riprovare.'), 'error');
+      if (epson) {
+        draft.uncertain = true;
+        choice.disabled = byId('handoverWork').disabled = byId('epsonPayment').hidden = true;
+        byId('handoverNote').textContent = error.data?.error || '';
+        byId('handoverError').textContent = en
+          ? 'Receipt not confirmed. Do not retry. Check the ticket and the Epson journal with an administrator.'
+          : 'Emissione non confermata. Non ripetere l’operazione. Verifica la scheda e il giornale Epson con un amministratore.';
+        byId('handoverReview').hidden = !C.isAdmin(user);
+        byId('handoverCancel').textContent = en ? 'Close' : 'Chiudi';
+        byId('handoverCancel').focus();
+      } else {
+        closeModal('handoverModal');
+        notify(error.status === 409
+          ? (en ? 'Ticket changed. Check its current status before continuing.' : 'Scheda modificata. Controlla lo stato aggiornato prima di continuare.')
+          : (en ? 'Return not confirmed. Check the ticket before retrying.' : 'Riconsegna non confermata. Controlla la scheda prima di riprovare.'), 'error');
+      }
       await Promise.all([loadRepairs(), loadStats()]);
       return;
     }
     if (handover !== draft) return;
+    let message = en ? 'Device returned.' : 'Riconsegna registrata.', severity = 'success';
+    try {
+      if (epson) {
+        const {number, z_number} = file.receipt;
+        message += (en ? ' Receipt ' : ' Scontrino ') + z_number + '–' + number + ' · ' + C.money(draft.total);
+      } else if (type !== 'none') {
+        const auto = type === 'I' && BirdeskCheckout.autoOpen(draft.settings);
+        if (auto) byId('handoverConfirm').textContent = en ? 'Opening Easyfatt…' : 'Apro Easyfatt…';
+        const launch = auto ? await BirdeskCheckout.openInvoice(file.xml, encodeBase64) : null;
+        if (handover !== draft) return;
+        if (launch?.status === 'opened') {
+          message += en ? ' Check the invoice and click Import in Easyfatt.' : ' Controlla la fattura e premi Importa in Easyfatt.';
+        } else if (launch && !['missing','invalid','error'].includes(launch.status)) {
+          severity = 'error';
+          message += en ? ' Check Easyfatt before downloading the XML from the ticket.' : ' Verifica Easyfatt prima di scaricare il file XML dalla scheda.';
+        } else {
+          downloadHandover(file);
+          if (auto) {
+            severity = 'error';
+            message += en ? ' Could not open Easyfatt.' : ' Apertura di Easyfatt non riuscita.';
+          }
+          message += en ? ' Import the XML into Easyfatt.' : ' Importa il file XML in Easyfatt.';
+        }
+      }
+    } catch {
+      message = en ? 'Device returned. Use Download XML on the closed ticket.' : 'Riconsegna registrata. Usa Scarica XML sulla scheda chiusa.';
+      severity = 'error';
+    }
     busy(false);
     closeModal('handoverModal');
-    try {
-      if (type !== 'none') downloadHandover(file);
-      notify(type === 'none'
-        ? (en ? 'Device returned.' : 'Riconsegna registrata.')
-        : (en ? 'Device returned. Import the XML into Easyfatt.' : 'Riconsegna registrata. Importa il file XML in Easyfatt.'));
-    } catch {
-      notify(en ? 'Device returned. Use Download XML on the closed ticket.' : 'Riconsegna registrata. Usa Scarica XML sulla scheda chiusa.', 'error');
-    }
+    notify(message, severity);
     await Promise.all([loadRepairs(), loadStats()]);
   }
 
@@ -1766,6 +2025,7 @@ window.BirdeskWorkspace = (function () {
     document.querySelectorAll('[data-opt-pane]').forEach(pane => {
       pane.hidden = pane.dataset.optPane !== securityTab;
     });
+    window.BirdeskBackups?.show(view, securityTab);
     if (securityTab === 'audit') loadAuditEvents();
   }
 
@@ -1791,102 +2051,6 @@ window.BirdeskWorkspace = (function () {
     }
   }
 
-  function handoverSettings(en) {
-    return `<details id="handoverSettings" class="panel admin-users">
-      <summary>${en ? 'Device returns and Danea Easyfatt' : 'Riconsegna e Danea Easyfatt'}</summary>
-      <form id="handoverSettingsForm">
-        <p class="field-help">${en ? 'Choose the default for each customer type. Technicians can change it at the counter.' : 'Scegli cosa preparare per ciascun tipo di cliente. Il tecnico può cambiare la scelta al banco.'}</p>
-        <div class="options-card-form">
-          <div class="form-group">
-            <label for="handoverPrivate">${en ? 'Individuals' : 'Privati'}</label>
-            <select id="handoverPrivate">${handoverOptions(en)}</select>
-          </div>
-          <div class="form-group">
-            <label for="handoverBusiness">${en ? 'Businesses' : 'Aziende'}</label>
-            <select id="handoverBusiness">${handoverOptions(en)}</select>
-          </div>
-        </div>
-        <div id="handoverTax" hidden>
-          <div class="options-card-form">
-            <div class="form-group">
-              <label for="handoverVatCode">${en ? 'Easyfatt VAT code' : 'Codice IVA in Easyfatt'}</label>
-              <input id="handoverVatCode" maxlength="32" required>
-            </div>
-            <div class="form-group">
-              <label for="handoverVatPercent">${en ? 'VAT rate (%)' : 'Aliquota IVA (%)'}</label>
-              <input id="handoverVatPercent" type="number" min="0" max="100" step="0.01" required>
-            </div>
-          </div>
-          <p class="field-help">${en ? 'Prices include VAT. SmartAssist downloads an XML file for import. Finalise the invoice or print the receipt in Easyfatt.' : 'Importi IVA inclusa. SmartAssist scarica un file XML da importare. Completa la fattura o stampa lo scontrino da Easyfatt.'}</p>
-        </div>
-        <div class="handover-save">
-          <button type="submit" class="btn btn-primary" id="handoverSettingsSave">${en ? 'Save return settings' : 'Salva opzioni di riconsegna'}</button>
-          <span id="handoverSettingsFeedback" role="status" aria-live="polite"></span>
-        </div>
-      </form>
-    </details>`;
-  }
-
-  function bindHandoverSettings(stillCurrent, en) {
-    const form = byId('handoverSettingsForm');
-    if (!form) return;
-    const privateChoice = byId('handoverPrivate'), businessChoice = byId('handoverBusiness');
-    const code = byId('handoverVatCode'), rate = byId('handoverVatPercent');
-    const feedback = byId('handoverSettingsFeedback');
-    let settings = meta.handover || {};
-    privateChoice.value = settings.private_document || 'none';
-    businessChoice.value = settings.business_document || 'none';
-    code.value = settings.vat_code || '';
-    rate.value = settings.vat_percent ?? 22;
-    const markSaved = () => {
-      for (const select of [privateChoice,businessChoice]) {
-        const selected = select.selectedIndex;
-        Array.from(select.options).forEach((option,i) => { option.defaultSelected = i === selected; });
-      }
-      code.defaultValue = code.value;
-      rate.defaultValue = rate.value;
-    };
-    markSaved();
-    const values = () => ({
-      private_document:privateChoice.value, business_document:businessChoice.value,
-      vat_code:code.value.trim(), vat_percent:rate.valueAsNumber
-    });
-    const sync = () => {
-      byId('handoverTax').hidden = code.disabled = rate.disabled = !handoverEnabled(values());
-      feedback.textContent = '';
-    };
-    form.addEventListener('input', sync);
-    sync();
-    form.addEventListener('submit', singleSubmission(async () => {
-      const body = values();
-      if (!handoverEnabled(body)) {
-        body.vat_code = settings.vat_code || '';
-        body.vat_percent = settings.vat_percent ?? 22;
-      } else if (!body.vat_code) {
-        feedback.textContent = en ? 'Enter the Easyfatt VAT code.' : 'Inserisci il codice IVA di Easyfatt.';
-        code.focus();
-        return;
-      }
-      const epoch = generation;
-      const fields = form.querySelectorAll('input,select');
-      fields.forEach(field => { field.disabled = true; });
-      feedback.textContent = en ? 'Saving…' : 'Salvataggio…';
-      try {
-        const result = await BirdeskAuth.request('/smartassist/api/handover-settings', 'POST', body);
-        if (generation !== epoch) return;
-        meta.handover = settings = result;
-        markSaved();
-        feedback.textContent = en ? 'Settings saved.' : 'Opzioni salvate.';
-      } catch (error) {
-        if (stillCurrent()) feedback.textContent = error.status === 400
-          ? (en ? 'Check the VAT code and rate.' : 'Verifica codice IVA e aliquota.') : error.message;
-      } finally {
-        fields.forEach(field => { field.disabled = false; });
-        code.disabled = rate.disabled = !handoverEnabled(body);
-      }
-    }));
-  }
-
   async function loadSecurity() {
     const version = ++securityVersion;
     const stillCurrent = () => version === securityVersion && BirdeskAuth.authenticated && view === 'security';
@@ -1909,7 +2073,9 @@ window.BirdeskWorkspace = (function () {
       ${mustMfa ? `<section class="panel security-card" style="margin-bottom:18px" role="status"><h2>${en ? 'Two-factor setup required' : 'Attiva il secondo fattore'}</h2><p>${en ? 'Your account must complete authenticator enrollment before opening shop records. Use Enable 2FA below, save the recovery codes and sign in again.' : 'Per aprire i dati del negozio devi completare l’attivazione dell’autenticatore. Premi Attiva secondo fattore, salva i codici di recupero e accedi nuovamente.'}</p></section>` : ''}
       <div class="options-layout">
         <aside class="options-sidebar panel" role="tablist" aria-label="${esc(tr('nav_options', 'Opzioni'))}">
-          ${!mustMfa ? navBtn('general', en ? 'General & Shop' : 'Generale e Laboratorio', en ? 'Zoom, language, theme, receipts' : 'Zoom, lingua, tema e ricevute') : ''}
+          ${!mustMfa ? navBtn('general', en ? 'General & Shop' : 'Generale e Laboratorio',
+            admin ? (en ? 'Zoom, language, receipts and checkout' : 'Zoom, lingua, ricevute e cassa')
+              : (en ? 'Zoom, language and theme' : 'Zoom, lingua e tema')) : ''}
           ${admin && !mustMfa ? navBtn('users', en ? 'Users & Technicians' : 'Utenti e Tecnici', en ? 'Create, edit, reset passwords' : 'Crea operatori e password') : ''}
           ${navBtn('account', en ? 'Account & Security' : 'Account e Sicurezza', en ? 'Password and 2FA' : 'Password personale e 2FA')}
           ${admin && !mustMfa ? navBtn('archive', en ? 'Backup, LAN & Service' : 'Archivio, LAN e Servizio', en ? '.bsa backups, mode, Windows service' : 'Backup .bsa, rete LAN, servizio') : ''}
@@ -1986,7 +2152,10 @@ window.BirdeskWorkspace = (function () {
                 <div style="margin-top:14px"><button type="submit" class="btn btn-primary" id="saveInlineShopBtn">${en ? 'Save shop details' : 'Salva dati laboratorio'}</button></div>
               </form>
             </section>
-            ${handoverSettings(en)}` : ''}
+            <details id="repairPrices" class="panel admin-users">
+              <summary>${en ? 'Repair price list' : 'Listino interventi'}</summary>
+            </details>
+            ${BirdeskCheckout.settings()}` : ''}
           </div>
           <div class="options-pane" data-opt-pane="users" ${securityTab !== 'users' ? 'hidden' : ''}>
             <section id="adminUsers" class="panel admin-users" style="margin-top:0" hidden></section>
@@ -2000,6 +2169,7 @@ window.BirdeskWorkspace = (function () {
             <section class="panel security-card account-password"><h2>${en ? 'Change your password' : 'Cambia la tua password'}</h2><p>${en ? 'Use at least 10 characters (maximum 72 UTF-8 bytes). Changing the password signs your account out on every device.' : 'Usa almeno 10 caratteri (massimo 72 byte UTF-8). Il cambio password disconnette il tuo account da tutti i dispositivi.'}</p><form id="changePasswordForm"><div class="form-grid"><div class="form-group"><label for="currentPassword">${en ? 'Current password' : 'Password attuale'}</label><input id="currentPassword" type="password" autocomplete="current-password" required></div><div class="form-group"><label for="newPassword">${en ? 'New password' : 'Nuova password'}</label><input id="newPassword" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></div><div class="form-group"><label for="confirmPassword">${en ? 'Confirm new password' : 'Conferma nuova password'}</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></div></div><p id="changePasswordError" class="form-error" role="alert"></p><button class="btn btn-primary" type="submit">${en ? 'Change password and sign out' : 'Cambia password ed esci'}</button></form></section>
           </div>
           <div class="options-pane" data-opt-pane="archive" ${securityTab !== 'archive' ? 'hidden' : ''}>
+            ${isShop() && admin && !mustMfa ? '<section id="backupPanel" class="panel" hidden></section>' : ''}
             ${isDesktop && admin ? `
             <section class="panel admin-users" style="margin-top:0;margin-bottom:22px">
               <div class="section-heading"><div><h2>${en ? 'Windows Background Service' : 'Servizio di Sistema Windows'}</h2><p>${en ? 'Manage the local SmartAssist background database engine directly from Windows.' : 'Controlla il servizio Windows locale che ospita i dati e le sessioni SmartAssist.'}</p></div><div class="table-actions"><button type="button" class="btn btn-secondary" id="desktopSvcDialogBtn">${en ? 'Service window' : 'Stato e gestione servizio'}</button><button type="button" class="btn btn-primary" id="desktopSvcRestartBtn">${en ? 'Restart service' : 'Riavvia servizio'}</button></div></div>
@@ -2016,6 +2186,8 @@ window.BirdeskWorkspace = (function () {
         </div>
       </div>`;
 
+    if (byId('backupPanel')) window.BirdeskBackups?.mount();
+    if (byId('repairPrices')) window.RepairFlow.bindPrices(byId('repairPrices'));
     document.querySelectorAll('[data-opt-tab]').forEach(btn => {
       btn.addEventListener('click', () => activateSecurityTab(btn.dataset.optTab));
     });
@@ -2030,7 +2202,7 @@ window.BirdeskWorkspace = (function () {
       try { window.chrome.webview.postMessage(JSON.stringify({ type: 'service', action: 'restart' })); }
       catch { notify(en ? 'Could not send the restart request.' : 'Impossibile inviare il comando di riavvio.', 'error'); }
     });
-    bindHandoverSettings(stillCurrent, en);
+    BirdeskCheckout.bindSettings(stillCurrent, singleSubmission);
     byId('inlineShopForm')?.addEventListener('submit', singleSubmission(async () => {
       const saveBtn = byId('saveInlineShopBtn');
       const submitted = Array.from(byId('inlineShopForm').querySelectorAll('input,textarea'), field => [field,field.value]);
@@ -2114,6 +2286,7 @@ window.BirdeskWorkspace = (function () {
   }
 
   function requireMfa() {
+    window.BirdeskBackups?.suspend();
     clearInterval(poller); poller = null;
     document.querySelectorAll('[data-view], [data-bind-click="0"]').forEach(button => { button.disabled = true; });
     switchView('security');
@@ -2256,6 +2429,7 @@ window.BirdeskWorkspace = (function () {
         return;
       }
       await Promise.all([loadMetadata(), loadStats(), loadRepairs(), loadStorePanel()]);
+      window.BirdeskBackups?.refresh();
     } catch (err) { notify(err.message, 'error'); }
     finally { btn.disabled = false; }
   }
@@ -2301,6 +2475,7 @@ window.BirdeskWorkspace = (function () {
     try {
       const result = await authApi('/mfa/enroll/confirm', 'POST', { code: byId('confirmMfaCode').value.trim() });
       recoveryMustAcknowledge = true;
+      window.BirdeskBackups?.suspend();
       byId('securityResult').innerHTML = `<h2>${en ? 'Two-factor enabled' : 'Secondo fattore attivato'}</h2><p>${en ? 'Save these one-time recovery codes in a secure place.' : 'Salva questi codici di recupero in un luogo protetto. Ogni codice si può usare una sola volta.'}</p><div class="recovery-codes">${(result.recovery_codes || []).map(c => `<code>${esc(c)}</code>`).join('')}</div><button class="btn btn-primary" id="mfaDone">${en ? 'Codes saved · sign in again' : 'Ho salvato i codici · accedi di nuovo'}</button>`;
       byId('mfaDone').addEventListener('click', () => { recoveryMustAcknowledge = false; BirdeskAuth.showLogin(en ? '2FA enabled. Sign in with password and OTP code.' : 'Secondo fattore attivato. Accedi con la password e il nuovo codice.'); });
       byId('mfaControls').replaceChildren(); byId('mfaStatus').textContent = en ? 'Enabled · sign in required.' : 'Attivo · nuovo accesso richiesto.';
@@ -2317,10 +2492,15 @@ window.BirdeskWorkspace = (function () {
     try {
       const result = await authApi('/mfa/recovery/regenerate', 'POST', { code });
       recoveryMustAcknowledge = true;
+      window.BirdeskBackups?.suspend();
       byId('disableMfaCode').value = '';
       const box = byId('securityResult'); box.hidden = false;
       box.innerHTML = `<h2>${en ? 'New recovery codes' : 'Nuovi codici di recupero'}</h2><p>${en ? 'Previous codes no longer work. Save these single-use codes in a secure place.' : 'I codici precedenti non sono più validi. Salva questi codici monouso in un luogo protetto.'}</p><div class="recovery-codes">${(result.recovery_codes || []).map(value => `<code>${esc(value)}</code>`).join('')}</div><button type="button" class="btn btn-primary" id="recoveryDone">${en ? 'Saved · hide codes' : 'Salvati · nascondi codici'}</button>`;
-      byId('recoveryDone').addEventListener('click', () => { recoveryMustAcknowledge = false; box.replaceChildren(); box.hidden = true; loadSecurity(); });
+      byId('recoveryDone').addEventListener('click', () => {
+        recoveryMustAcknowledge = false; box.replaceChildren(); box.hidden = true;
+        if (isShop() && C.isAdmin(user)) window.BirdeskBackups?.start();
+        loadSecurity();
+      });
       box.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (error) { notify(error.message, 'error'); }
     finally { finish(); button.disabled = false; }
@@ -2356,6 +2536,21 @@ window.BirdeskWorkspace = (function () {
         case 'edit': openEditModal(d.id, d.focusState === 'true'); break;
         case 'handover': await openHandover(d.id, button); break;
         case 'handover-download': await recoverHandover(d.id, button); break;
+        case 'epson-review':
+          if (handover?.saving) return;
+          if (handover) closeModal('handoverModal');
+          if (!C.isAdmin(user)) {
+            notify(isEn() ? 'Ask an administrator to check the Epson journal.' : 'Chiedi a un amministratore di verificare il giornale Epson.', 'error');
+            break;
+          }
+          openOptionsTab('general');
+          if (byId('handoverSettings')) {
+            const settings = byId('handoverSettings');
+            settings.open = true;
+            settings.querySelector('summary').focus();
+            settings.scrollIntoView({block:'start'});
+          }
+          break;
         case 'pickup-prompt':
         case 'whatsapp': openWhatsAppModal(d.id, d.pickup === 'true'); break;
         case 'past-device': usePastDevice(d.category, d.brand, d.model); break;
@@ -2430,6 +2625,9 @@ window.BirdeskWorkspace = (function () {
       resetHandover();
     }
     if (id === 'waModal' && !clearWhatsAppDraft()) return;
+    if (id === 'repairDetailModal') window.RepairDetail?.suspend();
+    if (id === 'repairFlowModal' && !window.RepairFlow.close()) return;
+    if (id === 'editModal') window.RepairFlow?.clearEdit();
     const modal = byId(id); if (!modal) return; modal.classList.remove('active');
     BirdeskAuth.maskFields(modal);
     if (id === 'resetUserPwModal') {
@@ -2485,5 +2683,5 @@ window.BirdeskWorkspace = (function () {
   }
   function openCustomerReport(customer) { reportFilters.customer_id = customer.id; byId('reportCustomerButton').textContent = customer.name; openHours(); }
   document.addEventListener('DOMContentLoaded', () => { initUpdates(); BirdeskAuth.boot(); });
-  return { start, suspend, clearLocalTime, switchView, openRemote, openHours, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, fromRecord, download, canInstallUpdate };
+  return { start, suspend, clearLocalTime, switchView, openRemote, openHours, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, fromRecord, download, canInstallUpdate, openHandover };
 })();

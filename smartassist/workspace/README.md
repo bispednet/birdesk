@@ -2,7 +2,9 @@
 
 This directory contains the Italian and English operator interface served at `/smartassist/`. It runs in a browser and in the Windows SmartAssist desktop host. Birdesk Technician can also display the management page. The customer repair tracker lives at `/smartassist/track.html`.
 
-The coordinated **2.0.0-rc.22** Windows build includes the matching Technician portable. An isolated Store development build can reuse a pinned Technician version. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
+The coordinated Windows build includes the matching Technician portable. An isolated Store development build can reuse a pinned Technician version. Remote Support displays the connection form, device links and time reports. Use the embedded console button or Alt+R to open the full Flutter home. Browser clients keep their local protocol handler.
+
+RC23 adds the shop directory (Ctrl+K in Remote Support) and an admin-only automatic backup panel in Archive. The Store schedules weekly snapshots, keeps eight encrypted local copies and verifies the selected external copy separately. The optional Google integration stays hidden unless explicitly provisioned. See [the shop guide](../../docs/BACKUP-SMARTASSIST.md).
 
 The repairs screen uses server-wide alert counts. Selecting a count opens a paginated queue. Status ages use the Rome calendar and reset only when the status changes. An estimated age on an old ticket is a lower bound. Collection follow-ups are due from day 90 and case review from day 120 after a recorded final reminder. The operator confirms each message and status change.
 
@@ -19,6 +21,7 @@ For operational procedures see the [Italian shop manual](../../docs/MANUALE.md).
 | Layout | [style.css](style.css), [workspace.css](workspace.css), [assets](assets/) | Shared styles, workspace layouts, print rules, fonts and product assets. |
 | First run and sign-in | [auth.js](auth.js) | Store setup, login, second-factor challenges, session changes, desktop integration and sign-out. |
 | Repairs and customers | [app.js](app.js), [customers.js](customers.js) | Search, intake, repair updates, history, customer records, dual A4 receipt, WhatsApp preview and entry points for remote support. |
+| Workshop workflow | [repair-detail.js](repair-detail.js), [repair-flow.js](repair-flow.js), [workshop.rs](../core/src/workshop.rs) | Read-only ticket, operator timeline, inline state changes, parts, completion prices, shared price list and deposit review before handover. |
 | Workshop reports | [workspace.js](workspace.js), [lab.rs](../core/src/lab.rs) | Time buckets, delivery value, average per delivery, annual comparison, turnaround and device categories. Historical entries stay outside the totals until reopened. The requests tab is hidden in this release. |
 | Remote support and time | [workspace.js](workspace.js), [core.js](core.js) | Store launch, managed device directory, session status, report filters, measured time and billing drafts. |
 | Administration | [admin.js](admin.js), [workspace.js](workspace.js) | Technician accounts, store preferences, second factors, archive transfer, service actions, activity log and Easyfatt export. |

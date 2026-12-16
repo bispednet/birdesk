@@ -126,6 +126,30 @@ CREATE TRIGGER IF NOT EXISTS repair_state_change AFTER UPDATE OF state_id ON rep
  ON CONFLICT(repair_id) DO UPDATE SET entered_at=excluded.entered_at,estimated=0;
 END;
 
+-- A price change never rewrites jobs already performed. Prices and line
+-- amounts use integer cents, including free services.
+CREATE TABLE IF NOT EXISTS repair_prices (
+ id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, items TEXT NOT NULL
+);
+INSERT OR IGNORE INTO repair_prices(id,revision,items) VALUES(1,1,'[
+ {"name":"Ripristino sistema operativo","amount_cents":7000},
+ {"name":"Rimozione virus","amount_cents":6500},
+ {"name":"Backup dati","amount_cents":3500},
+ {"name":"Installazione software","amount_cents":2500},
+ {"name":"Pulizia interna","amount_cents":4000},
+ {"name":"Montaggio ricambio","amount_cents":3000},
+ {"name":"Diagnosi","amount_cents":1200}
+]');
+-- Append only for the life of a ticket. Never infer events for imported rows.
+-- NULL keeps the previous itemization, [] supersedes it with a manual amount.
+CREATE TABLE IF NOT EXISTS repair_work_events (
+ seq INTEGER PRIMARY KEY, repair_id TEXT NOT NULL REFERENCES repairs(id) ON DELETE CASCADE,
+ at TEXT NOT NULL, actor_id TEXT NOT NULL, actor_name TEXT NOT NULL,
+ from_state_id INTEGER, state_id INTEGER NOT NULL, part_name TEXT NOT NULL,
+ work_items TEXT, total_cents INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_repair_work_events ON repair_work_events(repair_id,seq);
+
 -- Only the current ready-for-collection cycle lives here. Confirmations remain
 -- in birdesk_audit after delivery. Never infer a notice from a legacy status.
 CREATE TABLE IF NOT EXISTS repair_pickup (
@@ -157,6 +181,44 @@ CREATE TABLE IF NOT EXISTS handover_settings (
  vat_percent REAL NOT NULL DEFAULT 22 CHECK(vat_percent BETWEEN 0 AND 100)
 );
 INSERT OR IGNORE INTO handover_settings(id) VALUES(1);
+
+-- Keep the old CHECK constraints intact. Older clients must never interpret
+-- an Epson configuration as an Easyfatt counter sale.
+CREATE TABLE IF NOT EXISTS checkout_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    revision INTEGER NOT NULL DEFAULT 1,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    host TEXT NOT NULL DEFAULT '',
+    operator INTEGER NOT NULL DEFAULT 1,
+    department INTEGER NOT NULL DEFAULT 1,
+    serial TEXT NOT NULL DEFAULT '',
+    easyfatt_open INTEGER NOT NULL DEFAULT 1,
+    restore_review INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO checkout_settings(id) VALUES(1);
+
+-- A committed intent precedes all printer I/O. Only a verified response
+-- or explicit journal reconciliation can clear an ambiguous result.
+CREATE TABLE IF NOT EXISTS checkout_attempts (
+    attempt_id TEXT PRIMARY KEY NOT NULL,
+    repair_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    payment TEXT NOT NULL CHECK(payment IN ('cash','card')),
+    total_cents INTEGER NOT NULL CHECK(total_cents>0),
+    serial TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending','issued','void')),
+    receipt TEXT,
+    label TEXT,
+    resolved_by TEXT,
+    resolved_at TEXT,
+    note TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_pending ON checkout_attempts(status)
+    WHERE status='pending';
+CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_issued ON checkout_attempts(repair_id)
+    WHERE status='issued';
+CREATE INDEX IF NOT EXISTS checkout_repair ON checkout_attempts(repair_id,status);
 -- The original XML stays attached even if the ticket is edited or reopened.
 CREATE TABLE IF NOT EXISTS repair_handover_documents (
  repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,

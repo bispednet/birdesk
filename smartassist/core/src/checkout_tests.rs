@@ -1,0 +1,381 @@
+//! No workstation, production archive or printer. sell_with injects the transport.
+use super::*;
+use crate::{private_router, LocalCheckout, Repair};
+use axum::{body::Body, http::Request, Extension};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+fn actor(admin: bool) -> Principal {
+    Principal {
+        id: if admin { "admin" } else { "tech" }.into(),
+        name: "Demo".into(),
+        is_admin: admin,
+    }
+}
+fn options(revision: i64) -> Value {
+    json!({"revision":revision,"epson":{"host":"10.250.0.4","serial":"99IEB000000","enabled":true,
+       "operator":2,"department":3},"easyfatt_open":true,"private_document":"E","business_document":"I",
+       "vat_percent":22.0,"vat_code":"DEMO"})
+}
+fn request(t: &Repair) -> HandoverInput {
+    HandoverInput {
+        updated_at: t.updated_at.clone(),
+        document_type: "E".into(),
+        revision: Some(2),
+        total_cents: Some(10500),
+        payment: "card".into(),
+    }
+}
+fn doc() -> Receipt {
+    Receipt {
+        number: "0017".into(),
+        z_number: "0123".into(),
+        date: local_now()[..10].to_owned(),
+        time: "15:22".into(),
+        total_cents: 10500,
+        serial: "99IEB000000".into(),
+    }
+}
+async fn fixture() -> (tempfile::TempDir, SmartAssist, Repair) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SmartAssist::open(dir.path().join("demo.db"), [7; 32])
+        .await
+        .unwrap();
+    let t = db
+        .create_repair(
+            &actor(false),
+            Repair {
+                customer_name: "Demo".into(),
+                mobile: "0000000000".into(),
+                model: "PC".into(),
+                state_id: 600,
+                pin: "Never in receipt".into(),
+                defect: "Private notes".into(),
+                ..Repair::default()
+            },
+        )
+        .await
+        .unwrap();
+    let ready=db.update_repair(&actor(false),&t.id,json!({"updated_at":t.updated_at,
+      "work_items":[{"name":"Backup","amount_cents":3500},{"name":"Ripristino","amount_cents":7000}]
+    })).await.unwrap();
+    db.save_handover_settings(
+        &actor(true),
+        serde_json::from_value(options(1)).unwrap(),
+        true,
+    )
+    .await
+    .unwrap();
+    (dir, db, ready)
+}
+async fn must_not_send(_: Order) -> std::result::Result<Receipt, Failure> {
+    panic!("unexpected printer call")
+}
+fn resolve(attempt: &str, issued: bool) -> Resolution {
+    let v = doc();
+    Resolution {
+        attempt_id: attempt.to_owned(),
+        issued,
+        note: "Giornale verificato".into(),
+        number: if issued { v.number } else { String::new() },
+        z_number: if issued { v.z_number } else { String::new() },
+        date: if issued { v.date } else { String::new() },
+    }
+}
+
+#[tokio::test]
+async fn one_receipt_closes_once_and_protects_the_confirmed_amount() {
+    let (_dir, db, t) = fixture().await;
+    let user = actor(false);
+    let result = db
+        .sell_with(&user, &t.id, request(&t), |order| {
+            let (db, user, t) = (&db, &user, &t);
+            async move {
+                assert_eq!(order.payment, "card");
+                assert_eq!(order.items.len(), 2);
+                assert_eq!(order.items[0].name, "Backup");
+                assert_eq!(order.total, 10500);
+                assert_eq!(order.printer.department, 3);
+                assert_eq!(order.printer.operator, 2);
+                let current = db.get_repair(&t.id).await.unwrap();
+                assert_eq!(current.state_id, 600);
+                assert!(current.epson_pending);
+                assert!(db
+                    .sell_with(user, &t.id, request(t), must_not_send)
+                    .await
+                    .is_err());
+                assert!(db
+                    .resolve_epson(&actor(true), resolve(&order.attempt_id, false))
+                    .await
+                    .is_err());
+                Ok(doc())
+            }
+        })
+        .await
+        .unwrap();
+    assert_eq!(result["receipt"]["number"], "0017");
+    let closed = db.get_repair(&t.id).await.unwrap();
+    assert_eq!(closed.state_id, 700);
+    assert!(!closed.epson_pending);
+    assert!(closed.epson_receipt.contains("0123-0017"));
+    assert_eq!(
+        closed
+            .history
+            .unwrap()
+            .iter()
+            .filter(|e| e.state_id == 700)
+            .count(),
+        1
+    );
+    assert!(db
+        .sell_with(&user, &t.id, request(&t), must_not_send)
+        .await
+        .is_err());
+    assert!(db
+        .update_repair(&user, &t.id, json!({"total_amount":1}))
+        .await
+        .is_err());
+    assert!(db.set_repair_status(&user, &t.id, 600).await.is_err());
+    assert!(db.delete_repair(&actor(true), &t.id).await.is_err());
+    assert!(db.handover_settings(&user, true).await.unwrap()["pending"].is_null());
+}
+
+#[tokio::test]
+async fn reconciliation_cannot_reuse_a_receipt_with_different_padding() {
+    let (_dir, db, t) = fixture().await;
+    let user = actor(false);
+    db.sell_with(&user, &t.id, request(&t), |_| async { Ok(doc()) })
+        .await
+        .unwrap();
+    let second = db
+        .create_repair(
+            &user,
+            Repair {
+                customer_name: "Second demo".into(),
+                mobile: "0000000001".into(),
+                model: "Computer".into(),
+                state_id: 600,
+                total_amount: 105.00,
+                ..Repair::default()
+            },
+        )
+        .await
+        .unwrap();
+    let pending = db
+        .reserve(&user, &second.id, request(&second))
+        .await
+        .unwrap();
+    let mut verified = resolve(&pending.attempt_id, true);
+    verified.number = "17".into();
+    verified.z_number = "123".into();
+    assert!(matches!(
+        db.resolve_epson(&actor(true), verified).await,
+        Err(Error::Conflict(_))
+    ));
+    assert!(db.get_repair(&second.id).await.unwrap().epson_pending);
+    let mut corrected = resolve(&pending.attempt_id, true);
+    corrected.number = "18".into();
+    db.resolve_epson(&actor(true), corrected).await.unwrap();
+    assert_eq!(db.get_repair(&second.id).await.unwrap().state_id, 700);
+}
+
+#[tokio::test]
+async fn lost_reply_survives_restart_blocks_all_retries_and_can_be_reconciled() {
+    let (dir, db, t) = fixture().await;
+    let user = actor(false);
+    let res = db
+        .sell_with(&user, &t.id, request(&t), |_| async {
+            Err(Failure::Unknown("Timeout.".into()))
+        })
+        .await;
+    assert!(matches!(res, Err(Error::Conflict(_))));
+    db.close().await;
+    let db = SmartAssist::open(dir.path().join("demo.db"), [7; 32])
+        .await
+        .unwrap();
+    let meta = db.handover_settings(&user, true).await.unwrap();
+    assert_eq!(meta["epson"]["host"], "");
+    assert_eq!(meta["epson"]["serial"], "");
+    assert_eq!(meta["pending"]["total_cents"], 10500);
+    assert!(db.get_repair(&t.id).await.unwrap().epson_pending);
+    let id = meta["pending"]["attempt_id"].as_str().unwrap();
+    assert!(db
+        .sell_with(&user, &t.id, request(&t), must_not_send)
+        .await
+        .is_err());
+    assert!(db
+        .sell_with(&user, "different-ticket", request(&t), must_not_send)
+        .await
+        .is_err());
+    assert!(db.set_repair_status(&user, &t.id, 700).await.is_err());
+    assert!(db.delete_repair(&actor(true), &t.id).await.is_err());
+    for kind in ["none", "I", "B"] {
+        let mut r = request(&t);
+        r.document_type = kind.to_owned();
+        r.payment.clear();
+        assert!(db.handover(&user, &t.id, r).await.is_err());
+    }
+    assert!(db.resolve_epson(&user, resolve(id, true)).await.is_err());
+    let mut invalid = resolve(id, true);
+    invalid.date = "2026-02-30".into();
+    assert!(db.resolve_epson(&actor(true), invalid).await.is_err());
+    db.resolve_epson(&actor(true), resolve(id, true))
+        .await
+        .unwrap();
+    assert!(db
+        .resolve_epson(&actor(true), resolve(id, false))
+        .await
+        .is_err());
+    assert_eq!(db.get_repair(&t.id).await.unwrap().state_id, 700);
+}
+
+#[tokio::test]
+async fn refused_before_send_is_retryable_but_amount_mismatch_needs_manual_review() {
+    let (_dir, db, t) = fixture().await;
+    let user = actor(false);
+    let mut cash = request(&t);
+    cash.payment = "cash".into();
+    let res = db
+        .sell_with(&user, &t.id, cash, |job| async move {
+            assert_eq!(job.payment, "cash");
+            Err(Failure::BeforeSend("Carta esaurita".into()))
+        })
+        .await;
+    assert!(matches!(res, Err(Error::Validation(_))));
+    assert!(!db.get_repair(&t.id).await.unwrap().epson_pending);
+    let res = db
+        .sell_with(&user, &t.id, request(&t), |_| async {
+            Ok(Receipt {
+                total_cents: 1,
+                ..doc()
+            })
+        })
+        .await;
+    assert!(matches!(res, Err(Error::Conflict(_))));
+    let meta = db.handover_settings(&actor(true), true).await.unwrap();
+    db.resolve_epson(
+        &actor(true),
+        resolve(meta["pending"]["attempt_id"].as_str().unwrap(), false),
+    )
+    .await
+    .unwrap();
+    let fresh = db.get_repair(&t.id).await.unwrap();
+    assert_eq!(fresh.state_id, 600);
+    assert_ne!(fresh.updated_at, t.updated_at);
+    assert!(db
+        .sell_with(&user, &t.id, request(&t), must_not_send)
+        .await
+        .is_err());
+    db.sell_with(&user, &t.id, request(&fresh), |_| async { Ok(doc()) })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn invalid_settings_revisions_business_and_advance_never_reach_the_printer() {
+    let (_dir, db, t) = fixture().await;
+    let user = actor(false);
+    for (field, val) in [
+        ("department", json!(0)),
+        ("operator", json!(13)),
+        ("host", json!("localhost")),
+        ("serial", json!("??")),
+    ] {
+        let mut body = options(2);
+        body["epson"][field] = val;
+        assert!(db
+            .save_handover_settings(&actor(true), serde_json::from_value(body).unwrap(), true)
+            .await
+            .is_err());
+    }
+    for (who, local, revision) in [(false, true, 2), (true, false, 2), (true, true, 1)] {
+        assert!(db
+            .save_handover_settings(
+                &actor(who),
+                serde_json::from_value(options(revision)).unwrap(),
+                local
+            )
+            .await
+            .is_err());
+    }
+    for invalid in [
+        HandoverInput {
+            revision: None,
+            ..request(&t)
+        },
+        HandoverInput {
+            total_cents: Some(500),
+            ..request(&t)
+        },
+        HandoverInput {
+            payment: "cheque".into(),
+            ..request(&t)
+        },
+        HandoverInput {
+            updated_at: String::new(),
+            ..request(&t)
+        },
+    ] {
+        assert!(db
+            .sell_with(&user, &t.id, invalid, must_not_send)
+            .await
+            .is_err());
+    }
+    for patch in [
+        json!({"advance_amount":10}),
+        json!({"customer_type":"Azienda","advance_amount":0}),
+    ] {
+        let changed = db.update_repair(&user, &t.id, patch).await.unwrap();
+        assert!(db
+            .sell_with(&user, &t.id, request(&changed), must_not_send)
+            .await
+            .is_err());
+    }
+    let attempts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM checkout_attempts")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(attempts, 0);
+}
+
+#[tokio::test]
+async fn hosted_router_never_contacts_lan_and_only_local_admin_can_check_or_resolve() {
+    let (_dir, db, t) = fixture().await;
+    let db = Arc::new(db);
+    for (local, admin, path, body) in [
+        (
+            false,
+            true,
+            "/epson/check".into(),
+            json!({"host":"invalid"}),
+        ),
+        (
+            true,
+            false,
+            "/epson/check".into(),
+            json!({"host":"invalid"}),
+        ),
+        (
+            true,
+            false,
+            "/epson/resolve".into(),
+            json!({"attempt_id":"test","note":"check","issued":false,"number":"","z_number":"","date":""}),
+        ),
+        (
+            false,
+            true,
+            format!("/repairs/{}/handover", t.id),
+            json!({"document_type":"E","updated_at":t.updated_at,"payment":"card"}),
+        ),
+    ] {
+        let mut app = private_router(db.clone()).layer(Extension(actor(admin)));
+        if local {
+            app = app.layer(Extension(LocalCheckout));
+        }
+        let req = Request::post(path)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        assert_eq!(app.oneshot(req).await.unwrap().status(), 403);
+    }
+}

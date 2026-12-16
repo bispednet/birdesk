@@ -36,9 +36,11 @@
 #include "release_version.h"
 #include "desktop_update.h"
 #include "whatsapp_url.h"
+#include "backup_oauth.h"
+#include "easyfatt.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.22"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.23"
 #endif
 
 namespace {
@@ -52,6 +54,7 @@ constexpr UINT WM_APP_READY_PROBE = WM_APP + 10;
 constexpr UINT WM_APP_SERVICE_DONE = WM_APP + 11;
 constexpr UINT WM_APP_BIRDESK_LAUNCH_FAILED = WM_APP + 13;
 constexpr UINT WM_APP_CREDENTIAL_CLEAR_FAILED = WM_APP + 14;
+constexpr UINT WM_APP_PICK_EASYFATT = WM_APP + 15;
 constexpr UINT_PTR kSvcRefreshTimerId = 1;
 
 // The workspace print stylesheet displays only the active A4 receipt.
@@ -362,6 +365,11 @@ bool OpenChatLink(const std::wstring& link) {
 }
 
 void LaunchBirdeskUri(ICoreWebView2* sender, const std::wstring& url) {
+    if (std::wstring_view(url).substr(0, smartassist::kDriveOAuthPrefix.size()) == smartassist::kDriveOAuthPrefix) {
+        if (IsTrustedSmartAssistOrigin(sender) && smartassist::IsDriveOAuthLink(url))
+            ShellExecuteW(g_hwndMain, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
     if (url.compare(0, smartassist::kWhatsAppPrefix.size(), smartassist::kWhatsAppPrefix) == 0) {
         if (!IsTrustedSmartAssistOrigin(sender)) return;
         // A successful shell handoff only opens the draft. The user must
@@ -1033,6 +1041,64 @@ void SetWorkspaceFullscreen(bool enter) {
 
 #include "update_workspace.h"
 
+namespace easyfatt = smartassist::easyfatt;
+bool g_easyfattPickRequested = false;
+
+bool IsEasyfattWorkspace(ICoreWebView2* sender) {
+    if (!g_accountActive || !IsTrustedSmartAssistOrigin(sender)) return false;
+    LPWSTR current = nullptr;
+    const bool match = SUCCEEDED(sender->get_Source(&current)) && current &&
+        easyfatt::workspace(current, g_cfg.targetUrl);
+    CoTaskMemFree(current);
+    return match;
+}
+
+void EasyfattResult(const wchar_t* action, const wchar_t* status, bool custom,
+                    std::wstring_view id = {}) {
+    // action/status are local constants. Only the constrained request ID is echoed.
+    if (!g_webview || (!id.empty() && !easyfatt::requestId(id))) return;
+    const auto json = std::wstring(L"{\"type\":\"easyfatt\",\"action\":\"") + action +
+        L"\",\"status\":\"" + status + L"\",\"id\":\"" + std::wstring(id) +
+        L"\",\"custom\":" + (custom ? L"true}" : L"false}");
+    g_webview->PostWebMessageAsJson(json.c_str());
+}
+
+void EasyfattMessage(std::wstring_view request) {
+    if (request == L"pick") {
+        // A modal picker must run after WebView2 has returned from this callback.
+        if (!g_easyfattPickRequested)
+            g_easyfattPickRequested = PostMessageW(g_hwndMain, WM_APP_PICK_EASYFATT, 0, 0) != FALSE;
+        if (!g_easyfattPickRequested) EasyfattResult(L"pick", L"error", false);
+        return;
+    }
+    easyfatt::Application app;
+    if (request == L"status" || request == L"reset") {
+        bool reset = request == L"reset";
+        bool ok = !reset || easyfatt::reset();
+        app.detect();
+        EasyfattResult(reset ? L"reset" : L"status", ok ? app.status() : L"error", app.custom);
+        return;
+    }
+    if (request.substr(0, 5) != L"open:") return;
+    request.remove_prefix(5);
+    const auto split = request.find(L':');
+    const auto id = request.substr(0, split);
+    if (split == request.npos || !easyfatt::requestId(id)) return;
+    std::string xml;
+    const bool valid = easyfatt::decodeDocument(request.substr(split + 1), xml);
+    if (valid) app.detect();
+    const wchar_t* result = valid ? app.status() : L"invalid";
+    if (app.file) {
+        const auto folder = easyfatt::draftFolder(true);
+        easyfatt::purge(folder);
+        const bool launched = easyfatt::handoff(folder, xml,
+            [&](const std::wstring& draft) { return app.launch(draft); });
+        result = launched ? L"opened" : L"error";
+    }
+    if (!xml.empty()) SecureZeroMemory(xml.data(), xml.size());
+    EasyfattResult(L"open", result, app.custom, id);
+}
+
 void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCommand) {
     if (!g_webview) return;
 
@@ -1071,6 +1137,7 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
         MakeComCallback<ICoreWebView2ContentLoadingEventHandler, ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*>(
             [](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*) -> HRESULT {
                 g_accountActive = false;
+                g_easyfattPickRequested = false;
                 return S_OK;
             }),
         &tok);
@@ -1117,6 +1184,16 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
             [onRecovery](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR raw = nullptr;
                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                    if (wcsncmp(raw, easyfatt::prefix.data(), easyfatt::prefix.size()) == 0) {
+                        LPWSTR source = nullptr;
+                        if (SUCCEEDED(args->get_Source(&source)) && source &&
+                            easyfatt::workspace(source, g_cfg.targetUrl) && IsEasyfattWorkspace(sender))
+                            EasyfattMessage(raw + easyfatt::prefix.size());
+                        CoTaskMemFree(source);
+                        SecureZeroMemory(raw, wcslen(raw) * sizeof(wchar_t));
+                        CoTaskMemFree(raw);
+                        return S_OK;
+                    }
                     constexpr std::wstring_view updatePrefix = L"smartassist:update:";
                     if (wcsncmp(raw, updatePrefix.data(), updatePrefix.size()) == 0) {
                         LPWSTR source = nullptr;
@@ -1189,8 +1266,11 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
                         std::wstring u = Utf8ToWide(ExtractJsonStringField(json, "url"));
                         LaunchBirdeskUri(sender, u);
                     } else if (type == "session-active" || type == "session-ended") {
-                        // Only a menu hint. The workspace owns the session and its logout.
-                        if (IsTrustedSmartAssistOrigin(sender)) g_accountActive = type == "session-active";
+                        // The workspace owns the session and its logout.
+                        if (IsTrustedSmartAssistOrigin(sender)) {
+                            g_accountActive = type == "session-active";
+                            if (!g_accountActive) g_easyfattPickRequested = false;
+                        }
                     } else if (type == "creds-save") {
                         if (IsTrustedSmartAssistOrigin(sender)) {
                             std::wstring uname = Utf8ToWide(ExtractJsonStringField(json, "username"));
@@ -1260,6 +1340,7 @@ void StartDesktopWorkspace() {
     std::wstring script =
         L"window.__BIRDESK_DESKTOP_APP__ = true;"
         L"window.__SMARTASSIST_UPDATES__ = true;"
+        L"window.__BIRDESK_EASYFATT__ = true;"
         L"if (document.documentElement) { document.documentElement.classList.add('desktop-app'); }"
         L"else { document.addEventListener('DOMContentLoaded', function() { if (document.documentElement) document.documentElement.classList.add('desktop-app'); }, { once: true }); }";
     if (HasTechnician()) script += L"window.__BIRDESK_TECHNICIAN__ = true;";
@@ -1514,6 +1595,17 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 L"Impossibile avviare Birdesk Technician automaticamente.\n\nApri o installa Birdesk Technician su questo PC e riprova.",
                 L"SmartAssist - Teleassistenza", MB_OK | MB_ICONWARNING);
             return 0;
+        case WM_APP_PICK_EASYFATT:
+            if (g_easyfattPickRequested && IsEasyfattWorkspace(g_webview)) {
+                const wchar_t* result = easyfatt::pick(hwnd);
+                if (g_easyfattPickRequested && IsEasyfattWorkspace(g_webview)) {
+                    easyfatt::Application app;
+                    app.detect();
+                    EasyfattResult(L"pick", result, app.custom);
+                }
+            }
+            g_easyfattPickRequested = false;
+            return 0;
         case updater::confirmMessage: updater::confirm(); return 0;
         case updater::launchMessage: updater::launch(); return 0;
         case updater::installAck: updater::acknowledge(wParam); return 0;
@@ -1587,6 +1679,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     LoadConfig();
+    smartassist::easyfatt::purge(smartassist::easyfatt::draftFolder(false));
 
     NONCLIENTMETRICSW ncm{};
     ncm.cbSize = sizeof(ncm);

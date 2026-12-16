@@ -114,6 +114,7 @@ pub async fn import_bsa_bytes(
     replace_users: bool,
     actor_id: &str,
 ) -> anyhow::Result<ImportReport> {
+    let _backup = state.backups.serial.lock().await;
     let _lock = state.archive_lock.lock().await;
     let opened = open_archive(passphrase, archive_bytes)?;
     verify_smartassist_sqlite_bytes(&opened.smartassist_db).await?;
@@ -131,6 +132,13 @@ pub async fn import_bsa_bytes(
     // Opening the staging DB runs every migration and verifies encrypted PINs,
     // including the same-key case, before a live file is touched.
     let prepared = ActiveSmart::open(&incoming_path, cfg.secret_key).await?;
+    // A snapshot may predate a sale or belong to a different counter.
+    // Require a fresh check of the journal before re-enabling the RT.
+    sqlx::query(
+        "UPDATE checkout_settings SET enabled=0,restore_review=1,revision=revision+1 WHERE id=1",
+    )
+    .execute(prepared.core.pool())
+    .await?;
     smartassist_core::migration::verify_integrity(prepared.core.pool()).await?;
     let customers_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM customers")
         .fetch_one(prepared.core.pool())
@@ -164,6 +172,14 @@ pub async fn import_bsa_bytes(
     // No password reset, session creation, or CRM write can cross this snapshot/swap.
     let _maintenance = state.maintenance.write().await;
     let mut smart_guard = state.smart.write().await;
+    anyhow::ensure!(
+        !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM checkout_attempts WHERE status='pending')"
+        )
+        .fetch_one(smart_guard.core.pool())
+        .await?,
+        "Prima del ripristino verifica lo scontrino in sospeso nel giornale della cassa."
+    );
     let backup_dir = cfg.data_dir.join("backups");
     tokio::fs::create_dir_all(&backup_dir).await?;
     let journal = RecoveryJournal {
@@ -177,6 +193,8 @@ pub async fn import_bsa_bytes(
     crate::config::write_private_file_atomic(&backup_path, &smart_backup)?;
     crate::config::write_private_file_atomic(&auth_backup_path, &auth_backup)?;
     let journal_path = cfg.data_dir.join(IMPORT_JOURNAL);
+    // A previous backup can never cover the newly imported database.
+    crate::backup::invalidate(state, &cfg.data_dir, &journal.id).await?;
     crate::config::write_private_file_atomic(&journal_path, &serde_json::to_vec(&journal)?)?;
 
     let mut auth_commit_uncertain = false;
@@ -298,7 +316,7 @@ struct PreparedUsers {
     recovery: Vec<(String, String)>,
 }
 
-async fn verify_auth_snapshot(bytes: &[u8]) -> anyhow::Result<()> {
+pub(crate) async fn verify_auth_snapshot(bytes: &[u8]) -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("auth.sqlite3");
     crate::config::write_private_file_atomic(&path, bytes)?;

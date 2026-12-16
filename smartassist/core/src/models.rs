@@ -40,6 +40,24 @@ pub struct Customer {
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub duplicate_group: Option<String>,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WorkItem {
+    pub name: String,
+    pub amount_cents: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RepairEvent {
+    pub at: String,
+    pub actor_name: String,
+    pub from_state_id: Option<i64>,
+    pub state_id: i64,
+    pub part_name: String,
+    pub work_items: Vec<WorkItem>,
+    pub total_cents: i64,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Repair {
@@ -71,6 +89,14 @@ pub struct Repair {
     pub pickup_token: String,
     #[serde(skip_deserializing)]
     pub handover_document: String,
+    #[serde(skip_deserializing)]
+    pub epson_receipt: String,
+    #[serde(skip_deserializing)]
+    pub epson_pending: bool,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub history: Option<Vec<RepairEvent>>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub work_items: Option<Vec<WorkItem>>,
     pub customer_id: String,
     pub customer_name: String,
     pub customer_type: String,
