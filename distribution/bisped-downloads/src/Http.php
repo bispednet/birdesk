@@ -8,6 +8,11 @@ require_once __DIR__ . '/Catalog.php';
 
 final class Http
 {
+    public static function companyRegistration(string $lang): string
+    {
+        return ($lang === 'en' ? 'VAT ID' : 'P. IVA') . ' IT01560250498 · REA LI-138175';
+    }
+
     public static function appDir(): string
     {
         return dirname(__DIR__);

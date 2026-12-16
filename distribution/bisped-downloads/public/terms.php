@@ -105,7 +105,7 @@ $pageDescription = $t(
 
     <footer class="site-footer">
       <div class="footer-legal">
-        <span>&copy; 2026 BISP&amp;D S.r.l. · REA LI-138175 · PEC <a href="mailto:bisped@pec.it">bisped@pec.it</a></span>
+        <span>&copy; 2026 BISP&amp;D S.r.l. · <?= Http::companyRegistration($lang) ?> · PEC <a href="mailto:bisped@pec.it">bisped@pec.it</a></span>
         <span><a href="./?lang=<?= $lang ?>">Home</a> · <a href="privacy.php?lang=<?= $lang ?>">Privacy</a> · <a href="cookie-policy.php?lang=<?= $lang ?>"><?= $t('Cookie', 'Cookies') ?></a></span>
       </div>
     </footer>

@@ -213,7 +213,7 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
         <a href="https://bisped.net/">BISP&amp;D S.r.l.</a>
         <a href="tel:+39056531136">+39 0565 31136</a>
         <a href="mailto:negozio@bisped.net">negozio@bisped.net</a>
-        <span>REA LI-138175 · <?= $t('Cap. soc. € 100.000 i.v.', 'Paid-in capital €100,000') ?> · PEC bisped@pec.it</span>
+        <span><?= Http::companyRegistration($lang) ?> · <?= $t('Cap. soc. € 100.000 i.v.', 'Paid-in capital €100,000') ?> · PEC bisped@pec.it</span>
       </div>
     </footer>
   </main>
