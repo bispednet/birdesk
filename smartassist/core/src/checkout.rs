@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Row, SqliteConnection};
 
+pub(crate) mod departments;
+
 #[cfg(test)]
 #[path = "checkout_tests.rs"]
 mod tests;
@@ -229,6 +231,13 @@ pub(crate) async fn configure(
 }
 
 async fn no_pending(db: &mut SqliteConnection) -> Result<()> {
+    if departments::pending(db).await?.is_some() {
+        return Err(departments::unverified());
+    }
+    no_pending_sale(db).await
+}
+
+async fn no_pending_sale(db: &mut SqliteConnection) -> Result<()> {
     if sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM checkout_attempts WHERE status='pending')",
     )

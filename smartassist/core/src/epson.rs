@@ -4,6 +4,7 @@
 use crate::{checkout::Printer as Register, WorkItem, WorkKind};
 mod parameters;
 use chrono::{NaiveDate, NaiveTime, Utc};
+pub(crate) use parameters::programming::{departments, inspect_department, prepare_department};
 pub(crate) use parameters::{check, Configuration};
 use reqwest::{Client, StatusCode};
 use roxmltree::{Document, Node, ParsingOptions};
@@ -21,6 +22,8 @@ pub(crate) struct Status {
     pub(crate) ready: bool,
     pub(crate) message: String,
     pub(crate) serial: String,
+    #[serde(skip)]
+    day_closed: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -143,6 +146,12 @@ impl Printer {
             ready: problem.is_none(),
             message: problem.unwrap_or("Epson pronta per l’emissione.").into(),
             serial,
+            // ePOS §5.9.16. An idle register or mode Z is not proof of closure.
+            day_closed: match rt.field("rtDailyOpen").ok() {
+                Some("0") => Some(true),
+                Some("1") => Some(false),
+                _ => None,
+            },
         })
     }
 
@@ -253,6 +262,10 @@ fn description(name: &str) -> Result<String, String> {
     if name.is_empty() || name.chars().count() > 38 {
         return Err("Ogni descrizione per la Epson deve avere da 1 a 38 caratteri.".into());
     }
+    escape_text(name, false)
+}
+
+fn escape_text(name: &str, exact: bool) -> Result<String, String> {
     let mut out = String::new();
     for c in name.chars() {
         match c {
@@ -260,10 +273,12 @@ fn description(name: &str) -> Result<String, String> {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            '\'' | '’' | '‘' => out.push_str("&apos;"),
-            '–' | '—' => out.push('-'),
+            '\'' => out.push_str("&apos;"),
+            '’' | '‘' if !exact => out.push_str("&apos;"),
+            '–' | '—' if !exact => out.push('-'),
             ' '..='~' => out.push(c),
-            _ if "ÄäàâáÇçÉèéêëìïîíÖòôöóÜùüûúÿñÑ£€°½¼«»Φφ≥≤÷≈".contains(c) => {
+            '£' | '€' if !exact => out.push(c),
+            _ if "ÄäàâáÇçÉèéêëìïîíÖòôöóÜùüûúÿñÑ°½¼«»Φφ≥≤÷≈".contains(c) => {
                 out.push(c)
             }
             _ => return Err("Descrizione con caratteri non stampabili dalla Epson.".into()),
@@ -396,13 +411,14 @@ fn parse_reply(xml: &str) -> Result<Reply, String> {
         {
             return Err(INVALID.into());
         }
-        if data
-            .insert(
-                node.tag_name().name().into(),
-                node.text().unwrap_or("").trim().into(),
-            )
-            .is_some()
-        {
+        let name = node.tag_name().name();
+        let raw = node.text().unwrap_or("");
+        let value = match name {
+            // Never trim a fixed-width PDU or turn malformed status into a positive check.
+            "responseCommand" | "responseData" | "rtDailyOpen" => raw,
+            _ => raw.trim(),
+        };
+        if data.insert(name.into(), value.into()).is_some() {
             return Err(INVALID.into());
         }
     }
@@ -480,11 +496,11 @@ mod tests {
         net::TcpListener,
     };
 
-    const SERIAL: &str = "99IEB000123";
-    const RT: &str = "<lastCommand>138</lastCommand><rtType>I</rtType><rtMainStatus>02</rtMainStatus><rtSubStatus>08</rtSubStatus><rtNoWorkingPeriod>0</rtNoWorkingPeriod><rtTrainingMode>0</rtTrainingMode>";
-    const BASIC: &str =
+    pub(super) const SERIAL: &str = "99IEB000123";
+    pub(super) const RT: &str = "<lastCommand>138</lastCommand><rtType>I</rtType><rtMainStatus>02</rtMainStatus><rtSubStatus>08</rtSubStatus><rtNoWorkingPeriod>0</rtNoWorkingPeriod><rtTrainingMode>0</rtTrainingMode>";
+    pub(super) const BASIC: &str =
         "<lastCommand>74</lastCommand><mfStatus>0</mfStatus><fpStatus>00110</fpStatus>";
-    fn response(fields: &str) -> String {
+    pub(super) fn response(fields: &str) -> String {
         format!(
             r#"<s:Envelope xmlns:s="{SOAP}"><s:Body><response success="true" code="" status="2"><addInfo>{fields}</addInfo></response></s:Body></s:Envelope>"#
         )
@@ -706,7 +722,7 @@ mod tests {
 
     // Test-only loopback transport. A None entry closes the connection after
     // reading the entire request, as when a sale printed but its reply was lost.
-    async fn mock(replies: Vec<Option<String>>) -> (Printer, Arc<Mutex<Vec<String>>>) {
+    pub(super) async fn mock(replies: Vec<Option<String>>) -> (Printer, Arc<Mutex<Vec<String>>>) {
         let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut printer = Printer::new("10.2.3.4").unwrap();
         printer.url = format!("http://{}/cgi-bin/fpmate.cgi", socket.local_addr().unwrap());
@@ -752,7 +768,7 @@ mod tests {
         (printer, observed)
     }
 
-    fn ok(body: String) -> Option<String> {
+    pub(super) fn ok(body: String) -> Option<String> {
         Some(format!("HTTP/1.1 200 OK\r\nContent-Type: text/xml; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()))
     }
 
@@ -769,7 +785,7 @@ mod tests {
         sale_xml(&register(2, 1), "cash", &[item("Riparazione", 7025)], 7025).unwrap()
     }
 
-    fn parameter_reply(command: &str, data: &str) -> Option<String> {
+    pub(super) fn parameter_reply(command: &str, data: &str) -> Option<String> {
         ok(response(&format!("<lastCommand>74</lastCommand><printerStatus>00110</printerStatus><responseCommand>{command}</responseCommand><responseData>{data}</responseData>")))
     }
 

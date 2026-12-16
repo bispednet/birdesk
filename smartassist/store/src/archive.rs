@@ -139,6 +139,11 @@ pub async fn import_bsa_bytes(
     )
     .execute(prepared.core.pool())
     .await?;
+    // A snapshot may have caught a department change in flight at another
+    // register. Keep its record, but never replay or resolve it on this one.
+    sqlx::query("UPDATE checkout_department_log SET outcome='archived' WHERE outcome='pending'")
+        .execute(prepared.core.pool())
+        .await?;
     smartassist_core::migration::verify_integrity(prepared.core.pool()).await?;
     let customers_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM customers")
         .fetch_one(prepared.core.pool())
@@ -179,6 +184,14 @@ pub async fn import_bsa_bytes(
         .fetch_one(smart_guard.core.pool())
         .await?,
         "Prima del ripristino verifica lo scontrino in sospeso nel giornale della cassa."
+    );
+    anyhow::ensure!(
+        !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM checkout_department_log WHERE outcome='pending')"
+        )
+        .fetch_one(smart_guard.core.pool())
+        .await?,
+        "Prima del ripristino riapri Configura reparti e verifica la modifica in sospeso."
     );
     let backup_dir = cfg.data_dir.join("backups");
     tokio::fs::create_dir_all(&backup_dir).await?;

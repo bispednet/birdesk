@@ -125,6 +125,14 @@ Con `E` sono obbligatori anche `total_cents` e `payment` (`cash` o `card` già i
 
 `POST /epson/check` accetta `host` e il primo reparto facoltativo `department_start` (1, 11, …, 91). Restituisce `ready`, `message`, `serial`, `departments`, `next_department`, `read_warning` e sulla prima pagina `cash_methods` e `card_methods`. Ogni reparto espone numero, descrizione, tipo, gruppo IVA e aliquota in centesimi di punto se disponibile. L’indirizzo deve essere IPv4 privato. Percorso, porta e comandi di verifica sono fissi. `POST /epson/resolve` richiede `attempt_id`, `issued`, `note` e i tre campi `number`, `z_number` e `date`. Questi ultimi valgono stringa vuota per mancata emissione, altrimenti numeri del giornale e data YYYY-MM-DD. La verifica manuale registra operatore ed esito senza contattare la Epson. Entrambe le operazioni richiedono amministratore e servizio di negozio. Vedi la [guida alla cassa](CASSA-EPSON.md).
 
+### Tipologia dei reparti Epson
+
+Solo per amministratori di BirdeskStore con stampante abilitata e matricola salvata. Gli indirizzi sono relativi a `/smartassist/api`. L’host e la matricola provengono dalle opzioni salvate.
+
+- `POST /epson/departments` accetta `revision` e `department_start` (1, 11, …, 91). Restituisce una pagina con `serial`, `ready`, `message`, `departments`, `next_department` e `read_warning`. Solo le righe con `fingerprint` e senza `issue` possono essere modificate quando la pagina è completa e la giornata risulta chiusa.
+- `POST /epson/departments/change` richiede `revision`, `department`, `kind` (`service` oppure `part`), la `fingerprint` del reparto e `confirmed: true`. La risposta positiva contiene `verified: true`, `serial`, `department` e `kind`. Il servizio salva nel database privato l’originale e l’atteso prima di inviare la nuova tipologia, verifica nuovamente lo stato e confronta la rilettura completa. Le opzioni SmartAssist restano invariate.
+- Se la verifica fallisce, ripetere esclusivamente la lettura. Una modifica in sospeso impedisce nuove emissioni, configurazioni e ripristini. L’apertura della pagina controlla l’esito senza ripetere la scrittura. Nessun parametro di reparto proveniente dal browser viene inoltrato come comando libero.
+
 **Avvisi.** Le chiavi di `stats.alerts` corrispondono ai valori del filtro `alert`. Il servizio filtra prima della paginazione. Ogni scheda espone `alert` (gruppo oppure stringa vuota), `state_since` (data locale YYYY-MM-DD se nota), `state_since_approximate`, `state_days` e `pickup_days`. Il calcolo usa le date di calendario di Europe/Rome. Un normale salvataggio senza cambio di stato conserva la data d’ingresso.
 
 | Gruppo | Criterio incluso dal giorno indicato |

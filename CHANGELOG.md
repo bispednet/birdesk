@@ -1,5 +1,10 @@
 # Changelog della distribuzione birdesk
 
+## Birdesk e SmartAssist 2.0.0-rc.25 — 2026-12-16
+
+- In **Cassa e fatturazione → Configura reparti** un amministratore può cambiare la tipologia **Beni / Servizi** sulla Epson FP-81 II RT dopo la chiusura giornaliera. La [guida al banco](docs/CASSA-EPSON.md#cambiare-la-tipologia-di-un-reparto) spiega come abbinare il reparto dopo la verifica.
+- Il servizio archivia la configurazione originale, verifica la rilettura e blocca gli invii se l’esito è incerto. L’aggiornamento lascia invariata la configurazione della cassa.
+
 ## Birdesk e SmartAssist 2.0.0-rc.24 — 2026-12-16
 
 - **Leggi cassa** mostra matricola, stato, reparti e tasti di pagamento della Epson FP-81 II RT. Chi usa la RC23 deve completare la [configurazione](docs/CASSA-EPSON.md) prima di emettere.

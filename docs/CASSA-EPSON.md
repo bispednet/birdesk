@@ -1,6 +1,6 @@
 # Riconsegna con Epson FP-81 II RT e Danea Easyfatt
 
-**RC24, anteprima da collaudare al banco.** Le installazioni esistenti conservano la scelta del documento. La stampa diretta parte disattivata. Il servizio di negozio comunica con la Epson. L'app Windows del tecnico apre Easyfatt. I due percorsi sono alternativi per la stessa riconsegna.
+**RC25, anteprima da collaudare al banco.** Le installazioni esistenti conservano la scelta del documento. La stampa diretta parte disattivata. Il servizio di negozio comunica con la Epson. L'app Windows del tecnico apre Easyfatt. I due percorsi sono alternativi per la stessa riconsegna.
 
 ## Al banco
 
@@ -31,6 +31,22 @@ Accedi come amministratore e apri **Opzioni → Generale e Laboratorio → Cassa
 Uno stesso documento può contenere righe di entrambi i reparti. Prima dell’invio SmartAssist verifica il tipo di ciascun reparto utilizzato. Se il controllo non riesce, gestisci il documento in cassa. La comunicazione FpMate avviene sulla rete privata dal servizio locale. Non esporre la stampante a Internet. Un'altra applicazione può interferire tra la verifica e la stampa. FpMate può annullare un documento già aperto all'inizio di una nuova vendita. Riserva la Epson a una sola operazione per volta. SmartAssist non esegue chiusure giornaliere, resi, annulli o comandi di addebito POS.
 
 Sono accettate fino a 40 righe positive, con descrizioni Epson di massimo 38 caratteri compatibili con il registratore. Se i contanti richiedono arrotondamento a cinque centesimi gestisci l'operazione direttamente in cassa. L'importo in carta può comprendere singoli centesimi. Non scegliere carta per aggirare un impedimento sui contanti.
+
+## Cambiare la tipologia di un reparto
+
+**Configura reparti** modifica la Epson per tutte le postazioni che la usano. **Salva opzioni di cassa** aggiorna gli abbinamenti in SmartAssist. L’installazione della RC25 non esegue nessuna delle due operazioni.
+
+1. Dopo la normale chiusura giornaliera riporta la cassa in **Registrazione** e lasciala libera. Procedi prima di emettere vendite, resi o annulli. Evita l’uso contemporaneo da altri programmi.
+2. Entra come amministratore in **Opzioni → Generale e Laboratorio → Cassa e fatturazione**. Con Epson attiva, verifica che indirizzo, operatore e matricola siano salvati. Se manca la matricola, usa **Leggi cassa** e salva le opzioni.
+3. Premi **Configura reparti**. Controlla la matricola, il numero del reparto, il nome, l’IVA e la destinazione effettiva del reparto. Per esempio, se il 2 è riservato alla manodopera e risulta **ASSISTENZA · Beni**, premi **Cambia** sulla sua riga.
+4. Controlla **Beni → Servizi** e l’IVA invariata. **Conferma sulla cassa** invia la modifica reale. Attendi la verifica. Se il reparto è già di tipo **Servizi**, salta la modifica.
+5. Premi **Leggi cassa**, seleziona il reparto aggiornato in **Reparto assistenza · manodopera**, controlla il reparto vendita e i metodi di pagamento e premi **Salva opzioni di cassa**. Verifica gli abbinamenti anche negli altri gestionali che usano quel reparto.
+
+**Se il comando è disabilitato**, consulta il motivo nella finestra. Non si può rendere incompatibile un reparto già assegnato alla vendita o all’assistenza. La giornata aperta, una cassa occupata e i formati non verificabili impediscono la modifica. La modalità Z da sola non attesta la chiusura.
+
+**Se manca la conferma**, evita un secondo invio. Riapri **Configura reparti** per un confronto in sola lettura. Se richiesto attendi 30 secondi e rileggi. SmartAssist conserva i parametri originali nel database privato e sospende l’emissione diretta, nuove modifiche e il ripristino dell’archivio finché la verifica è in sospeso. Se i parametri non corrispondono né a quelli originali né a quelli attesi, fai verificare il reparto sulla Epson. Il ripristino di un backup SmartAssist non riprogramma il registratore.
+
+Riferimenti nei [manuali Epson FP-81 II RT](https://www.scontrinosmart.it/it/fp81ii/documents), Manuale Operatore §§ 11.2 e 11.2.9, Communication Protocol pp. 211–213 e 258, guida ePOS § 5.9.16.
 
 ## Se la stampa si interrompe
 

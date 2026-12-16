@@ -179,6 +179,7 @@ window.BirdeskCheckout = (function () {
           </div>
           <div class="checkout-tools">
             <button type="button" class="btn btn-secondary btn-sm" id="epsonCheck">${t('Leggi cassa','Read till')}</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="epsonManage" aria-haspopup="dialog" hidden>${t('Configura reparti','Configure departments')}</button>
             <button type="button" class="btn btn-secondary btn-sm" id="epsonMore" hidden>${t('Altri reparti','More departments')}</button>
             <span id="epsonStatus" role="status"></span>
           </div>
@@ -216,6 +217,13 @@ window.BirdeskCheckout = (function () {
           <span id="handoverSettingsFeedback" role="status" aria-live="polite"></span>
         </div>
       </form>
+      ${local ? `<dialog id="epsonDepartments" aria-labelledby="epsonDepartmentsTitle" aria-describedby="epsonDepartmentsSerial">
+        <header><div>
+          <h3 id="epsonDepartmentsTitle">${t('Configura reparti','Configure departments')}</h3>
+          <p id="epsonDepartmentsSerial"></p>
+        </div><button id="epsonDepartmentsClose" type="button" class="modal-close" aria-label="${t('Chiudi','Close')}">×</button></header>
+        <section id="epsonDepartmentsBody" tabindex="-1"></section>
+      </dialog>` : ''}
     </details>`;
   }
 
@@ -360,6 +368,154 @@ window.BirdeskCheckout = (function () {
     };
   }
 
+  // A department change targets the saved Epson itself. The dialog owns one
+  // reading at a time. Never reuse that reading once a write has been attempted.
+  function departmentEditor(stillCurrent, settings, invalidate, refreshCodes) {
+    const dialog = $('epsonDepartments'), close = $('epsonDepartmentsClose');
+    const body = $('epsonDepartmentsBody'), manage = $('epsonManage');
+    const type = kind => kind === 'service' ? t('Servizi','Services') : kind === 'part' ? t('Beni','Goods') : '—';
+    const vat = item => Number.isInteger(item.vat_basis_points)
+      ? (item.vat_basis_points / 100).toLocaleString(t('it-IT','en-GB')) + '%'
+      : t('Gruppo ', 'Group ') + item.vat_group;
+    const label = item => item.name || t('Senza nome', 'Unnamed');
+    let writing = false, sequence = 0;
+    const active = token => sequence === token && stillCurrent() && dialog.open;
+    const render = markup => {
+      body.innerHTML = markup;
+      body.scrollTop = 0;
+      body.focus({preventScroll:true});
+    };
+    const sync = () => {
+      const current = settings(), rt = current?.epson;
+      manage.hidden = !(store() && C.isAdmin(BirdeskAuth.user) && rt?.enabled && rt.host && rt.serial &&
+        !current.pending && !current.restore_review);
+      manage.disabled = manage.hidden || $('epsonHost').value.trim() !== rt.host ||
+        $('epsonSerial').value.trim().toUpperCase() !== rt.serial || $('epsonOperator').valueAsNumber !== rt.operator ||
+        $('epsonCheck').disabled || $('handoverPrivate').value !== 'E';
+    };
+
+    // Keep requests on the authenticated Store and bound the time the editor
+    // has to wait. After a timeout, the next operation must be a fresh read.
+    async function send(path, data) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45000);
+      try {
+        const response = await BirdeskAuth.fetch('/smartassist/api/epson/departments' + path, {
+          method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), signal:controller.signal
+        }, {quiet:true});
+        return await response.json();
+      } finally { clearTimeout(timer); }
+    }
+
+    function showError(start, error, uncertain) {
+      const message = uncertain
+        ? t('Modifica non confermata. Rileggi il reparto prima di procedere.', 'Change unconfirmed. Read the department again before proceeding.')
+        : t('Impossibile leggere i reparti. Verifica la cassa.', 'Unable to read departments. Check the till.');
+      render(`<p class="checkout-warning" role="alert">${esc(t(error?.data?.error || message, message))}</p>
+        <footer><button type="button" class="btn btn-secondary" id="epsonDepartmentsReload">${t('Rileggi reparti','Read departments again')}</button></footer>`);
+      $('epsonDepartmentsReload').onclick = () => load(start);
+    }
+
+    async function load(start) {
+      if (writing || !dialog.open || !stillCurrent()) return;
+      const token = ++sequence, config = settings();
+      render(`<p role="status">${t('Lettura reparti…','Reading departments…')}</p>`);
+      try {
+        const page = await send('', {department_start:start, revision:config.revision});
+        if (!active(token)) return;
+        if (page.serial !== config.epson.serial || !Array.isArray(page.departments) ||
+            page.departments.some((item,i) => item?.id !== start+i || !validCode(item.id,99) || i >= 10))
+          return showError(start);
+        const warning = page.read_warning
+          ? t(page.read_warning, 'Read only. Check the current values and refresh before changing a department.')
+          : page.ready !== true && t(page.message || 'Sola lettura. Verifica lo stato della cassa.',
+            'Read only. Return to registration mode after the daily close, before issuing any new receipt.');
+        const canChange = item => page.ready === true && !page.read_warning && !item.issue &&
+          ['service','part'].includes(item.kind) && /^[a-f0-9]{64}$/i.test(item.fingerprint);
+        function list() {
+          render(`${warning ? `<p class="checkout-warning" role="status">${esc(warning)}
+              <button type="button" class="btn btn-secondary btn-sm" id="epsonDepartmentsReload">${t('Rileggi','Refresh')}</button></p>` : ''}
+            <table aria-labelledby="epsonDepartmentsTitle">
+              <thead><tr><th>${t('Reparto','Department')}</th><th>${t('IVA','VAT')}</th><th>${t('Tipo','Type')}</th><th></th></tr></thead>
+              <tbody>${page.departments.map(item => `<tr>
+                <th scope="row"><b>${item.id}</b> ${esc(label(item))}${item.issue ? `<small>${esc(t(item.issue,
+                  [config.epson.department,config.epson.parts_department].includes(item.id) ? 'In use in checkout settings.' : 'Read only. Check the department on the till.'))}</small>` : ''}</th>
+                <td data-vat="${t('IVA','VAT')}">${esc(vat(item))}</td><td>${type(item.kind)}</td>
+                <td>${canChange(item) ? `<button type="button" class="btn btn-secondary btn-sm" data-dept="${item.id}"
+                  aria-label="${t('Cambia tipo reparto ','Change department type ')}${item.id}">${t('Cambia','Change')}</button>` : ''}</td>
+              </tr>`).join('')}</tbody>
+            </table>
+            <footer>
+              <button type="button" class="btn btn-secondary btn-sm" id="epsonDepartmentsPrev" ${start === 1 ? 'disabled' : ''}>${t('Precedente','Previous')}</button>
+              <span>${t('Pagina','Page')} ${Math.ceil(start / 10)}</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="epsonDepartmentsNext"
+                ${page.next_department === start + 10 && start < 91 ? '' : 'disabled'}>${t('Successiva','Next')}</button>
+            </footer>`);
+          if (warning) $('epsonDepartmentsReload').onclick = () => load(start);
+          $('epsonDepartmentsPrev').onclick = () => load(start - 10);
+          $('epsonDepartmentsNext').onclick = () => load(start + 10);
+          for (const item of page.departments.filter(canChange)) {
+            body.querySelector(`[data-dept="${item.id}"]`).onclick = () => confirm(item);
+          }
+        }
+        function confirm(item) {
+          const kind = item.kind === 'service' ? 'part' : 'service';
+          render(`<div class="checkout-dept-confirm">
+            <h4>${t('Reparto','Department')} ${item.id} · ${esc(label(item))}</h4>
+            <p><strong>${type(item.kind)} → ${type(kind)}</strong></p>
+            <p>${t('IVA invariata','VAT unchanged')} · ${esc(vat(item))}</p>
+            <p class="checkout-warning">${t('La modifica viene scritta sulla Epson e vale per tutte le postazioni che usano questa cassa.',
+              'This change is written to the Epson and applies to all workstations using this till.')}</p>
+            </div><footer>
+              <button type="button" class="btn btn-secondary" id="epsonDepartmentCancel">${t('Annulla','Cancel')}</button>
+              <button type="button" class="btn btn-primary" id="epsonDepartmentConfirm">${t('Conferma sulla cassa','Confirm on till')}</button>
+            </footer>`);
+          $('epsonDepartmentCancel').onclick = () => {
+            list();
+            body.querySelector(`[data-dept="${item.id}"]`).focus();
+          };
+          $('epsonDepartmentConfirm').onclick = async event => {
+            if (writing || !active(token) || event.detail > 1 || settings() !== config || manage.disabled) return;
+            writing = close.disabled = true;
+            const update = ++sequence;
+            invalidate();
+            render(`<p role="status">${t('Scrittura e verifica del reparto…','Writing and verifying department…')}</p>`);
+            try {
+              const result = await send('/change', {department:item.id, revision:config.revision, fingerprint:item.fingerprint, kind, confirmed:true});
+              if (!active(update)) return;
+              if (result.verified !== true || result.department !== item.id || result.serial !== page.serial || result.kind !== kind)
+                return showError(start, null, true);
+              render(`<p role="status"><strong>${t('Reparto verificato','Department verified')} · ${item.id} · ${esc(label(item))} · ${type(kind)}</strong></p>
+                <p>${t('Per usarlo in SmartAssist, selezionalo nelle opzioni e salva.', 'To use it in SmartAssist, select it in settings and save.')}</p>
+                <footer><button type="button" class="btn btn-primary" id="epsonDepartmentRefresh">${t('Leggi cassa','Read till')}</button></footer>`);
+              $('epsonDepartmentRefresh').onclick = () => { dialog.close(); refreshCodes(); };
+            } catch (error) {
+              if (active(update)) showError(start, error, true);
+            } finally { writing = close.disabled = false; }
+          };
+        }
+        list();
+      } catch (error) {
+        if (active(token)) showError(start, error, false);
+      }
+    }
+
+    manage.onclick = () => {
+      sync();
+      if (manage.disabled || dialog.open || !stillCurrent()) return;
+      $('epsonDepartmentsSerial').textContent = t('Matricola ', 'Serial ') + settings().epson.serial;
+      dialog.showModal();
+      load(1);
+    };
+    close.onclick = () => dialog.close();
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+    dialog.addEventListener('cancel', event => { if (writing) event.preventDefault(); });
+    dialog.addEventListener('close', () => {
+      if (!dialog.open) { ++sequence; body.replaceChildren(); }
+    });
+    return {sync, open:() => dialog.open};
+  }
+
   function bindSettings(stillCurrent, singleSubmission) {
     const form = $('handoverSettingsForm');
     if (!form) return;
@@ -371,11 +527,18 @@ window.BirdeskCheckout = (function () {
     const check = $('epsonCheck'), more = $('epsonMore'), status = $('epsonStatus');
     const codes = printer && tillCodes();
     let config, checking = false, saving = false, changed = false, autoSerial = '', readRevision = 0;
+    const departments = printer && departmentEditor(stillCurrent, () => config, () => {
+      ++readRevision;
+      codes.clear();
+      status.dataset.state = '';
+      status.textContent = t('Rileggi la cassa per aggiornare i reparti.', 'Read the till again to refresh departments.');
+    }, () => readTill(1));
     const easyfatt = () => [privateChoice.value, businessChoice.value].some(k => k === 'B' || k === 'I');
     const sync = () => {
       $('handoverTax').disabled = $('handoverTax').hidden = !easyfatt();
       if (printer) {
         printer.disabled = printer.hidden = privateChoice.value !== 'E';
+        departments.sync();
         $('epsonRestore').hidden = $('epsonRestoreLabel').hidden = !config.restore_review;
         $('epsonRestoreConfirmed').required = Boolean(config.restore_review);
       }
@@ -447,7 +610,7 @@ window.BirdeskCheckout = (function () {
       const current = config;
       try {
         const result = await api('meta');
-        if (stillCurrent() && !checking && !saving && !changed && config === current && result.handover) {
+        if (stillCurrent() && !departments.open() && !checking && !saving && !changed && config === current && result.handover) {
           fill(meta.handover = result.handover);
         }
       } catch (error) {
@@ -470,8 +633,9 @@ window.BirdeskCheckout = (function () {
       sync();
     });
     async function readTill(start) {
-      if (!start || checking || saving || !host.reportValidity() || !serial.reportValidity()) return;
+      if (!start || checking || saving || departments.open() || !host.reportValidity() || !serial.reportValidity()) return;
       checking = check.disabled = more.disabled = $('handoverSettingsSave').disabled = true;
+      departments.sync();
       const revision = ++readRevision;
       if (start === 1) codes.clear();
       const address = host.value, expected = serial.value.trim().toUpperCase();
@@ -505,14 +669,17 @@ window.BirdeskCheckout = (function () {
         }
       } finally {
         checking = check.disabled = more.disabled = false;
-        if (stillCurrent()) $('handoverSettingsSave').disabled = false;
+        if (stillCurrent()) {
+          $('handoverSettingsSave').disabled = false;
+          departments.sync();
+        }
       }
     }
     check?.addEventListener('click', () => readTill(1));
     more?.addEventListener('click', () => readTill(codes.next));
 
     form.addEventListener('submit', singleSubmission(async () => {
-      if (checking || saving || form.hidden) return;
+      if (checking || saving || form.hidden || departments?.open()) return;
       const body = {
         private_document:privateChoice.value, business_document:businessChoice.value,
         vat_code:easyfatt() ? code.value.trim() : config.vat_code || '',

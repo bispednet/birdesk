@@ -223,6 +223,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_pending ON checkout_attempts(stat
 CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_issued ON checkout_attempts(repair_id)
     WHERE status='issued';
 CREATE INDEX IF NOT EXISTS checkout_repair ON checkout_attempts(repair_id,status);
+-- The original department record stays in the private Store, never in the
+-- browser or logs. Reconciliation is read-only, including after a restart.
+CREATE TABLE IF NOT EXISTS checkout_department_log (
+    id TEXT PRIMARY KEY NOT NULL,
+    started INTEGER NOT NULL,
+    actor_id TEXT NOT NULL,
+    serial TEXT NOT NULL,
+    department INTEGER NOT NULL CHECK(department BETWEEN 1 AND 99),
+    revision INTEGER NOT NULL,
+    original TEXT NOT NULL,
+    proposed TEXT NOT NULL,
+    vat_basis_points INTEGER,
+    outcome TEXT NOT NULL CHECK(outcome IN ('pending','verified','not_sent','unchanged','archived')),
+    resolved_by TEXT,
+    resolved_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_department_change
+    ON checkout_department_log(outcome) WHERE outcome='pending';
 -- The original XML stays attached even if the ticket is edited or reopened.
 CREATE TABLE IF NOT EXISTS repair_handover_documents (
  repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,

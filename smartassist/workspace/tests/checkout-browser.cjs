@@ -41,6 +41,9 @@ module.exports = async function checkoutBrowser({context, base, check}) {
   let admin=true, outcome='ok';
   const xml = '<?xml version="1.0" encoding="UTF-8"?><EasyfattDocuments>Prova € è</EasyfattDocuments>';
   const serial='DEMO0000001';
+  const departmentReads=[], departmentWrites=[];
+  const departmentKey=id=>String(id).padStart(64,'0');
+  let departmentMode='open', secondType='part';
   page.on('pageerror', e=>errors.push(e.message));
   page.on('download', d=>downloads.push(d.suggestedFilename()));
   await page.addInitScript(()=>{
@@ -67,6 +70,29 @@ module.exports = async function checkoutBrowser({context, base, check}) {
     const match=tickets.find(t=>path===api+'repairs/'+t.id+'/handover');
     if (req.method()==='POST') {
       const body=req.postDataJSON();
+      if (path===api+'epson/departments') {
+        departmentReads.push(body);
+        const departments=Array.from({length:10},(_,i)=>{
+          const id=i+body.department_start;
+          return {
+            id,name:({1:'VENDITA',2:'ASSISTENZA',3:'Rep. 3',4:'Esente',5:'Beni <A>',7:'Vendita articoli'})[id]||'',
+            vat_group:id===4?10:1,vat_basis_points:id===4?null:id===3?400:2200,
+            kind:id===2?secondType:id===3?'service':'part', fingerprint:id===5?'':departmentKey(id),
+            issue:[3,7].includes(id)?'In uso in SmartAssist.':''
+          };
+        });
+        return reply({serial:departmentMode==='mismatch'?'DEMO0000002':serial,ready:departmentMode!=='open',
+          message:'Giornata aperta. Modifica i reparti dopo la chiusura giornaliera, prima del primo documento.',
+          read_warning:departmentMode==='partial'?'Verifica incompleta.':'',
+          departments,next_department:body.department_start===1?11:null});
+      }
+      if (path===api+'epson/departments/change') {
+        departmentWrites.push(body);
+        if (departmentMode==='lost') return route.abort();
+        if (departmentMode==='unexpected') return reply({serial,department:3,kind:'service',verified:true});
+        secondType=body.kind;
+        return reply({serial,department:body.department,kind:secondType,verified:true});
+      }
       if (path===api+'epson/check') {
         checks.push(body);
         if (body.host === '192.168.22.43') return reply({ready:true,serial,read_warning:'Lettura parziale.'});
@@ -75,6 +101,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
         ],next_department:null});
         return reply({ready:true,message:'Stampante pronta.',serial,
           departments:[
+            {id:2,name:'ASSISTENZA',kind:secondType,vat_group:1,vat_basis_points:2200},
             {id:3,name:'Laboratorio',kind:'service',vat_group:1,vat_basis_points:2200},
             {id:7,name:'Vendita articoli',kind:'part',vat_group:1,vat_basis_points:2200}
           ],next_department:11,
@@ -142,6 +169,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       assert.equal(await el('#handoverConfirm').isVisible(),false);
       await el('#handoverReview').click();
       await el('#epsonMigration').waitFor();
+      assert.equal(await el('#epsonManage').isVisible(),false);
       assert.equal(await el('#epsonPartsDepartment').inputValue(),'');
       assert.equal(await el('#epsonCashIndex').inputValue(),'');
       assert.equal(await el('#epsonCardIndex').inputValue(),'');
@@ -164,6 +192,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       await el('#epsonCheck').click();
       await page.waitForFunction(()=>document.querySelector('#epsonSerial').value.length>0);
       assert.equal(await el('#epsonSerial').inputValue(),serial);
+      assert.equal(await el('#epsonManage').isVisible(),false);
       assert.deepEqual(checks,[{host:'192.168.22.42'}]);
       assert.equal(await el('#epsonDepartment').inputValue(),'');
       assert.equal(await el('#epsonPartsDepartment').inputValue(),'');
@@ -177,7 +206,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       await el('#epsonMore').click();
       await el('#epsonMore').waitFor({state:'hidden'});
       assert.deepEqual(checks.at(-1),{host:'192.168.22.42',department_start:11});
-      assert.equal(await el('#epsonPartsDepartmentOptions option').count(),3);
+      assert.equal(await el('#epsonPartsDepartmentOptions option').count(),4);
       assert.equal(await el('#epsonDepartment').inputValue(),'3');
       await el('#epsonPartsDepartmentOptions').selectOption('14');
       await el('#epsonCardIndexOptions').selectOption('4');
@@ -214,6 +243,91 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       assert.equal(writes.length,0);
       await el('#handoverSettings').evaluate(element=>element.scrollIntoView({block:'start'}));
       await preview('opzioni');
+    });
+
+    await check('department readings use only saved settings and stay read-only with day open, incomplete data or a different till',async()=>{
+      await el('#epsonOperator').fill('2');
+      assert.equal(await el('#epsonManage').isDisabled(),true);
+      await el('#epsonOperator').fill('4');
+      await el('#epsonManage').click();
+      await el('#epsonDepartments .checkout-warning').filter({hasText:'Giornata aperta'}).waitFor();
+      assert.deepEqual(departmentReads,[{revision:3,department_start:1}]);
+      assert.equal(await el('#epsonDepartments tbody tr').count(),10);
+      assert.equal(await el('#epsonDepartments [data-dept]').count(),0);
+      assert.match(await el('#epsonDepartments').innerText(),/Gruppo 10/);
+      await preview('giornata-aperta');
+      departmentMode='mismatch';
+      await el('#epsonDepartmentsReload').click();
+      await el('#epsonDepartments [role="alert"]').waitFor();
+      assert.equal(await el('#epsonDepartments tbody tr').count(),0);
+      departmentMode='partial';
+      await el('#epsonDepartmentsReload').click();
+      await el('#epsonDepartments .checkout-warning').filter({hasText:'Verifica incompleta'}).waitFor();
+      assert.equal(await el('#epsonDepartments [data-dept]').count(),0);
+      await page.keyboard.press('Escape');
+      await el('#epsonDepartments').waitFor({state:'hidden'});
+      assert.equal(departmentWrites.length,0);
+    });
+
+    await check('department selection shows the exact change before any write, cancel and Enter never submit',async()=>{
+      departmentMode='ready';
+      await el('#epsonManage').click();
+      await el('#epsonDepartmentsNext').click();
+      await el('[data-dept="11"]').waitFor();
+      assert.deepEqual(departmentReads.at(-1),{revision:3,department_start:11});
+      assert.equal(await el('#epsonDepartmentsNext').isDisabled(),true);
+      await el('#epsonDepartmentsPrev').click();
+      await el('[data-dept="2"]').waitFor();
+      for (const id of [3,5,7]) assert.equal(await el('[data-dept="'+id+'"]').count(),0);
+      assert.match(await el('#epsonDepartments').innerText(),/Beni <A>/);
+      await preview('reparti');
+      await el('[data-dept="2"]').click();
+      await page.keyboard.press('Enter');
+      const info=await el('#epsonDepartments').innerText();
+      for (const text of [serial,'2 · ASSISTENZA','Beni → Servizi','IVA invariata · 22%']) assert.ok(info.includes(text),text);
+      await preview('conferma');
+      await el('#epsonDepartmentCancel').click();
+      await page.setViewportSize({width:360,height:720});
+      await preview('reparti-mobile');
+      for (const selector of ['#epsonDepartments','#epsonDepartmentsBody']) {
+        assert.ok(await el(selector).evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+      }
+      await el('[data-dept="2"]').click();
+      await preview('conferma-mobile');
+      await page.keyboard.press('Escape');
+      await el('#epsonDepartments').waitFor({state:'hidden'});
+      await page.setViewportSize({width:1366,height:768});
+      assert.equal(departmentWrites.length,0);
+      assert.equal(saved.length,1);
+    });
+
+    await check('uncertain department results must be re-read, verified changes refresh the menus without remapping a till',async()=>{
+      await el('#epsonManage').click();
+      const confirm=()=>el('#epsonDepartmentConfirm').evaluate(button=>{button.click();button.click();});
+      for(const mode of ['lost','unexpected']){
+        departmentMode=mode;
+        const before=departmentWrites.length;
+        await el('[data-dept="2"]').click();
+        await confirm();
+        await el('#epsonDepartments [role="alert"]').filter({hasText:'Modifica non confermata'}).waitFor();
+        assert.equal(departmentWrites.length,before+1);
+        assert.equal(await el('#epsonDepartmentConfirm').count(),0);
+        assert.equal(await el('#epsonDepartmentOptions option[value="3"]').count(),0);
+        await el('#epsonDepartmentsReload').click();
+      }
+      departmentMode='ready';
+      await el('[data-dept="2"]').click();
+      await confirm();
+      await el('#epsonDepartmentRefresh').waitFor();
+      assert.equal(departmentWrites.length,3);
+      assert.deepEqual(departmentWrites.at(-1),{department:2,kind:'service',revision:3,fingerprint:departmentKey(2),confirmed:true});
+      await el('#epsonDepartmentRefresh').click();
+      await el('#epsonStatus').filter({hasText:'Stampante pronta'}).waitFor();
+      assert.equal(await el('#epsonDepartmentOptions option[value="2"]').count(),1);
+      assert.equal(await el('#epsonPartsDepartmentOptions option[value="2"]').count(),0);
+      assert.equal(await el('#epsonDepartment').inputValue(),'3');
+      assert.equal(saved.length,1);
+      assert.equal(writes.length,0);
       await el('[data-view="repairs"]').click();
     });
 

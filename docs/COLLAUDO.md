@@ -6,7 +6,9 @@ distribuzione stabile.
 
 Vedi la [verifica SmartAssist del 12 dicembre 2026](VERIFICA-SMARTASSIST.md) per gli esiti, i menu coperti e le prove ancora necessarie.
 
-## Cassa e fatturazione RC24
+## Cassa e fatturazione RC25
+
+`smartassist/core/src/epson/parameters/programming/tests.rs` verifica il cambio di tipologia con un simulatore HTTP e controlla che restino invariati gli altri campi del reparto. `smartassist/core/src/checkout/department_tests.rs` copre le autorizzazioni, la conferma, il blocco degli abbinamenti incompatibili e la riconciliazione dopo riavvio. Il test browser comprende cancellazione, doppio clic e risposta persa. Al banco verifica prima la sola lettura e confronta i dati con il registratore. Conferma unicamente un cambio effettivamente richiesto.
 
 I test in `smartassist/core/src/epson.rs` simulano FpMate su loopback. Verificano la lettura dei codici senza emissione, i reparti invertiti, i totali distinti e la perdita della risposta dopo l’invio. `checkout_tests.rs` controlla la riconsegna, l'esclusione dei doppioni, il blocco dopo riavvio e la verifica manuale. `repair_handover.rs` produce una fattura a più righe da validare sullo schema Danea. Per riprodurla imposta `BIRDESK_TEST_HANDOVER_DIR` su una cartella temporanea vuota esistente e controlla `I-lines.xml`.
 

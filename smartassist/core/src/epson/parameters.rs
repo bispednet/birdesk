@@ -1,5 +1,7 @@
 //! Read-only Epson ePOS Rev U §5.3.2 and FP 000 008 Rev 8.10 pp.258–261,274.
-//! Never forward an arbitrary command, read operator records, or program the RT.
+//! No operator records or arbitrary commands. The separate programming module
+//! is the only path for a confirmed change to an individual department.
+pub(super) mod programming;
 use super::{Printer, Register, Status, WorkItem, WorkKind, INVALID};
 use serde::Serialize;
 use std::time::Duration;

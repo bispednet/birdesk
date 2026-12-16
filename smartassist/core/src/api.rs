@@ -28,6 +28,8 @@ pub fn private_router(app: Arc<SmartAssist>) -> Router {
         .route("/repairs/{id}/handover-document", get(handover_document))
         .route("/handover-settings", post(save_handover_settings))
         .route("/epson/check", post(epson_check))
+        .route("/epson/departments", post(epson_departments))
+        .route("/epson/departments/change", post(change_epson_department))
         .route("/epson/resolve", post(epson_resolve))
         .route("/customers", get(customers).post(create_customer))
         .route("/customers/check", get(check_customer))
@@ -236,6 +238,30 @@ async fn epson_check(
     }
     Ok(Json(a.epson_check(input).await?))
 }
+async fn epson_departments(
+    State(a): App,
+    Extension(p): User,
+    local: Option<Extension<LocalCheckout>>,
+    Json(input): Json<checkout::departments::Read>,
+) -> Result<Json<Value>> {
+    if local.is_none() || !p.is_admin {
+        return Err(Error::Forbidden);
+    }
+    Ok(Json(a.epson_departments(&p, input).await?))
+}
+
+async fn change_epson_department(
+    State(a): App,
+    Extension(p): User,
+    local: Option<Extension<LocalCheckout>>,
+    Json(input): Json<checkout::departments::Change>,
+) -> Result<Json<Value>> {
+    if local.is_none() || !p.is_admin {
+        return Err(Error::Forbidden);
+    }
+    Ok(Json(a.change_epson_department(&p, input).await?))
+}
+
 async fn epson_resolve(
     State(a): App,
     Extension(p): User,
