@@ -1,19 +1,19 @@
 # Riconsegna con Epson FP-81 II RT e Danea Easyfatt
 
-**RC23, anteprima da collaudare al banco.** Le installazioni esistenti conservano la scelta del documento. La stampa diretta parte disattivata. Il servizio di negozio comunica con la Epson. L'app Windows del tecnico apre Easyfatt. I due percorsi sono alternativi per la stessa riconsegna.
+**RC24, anteprima da collaudare al banco.** Le installazioni esistenti conservano la scelta del documento. La stampa diretta parte disattivata. Il servizio di negozio comunica con la Epson. L'app Windows del tecnico apre Easyfatt. I due percorsi sono alternativi per la stessa riconsegna.
 
 ## Al banco
 
 | Caso | Azione | Risultato atteso |
 | --- | --- | --- |
-| Privato, contanti ricevuti | **Riconsegna** → **Contanti ricevuti · Emetti** | Un documento sulla Epson, poi numero e chiusura Z nella scheda riconsegnata. |
-| Privato, POS già approvato | **Riconsegna** → **Carta già approvata · Emetti** | Un documento con pagamento elettronico. SmartAssist non addebita la carta. |
+| Privato, contanti ricevuti | **Riconsegna** → **Contanti · Emetti** | Un documento sulla Epson, poi numero e chiusura Z nella scheda riconsegnata. |
+| Privato, POS già approvato | **Riconsegna** → **Bancomat / carta · Emetti** | Un documento con pagamento elettronico. SmartAssist non addebita la carta. |
 | Azienda | **Riconsegna** → **Riconsegna e apri fattura** | Si apre l'importazione Easyfatt. Controlla intestatario e importi e premi **Importa** in Danea. Completa lì l'emissione. |
 | Acconto, pagamento misto, più aliquote o gestione particolare | Scegli **Solo riconsegna** e gestisci il documento alla cassa. | SmartAssist registra la consegna. Per un acconto o un totale nullo propone soltanto questa scelta. |
 
 Il pulsante di pagamento **emette un documento reale** se la Epson è configurata e pronta. Il totale indicato sul pulsante è l'intero importo. Non usare SmartAssist e un'altra postazione o Easyfatt per comandare lo stesso registratore nello stesso momento. Non registrare la stessa vendita due volte.
 
-Il riepilogo consente di rivedere lavorazioni e prezzi. Le descrizioni a pagamento saranno visibili al cliente. Usa nomi brevi, senza informazioni personali, PIN o note di laboratorio. Le voci gratuite rimangono in scheda. Se il tecnico ha indicato soltanto un totale, il documento riporta una voce di assistenza con il riferimento della scheda. Il servizio controlla nuovamente importo, stato e versione prima di procedere.
+Il riepilogo consente di rivedere lavorazioni e prezzi. Le descrizioni a pagamento saranno visibili al cliente. Usa nomi brevi, senza informazioni personali, PIN o note di laboratorio. Le voci gratuite rimangono in scheda. Il listino distingue **Assistenza** da **Ricambi**. Il montaggio è manodopera, il pezzo è vendita. Se una vecchia riga non ha tipo, sceglilo alla riconsegna. Con il solo totale indica la quota ricambi. Ad esempio, su 105 € con 75 € di ricambi il servizio assegna 30 € all’assistenza. Le quote a zero non vengono stampate. Il servizio controlla nuovamente importo, stato e versione prima di procedere.
 
 Anche la chiusura dall'elenco e dall'editor passa dalla cassa quando la categoria ha un documento predefinito. Annullando dopo il salvataggio dei lavori la scheda resta **Pronta per il ritiro**. Una scheda con documento Epson confermato è consultabile. Eventuali rettifiche fiscali vanno gestite alla cassa.
 
@@ -21,12 +21,14 @@ Anche la chiusura dall'elenco e dall'editor passa dalla cassa quando la categori
 
 Accedi come amministratore e apri **Opzioni → Generale e Laboratorio → Cassa e fatturazione**.
 
-1. Per **Privati** scegli **Scontrino fiscale · Epson RT**. Inserisci l'indirizzo IPv4 privato della Epson, il numero operatore (1–12) e il reparto IVA (1–99) effettivamente programmato per le lavorazioni. Conferma la corrispondenza del reparto con il manutentore. Non ricavare il reparto dall'aliquota Easyfatt.
-2. Con la cassa libera, in modalità **Registrazione**, premi **Verifica stampante**. Vengono richiesti matricola e stato senza inviare una vendita. Controlla la matricola rilevata e mantienila salvata per riconoscere una sostituzione di stampante o di indirizzo. Il codice di stato 00112 indica modalità Z. Riporta il registratore in Registrazione prima della prova.
-3. Per **Aziende** scegli **Fattura · Easyfatt** e immetti il codice IVA esatto della tabella Danea e la relativa percentuale. Abilita l'apertura automatica. Sul PC Windows, se il rilevamento fallisce, usa **Scegli Easyfatt su questo PC** e seleziona l'eseguibile installato. Il percorso riguarda quel profilo Windows. **Rileva automaticamente** ripristina la ricerca.
-4. Premi **Salva opzioni di cassa**. Le preferenze di negozio valgono per i tecnici collegati a quello stesso servizio. Per disattivare la stampa seleziona **Solo riconsegna** per i privati e salva.
+1. Per **Privati** scegli **Scontrino fiscale · Epson RT**. Inserisci l’IPv4 privato della Epson, senza porta né percorso. Usa il numero operatore assegnato alla postazione (1–12).
+2. A cassa libera, in **Registrazione**, premi **Leggi cassa**. Controlla la matricola rilevata. Il codice 00112 indica modalità Z. La lettura non stampa, non programma la cassa e non interroga le credenziali degli operatori.
+3. Scegli il reparto **Assistenza** fra i servizi e **Vendita** fra i beni. Controlla le aliquote programmate. **Altri reparti** carica la pagina successiva. Seleziona i codici di **Contanti** e **Bancomat / carta** come definiti in cassa. Per i contanti il codice 0 indica il totalizzatore standard e i codici 1–5 sono programmabili. Per la carta sono ammessi i codici 1–10. Il codice del tasto è distinto dal metodo che sceglierai a ogni incasso. Se la lettura è incompleta, verifica i dati con il manutentore. Evita numeri presunti.
+4. Anche se avevi già attivato Epson nella RC23, conferma i due reparti e i codici. Le vendite dirette restano bloccate finché la configurazione è incompleta.
+5. Per **Aziende** scegli **Fattura · Easyfatt** e immetti il codice IVA esatto della tabella Danea e la relativa percentuale. Abilita l'apertura automatica. Sul PC Windows, se il rilevamento fallisce, usa **Scegli Easyfatt su questo PC** e seleziona l'eseguibile installato. Il percorso riguarda quel profilo Windows. **Rileva automaticamente** ripristina la ricerca.
+6. Premi **Salva opzioni di cassa**. Le preferenze di negozio valgono per i tecnici collegati a quello stesso servizio. Per disattivare la stampa seleziona **Solo riconsegna** per i privati e salva.
 
-Il modulo supporta un solo registratore per servizio e un solo reparto per documento. La comunicazione FpMate avviene sulla rete privata dal servizio locale. Non esporre la stampante a Internet. Un'altra applicazione può interferire tra la verifica e la stampa. FpMate può annullare un documento già aperto all'inizio di una nuova vendita. Riserva la Epson a una sola operazione per volta. SmartAssist non esegue chiusure giornaliere, resi, annulli o comandi di addebito POS.
+Uno stesso documento può contenere righe di entrambi i reparti. Prima dell’invio SmartAssist verifica il tipo di ciascun reparto utilizzato. Se il controllo non riesce, gestisci il documento in cassa. La comunicazione FpMate avviene sulla rete privata dal servizio locale. Non esporre la stampante a Internet. Un'altra applicazione può interferire tra la verifica e la stampa. FpMate può annullare un documento già aperto all'inizio di una nuova vendita. Riserva la Epson a una sola operazione per volta. SmartAssist non esegue chiusure giornaliere, resi, annulli o comandi di addebito POS.
 
 Sono accettate fino a 40 righe positive, con descrizioni Epson di massimo 38 caratteri compatibili con il registratore. Se i contanti richiedono arrotondamento a cinque centesimi gestisci l'operazione direttamente in cassa. L'importo in carta può comprendere singoli centesimi. Non scegliere carta per aggirare un impedimento sui contanti.
 
@@ -48,7 +50,7 @@ L'app Windows cerca Easyfatt tramite associazione .DefXml, registro e cartelle p
 ## Collaudo prima dell'uso quotidiano
 
 1. Controlla su un archivio Danea di prova la versione abilitata all'importazione Easyfatt-Xml, l'apertura da SmartAssist Desktop, l'abbinamento cliente e due lavorazioni con prezzi diversi. Non inviare il documento allo SdI durante il collaudo.
-2. Conferma con il manutentore della Epson reparto, operatore e metodo elettronico. Verifica matricola e stato a cassa libera. I test automatici usano un simulatore e non sostituiscono il collaudo del registratore. La modalità di addestramento non è accettata dal percorso di emissione.
+2. Conferma con il manutentore della Epson reparti, operatore e codici di pagamento. Verifica matricola e stato a cassa libera. I test automatici usano un simulatore e non sostituiscono il collaudo del registratore. La modalità di addestramento non è accettata dal percorso di emissione.
 3. Confronta le prime operazioni reali autorizzate con il giornale del registratore, il POS e la scheda. Non generare vendite fittizie per provare la connessione.
 
 Riferimenti tecnici per il banco e lo sviluppo sono il [manuale Epson FP-81 II RT](https://support.epson.net/publist/bsmanual.php?lang=EN&model=FP-81II+RT), la [guida Epson ePOS Rev. U](https://www.scontrinosmart.it/it/fp81ii/documents/epos-fiscal-print-solution-dev-guide), il [protocollo Epson](https://www.scontrinosmart.it/it/fp81ii/documents/communication-protocol), il [formato Danea](https://www.danea.it/software/easyfatt/xml/documenti/), le [edizioni con trasferimento XML](https://help.danea.it/easyfatt/Trasferire_documenti_in_formato_Easyfatt-Xml.htm) e la [procedura di importazione](https://help.danea.it/easyfatt/Importazione_dei_documenti.htm).

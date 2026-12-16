@@ -63,6 +63,21 @@ impl SmartAssist {
             ("repairs", "customer_type", "TEXT DEFAULT 'Privato'"),
             ("repairs", "email", "TEXT"),
             ("repairs", "device_category", "TEXT DEFAULT 'Computer'"),
+            // RC23 stored only one department. An unset mapping
+            // prevents RT sales until an administrator confirms both mappings.
+            (
+                "checkout_settings",
+                "parts_department",
+                "INTEGER NOT NULL DEFAULT 0",
+            ),
+            // Epson's fixed cash totaliser is 0. Only NULL means unconfigured.
+            ("checkout_settings", "cash_index", "INTEGER"),
+            (
+                "checkout_settings",
+                "card_index",
+                "INTEGER NOT NULL DEFAULT 0",
+            ),
+            ("checkout_attempts", "allocation", "TEXT"),
         ] {
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
                 .fetch_all(&self.pool)

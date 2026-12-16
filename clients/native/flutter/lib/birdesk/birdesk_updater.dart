@@ -239,8 +239,8 @@ class _BirdeskUpdatePanelState extends State<BirdeskUpdatePanel> {
                                   'No updates available. Published version: ${_ctrl.latestCheckedVersion}.',
                                 )
                               : BirdeskI18n.tr(
-                                  'Controlla se sono disponibili nuovi aggiornamenti su rd.bisped.net.',
-                                  'Check rd.bisped.net for newer releases.',
+                                  'Verifica se ci sono aggiornamenti.',
+                                  'Check for updates.',
                                 )),
                       style: TextStyle(
                           fontSize: 12.5,
@@ -280,8 +280,8 @@ class _BirdeskUpdatePanelState extends State<BirdeskUpdatePanel> {
           ),
           subtitle: Text(
             BirdeskI18n.tr(
-              'Il controllo consulta rd.bisped.net. Per scaricare e installare serve la tua conferma.',
-              'Checks rd.bisped.net. Downloads and installations require your confirmation.',
+              'Conferma prima di scaricare e installare.',
+              'Downloads and installations require your confirmation.',
             ),
             style: TextStyle(fontSize: 11, color: p.muted),
           ),

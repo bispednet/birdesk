@@ -14,7 +14,7 @@ fn actor(admin: bool) -> Principal {
 }
 fn options(revision: i64) -> Value {
     json!({"revision":revision,"epson":{"host":"10.250.0.4","serial":"99IEB000000","enabled":true,
-       "operator":2,"department":3},"easyfatt_open":true,"private_document":"E","business_document":"I",
+       "operator":2,"department":3,"parts_department":5,"cash_index":1,"card_index":2},"easyfatt_open":true,"private_document":"E","business_document":"I",
        "vat_percent":22.0,"vat_code":"DEMO"})
 }
 fn request(t: &Repair) -> HandoverInput {
@@ -24,6 +24,8 @@ fn request(t: &Repair) -> HandoverInput {
         revision: Some(2),
         total_cents: Some(10500),
         payment: "card".into(),
+        line_kinds: Some(vec![WorkKind::Service, WorkKind::Part]),
+        parts_cents: None,
     }
 }
 fn doc() -> Receipt {
@@ -57,7 +59,7 @@ async fn fixture() -> (tempfile::TempDir, SmartAssist, Repair) {
         .await
         .unwrap();
     let ready=db.update_repair(&actor(false),&t.id,json!({"updated_at":t.updated_at,
-      "work_items":[{"name":"Backup","amount_cents":3500},{"name":"Ripristino","amount_cents":7000}]
+      "work_items":[{"name":"Backup","amount_cents":3500},{"name":"Verifica","amount_cents":0},{"name":"Ripristino","amount_cents":7000}]
     })).await.unwrap();
     db.save_handover_settings(
         &actor(true),
@@ -70,6 +72,74 @@ async fn fixture() -> (tempfile::TempDir, SmartAssist, Repair) {
 }
 async fn must_not_send(_: Order) -> std::result::Result<Receipt, Failure> {
     panic!("unexpected printer call")
+}
+
+#[tokio::test]
+async fn upgrading_single_department_keeps_tickets_and_blocks_sales_until_configured() {
+    let (dir, db, t) = fixture().await;
+    for (table, col) in [
+        ("checkout_settings", "parts_department"),
+        ("checkout_settings", "cash_index"),
+        ("checkout_settings", "card_index"),
+        ("checkout_attempts", "allocation"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {table} DROP COLUMN {col}"
+        )))
+        .execute(db.pool())
+        .await
+        .unwrap();
+    }
+    db.close().await;
+    let db = SmartAssist::open(dir.path().join("demo.db"), [7; 32])
+        .await
+        .unwrap();
+    let old = db.handover_settings(&actor(true), true).await.unwrap();
+    assert_eq!(old["epson"]["department"], 3);
+    assert_eq!(old["epson"]["parts_department"], 0);
+    assert!(old["epson"]["cash_index"].is_null());
+    assert!(db
+        .sell_with(&actor(false), &t.id, request(&t), must_not_send)
+        .await
+        .is_err());
+    assert_eq!(db.get_repair(&t.id).await.unwrap().state_id, 600);
+    db.save_handover_settings(
+        &actor(true),
+        serde_json::from_value(options(2)).unwrap(),
+        true,
+    )
+    .await
+    .unwrap();
+    let mut next = request(&t);
+    next.revision = Some(3);
+    db.sell_with(&actor(false), &t.id, next, |_| async { Ok(doc()) })
+        .await
+        .unwrap();
+    assert_eq!(db.get_repair(&t.id).await.unwrap().state_id, 700);
+}
+
+#[test]
+fn manual_totals_require_an_explicit_allocation_and_never_emit_a_zero_line() {
+    let mut input = HandoverInput {
+        updated_at: String::new(),
+        document_type: "E".into(),
+        payment: "cash".into(),
+        revision: Some(1),
+        total_cents: Some(10500),
+        line_kinds: None,
+        parts_cents: None,
+    };
+    for split in [None, Some(-1), Some(10501)] {
+        input.parts_cents = split;
+        assert!(fiscal_lines(vec![], 10500, "Scheda 1/2026", &input).is_err());
+    }
+    for (parts, kind) in [(0, WorkKind::Service), (10500, WorkKind::Part)] {
+        input.parts_cents = Some(parts);
+        let lines = fiscal_lines(vec![], 10500, "Scheda 1/2026", &input).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].kind, Some(kind));
+        assert_eq!(lines[0].amount_cents, 10500);
+    }
 }
 fn resolve(attempt: &str, issued: bool) -> Resolution {
     let v = doc();
@@ -96,6 +166,8 @@ async fn one_receipt_closes_once_and_protects_the_confirmed_amount() {
                 assert_eq!(order.items[0].name, "Backup");
                 assert_eq!(order.total, 10500);
                 assert_eq!(order.printer.department, 3);
+                assert_eq!(order.printer.parts_department, 5);
+                assert_eq!(order.items[1].kind, Some(WorkKind::Part));
                 assert_eq!(order.printer.operator, 2);
                 let current = db.get_repair(&t.id).await.unwrap();
                 assert_eq!(current.state_id, 600);
@@ -118,6 +190,11 @@ async fn one_receipt_closes_once_and_protects_the_confirmed_amount() {
     assert_eq!(closed.state_id, 700);
     assert!(!closed.epson_pending);
     assert!(closed.epson_receipt.contains("0123-0017"));
+    let work = closed.work_items.as_ref().unwrap();
+    assert_eq!(work.len(), 3);
+    assert_eq!(work[1].name, "Verifica");
+    assert_eq!(work[1].amount_cents, 0);
+    assert_eq!(work[2].kind, Some(WorkKind::Part));
     assert_eq!(
         closed
             .history
@@ -162,9 +239,22 @@ async fn reconciliation_cannot_reuse_a_receipt_with_different_padding() {
         .await
         .unwrap();
     let pending = db
-        .reserve(&user, &second.id, request(&second))
+        .reserve(
+            &user,
+            &second.id,
+            HandoverInput {
+                line_kinds: None,
+                parts_cents: Some(3500),
+                ..request(&second)
+            },
+        )
         .await
         .unwrap();
+    assert_eq!(pending.items.len(), 2);
+    assert_eq!(pending.items[0].amount_cents, 7000);
+    assert_eq!(pending.items[0].kind, Some(WorkKind::Service));
+    assert_eq!(pending.items[1].amount_cents, 3500);
+    assert_eq!(pending.items[1].kind, Some(WorkKind::Part));
     let mut verified = resolve(&pending.attempt_id, true);
     verified.number = "17".into();
     verified.z_number = "123".into();
@@ -277,6 +367,13 @@ async fn invalid_settings_revisions_business_and_advance_never_reach_the_printer
     let user = actor(false);
     for (field, val) in [
         ("department", json!(0)),
+        ("parts_department", json!(0)),
+        ("parts_department", json!(3)),
+        ("parts_department", json!(100)),
+        ("card_index", json!(0)),
+        ("card_index", json!(11)),
+        ("cash_index", json!(6)),
+        ("cash_index", json!(null)),
         ("operator", json!(13)),
         ("host", json!("localhost")),
         ("serial", json!("??")),
@@ -299,6 +396,22 @@ async fn invalid_settings_revisions_business_and_advance_never_reach_the_printer
             .is_err());
     }
     for invalid in [
+        HandoverInput {
+            line_kinds: None,
+            ..request(&t)
+        },
+        HandoverInput {
+            line_kinds: Some(vec![WorkKind::Service]),
+            ..request(&t)
+        },
+        HandoverInput {
+            parts_cents: Some(10500),
+            ..request(&t)
+        },
+        HandoverInput {
+            payment: String::new(),
+            ..request(&t)
+        },
         HandoverInput {
             revision: None,
             ..request(&t)

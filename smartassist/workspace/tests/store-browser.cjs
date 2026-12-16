@@ -485,7 +485,8 @@ async function run() {
     const configureRt=async (settings, restore_confirmed=false)=>api.post(url+'/smartassist/api/handover-settings',{headers,data:{
       private_document:'E', business_document:'I',vat_code:'TEST22',vat_percent:22,
       revision:settings.revision,restore_confirmed,easyfatt_open:true,
-      epson:{enabled:true,host:'10.250.0.4',serial:'99IEB000000',operator:2,department:3}
+      epson:{enabled:true,host:'10.250.0.4',serial:'99IEB000000',operator:2,department:3,
+        parts_department:7,cash_index:2,card_index:4}
     }});
     const previousSettings=await config();
     assert.equal((await configureRt(previousSettings)).status(),200);
@@ -493,6 +494,9 @@ async function run() {
     const configuredRt=await config();
     assert.equal(configuredRt.private_document,'E');
     assert.equal(configuredRt.epson.department,3);
+    assert.equal(configuredRt.epson.parts_department,7);
+    assert.equal(configuredRt.epson.cash_index,2);
+    assert.equal(configuredRt.epson.card_index,4);
     assert.equal(configuredRt.easyfatt_open,true);
     console.log('Verify automatic backup, manual external copy and restore on the disposable Store');
     await page.evaluate(()=>BirdeskWorkspace.openOptionsTab('archive'));

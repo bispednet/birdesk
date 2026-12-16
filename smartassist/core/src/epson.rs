@@ -1,8 +1,10 @@
 //! Epson FP-81 II RT, FpMate 1.043+. ePOS Fiscal Print Solution Rev. U
 //! §§2.2, 5.4, 5.9, 6, 8, 9. Native status codes per FP 000 008 Rev. 8.10.
 //! The caller owns the checkout lock and persists an intent before calling issue.
-use crate::WorkItem;
+use crate::{checkout::Printer as Register, WorkItem, WorkKind};
+mod parameters;
 use chrono::{NaiveDate, NaiveTime, Utc};
+pub(crate) use parameters::{check, Configuration};
 use reqwest::{Client, StatusCode};
 use roxmltree::{Document, Node, ParsingOptions};
 use serde::Serialize;
@@ -104,7 +106,7 @@ impl Printer {
         parse_reply(std::str::from_utf8(&bytes).map_err(|_| INVALID)?)
     }
 
-    async fn status(&self, operator: u8) -> Result<Status, String> {
+    async fn identity(&self, operator: u8) -> Result<String, String> {
         let serial = self
             .post(
                 &format!(
@@ -122,6 +124,11 @@ impl Printer {
         {
             return Err("Matricola non riconosciuta. Verifica la Epson FP-81 II RT.".into());
         }
+        Ok(serial)
+    }
+
+    async fn status(&self, operator: u8) -> Result<Status, String> {
+        let serial = self.identity(operator).await?;
         let query = |kind: u8| {
             format!(
                 r#"<printerCommand><queryPrinterStatus operator="{operator}" statusType="{kind}" /></printerCommand>"#
@@ -162,25 +169,45 @@ impl Printer {
     }
 }
 
-pub(crate) async fn check(ip: &str) -> Result<Status, String> {
-    Printer::new(ip)?.status(1).await
-}
-
 pub(crate) async fn issue(
     ip: &str,
-    operator: u8,
-    department: u8,
+    rt: &Register,
     payment: &str,
     items: &[WorkItem],
     total_cents: i64,
     expected_serial: &str,
 ) -> Result<Receipt, Failure> {
-    let xml =
-        sale_xml(operator, department, payment, items, total_cents).map_err(Failure::BeforeSend)?;
-    Printer::new(ip)
-        .map_err(Failure::BeforeSend)?
-        .sell(operator, &xml, total_cents, expected_serial)
+    let printer = Printer::new(ip).map_err(Failure::BeforeSend)?;
+    printer
+        .issue_checked(rt, payment, items, total_cents, expected_serial)
         .await
+}
+
+impl Printer {
+    async fn issue_checked(
+        &self,
+        rt: &Register,
+        payment: &str,
+        items: &[WorkItem],
+        total: i64,
+        expected_serial: &str,
+    ) -> Result<Receipt, Failure> {
+        let xml = sale_xml(rt, payment, items, total).map_err(Failure::BeforeSend)?;
+        let serial = self
+            .identity(rt.operator)
+            .await
+            .map_err(Failure::BeforeSend)?;
+        if !expected_serial.is_empty() && serial != expected_serial {
+            return Err(Failure::BeforeSend(
+                "Matricola diversa da quella salvata. Verifica la cassa.".into(),
+            ));
+        }
+        self.verify_departments(rt, items)
+            .await
+            .map_err(Failure::BeforeSend)?;
+        // Check identity again and read the document status last, immediately before dispatch.
+        self.sell(rt.operator, &xml, total, &serial).await
+    }
 }
 
 fn readiness(serial: &str, rt: &Reply, basic: &Reply) -> Result<Option<&'static str>, String> {
@@ -250,19 +277,29 @@ fn money(cents: i64) -> String {
 }
 
 fn sale_xml(
-    operator: u8,
-    department: u8,
+    rt: &Register,
     payment: &str,
     items: &[WorkItem],
     total: i64,
 ) -> Result<String, String> {
-    if !(1..=12).contains(&operator) || !(1..=99).contains(&department) {
+    let operator = rt.operator;
+    if !(1..=12).contains(&operator)
+        || !(1..=99).contains(&rt.department)
+        || !(1..=99).contains(&rt.parts_department)
+        || rt.parts_department == rt.department
+    {
         return Err("Controlla operatore e reparto Epson.".into());
     }
-    // Payment type 2/index 1 is electronic already collected. Index 0 is unpaid.
-    let (method, label) = match payment {
-        "cash" => (0, "Contanti"),
-        "card" => (2, "Pagamento elettronico"),
+    // Type 2, indexes 1..10 are electronic payments already received. Zero means unpaid.
+    let (method, index, label) = match payment {
+        "cash" => (
+            0,
+            rt.cash_index
+                .filter(|v| *v <= 5)
+                .ok_or("Verifica il codice contanti.")?,
+            "Contanti",
+        ),
+        "card" if (1..=10).contains(&rt.card_index) => (2, rt.card_index, "Pagamento elettronico"),
         _ => return Err("Scegli contanti o pagamento elettronico già incassato.".into()),
     };
     if !(1..=40).contains(&items.len())
@@ -285,12 +322,17 @@ fn sale_xml(
     }
     let mut xml = format!(r#"<printerFiscalReceipt><beginFiscalReceipt operator="{operator}" />"#);
     for item in items {
+        let department = match item.kind {
+            Some(WorkKind::Service) => rt.department,
+            Some(WorkKind::Part) => rt.parts_department,
+            None => return Err("Indica assistenza o ricambio per ogni voce.".into()),
+        };
         let text = description(&item.name)?;
         let price = money(item.amount_cents);
         xml.push_str(&format!(r#"<printRecItem operator="{operator}" description="{text}" quantity="1" unitPrice="{price}" department="{department}" justification="1" />"#));
     }
     let amount = money(total);
-    xml.push_str(&format!(r#"<printRecTotal operator="{operator}" description="{label}" payment="{amount}" paymentType="{method}" index="1" justification="1" /><endFiscalReceipt operator="{operator}" /></printerFiscalReceipt>"#));
+    xml.push_str(&format!(r#"<printRecTotal operator="{operator}" description="{label}" payment="{amount}" paymentType="{method}" index="{index}" justification="1" /><endFiscalReceipt operator="{operator}" /></printerFiscalReceipt>"#));
     Ok(xml)
 }
 
@@ -467,7 +509,13 @@ mod tests {
         WorkItem {
             name: name.into(),
             amount_cents,
+            kind: Some(WorkKind::Service),
         }
+    }
+
+    fn register(operator: u8, department: u8) -> Register {
+        serde_json::from_value(serde_json::json!({"enabled":true,"serial":SERIAL,"host":"10.2.3.4",
+        "operator":operator,"department":department,"parts_department":4,"card_index":3,"cash_index":2})).unwrap()
     }
 
     #[test]
@@ -497,10 +545,26 @@ mod tests {
     fn fiscal_items_use_exact_cents_and_already_collected_tender() {
         let items = [
             item("Ripristino & test <PC> \"A\" d'ètà", 7000),
-            item("Cavo", 25),
+            WorkItem {
+                kind: Some(WorkKind::Part),
+                ..item("Cavo", 25)
+            },
         ];
+        let mut fixed = register(1, 3);
+        fixed.cash_index = None;
+        assert!(sale_xml(&fixed, "cash", &items, 7025).is_err());
+        fixed.cash_index = Some(0);
+        let xml = sale_xml(&fixed, "cash", &items, 7025).unwrap();
+        let doc = Document::parse(&xml).unwrap();
+        assert_eq!(
+            doc.descendants()
+                .find(|node| node.has_tag_name("printRecTotal"))
+                .unwrap()
+                .attribute("index"),
+            Some("0")
+        );
         for (method, kind) in [("cash", "0"), ("card", "2")] {
-            let xml = sale_xml(12, 99, method, &items, 7025).unwrap();
+            let xml = sale_xml(&register(12, 99), method, &items, 7025).unwrap();
             let doc = Document::parse(&xml).unwrap();
             let parts: Vec<_> = doc
                 .root_element()
@@ -528,9 +592,13 @@ mod tests {
             assert_eq!(parts[1].attribute("department"), Some("99"));
             assert_eq!(parts[1].attribute("unitPrice"), Some("70,00"));
             assert_eq!(parts[2].attribute("unitPrice"), Some("0,25"));
+            assert_eq!(parts[2].attribute("department"), Some("4"));
             assert_eq!(parts[3].attribute("payment"), Some("70,25"));
             assert_eq!(parts[3].attribute("paymentType"), Some(kind));
-            assert_eq!(parts[3].attribute("index"), Some("1"));
+            assert_eq!(
+                parts[3].attribute("index"),
+                Some(if method == "card" { "3" } else { "2" })
+            );
         }
     }
 
@@ -539,10 +607,10 @@ mod tests {
         for amount in 100..=109 {
             let items = [item("Test", amount)];
             assert_eq!(
-                sale_xml(1, 1, "cash", &items, amount).is_ok(),
+                sale_xml(&register(1, 1), "cash", &items, amount).is_ok(),
                 amount % 5 == 0
             );
-            assert!(sale_xml(1, 1, "card", &items, amount).is_ok());
+            assert!(sale_xml(&register(1, 1), "card", &items, amount).is_ok());
         }
     }
 
@@ -558,7 +626,7 @@ mod tests {
             (1, 1, "card", 0, 0),
             (1, 1, "cash", MAX_CENTS + 1, MAX_CENTS + 1),
         ] {
-            assert!(sale_xml(op, dept, pay, &[item("Test", amount)], total).is_err());
+            assert!(sale_xml(&register(op, dept), pay, &[item("Test", amount)], total).is_err());
         }
         assert!(description(&"à".repeat(38)).is_ok());
         for name in [" ", "Nome\nSpezzato", "💻", &"a".repeat(39)] {
@@ -698,7 +766,99 @@ mod tests {
     }
 
     fn order() -> String {
-        sale_xml(2, 1, "cash", &[item("Riparazione", 7025)], 7025).unwrap()
+        sale_xml(&register(2, 1), "cash", &[item("Riparazione", 7025)], 7025).unwrap()
+    }
+
+    fn parameter_reply(command: &str, data: &str) -> Option<String> {
+        ok(response(&format!("<lastCommand>74</lastCommand><printerStatus>00110</printerStatus><responseCommand>{command}</responseCommand><responseData>{data}</responseData>")))
+    }
+
+    fn department_reply(id: u8, goods: bool) -> Option<String> {
+        // Two-character department, 20 characters, three prices, single-sale
+        // flag, VAT group, ceiling, print/product group, unit, type and flags.
+        let name = if goods {
+            "Ricambi"
+        } else {
+            "Attività tecnica"
+        };
+        let k = if goods { 0 } else { 1 };
+        let data = format!(
+            "{id:02}{name:<20}{}0010000000000000PZ{k}0000",
+            "0".repeat(27)
+        );
+        assert_eq!(data.chars().count(), 72);
+        parameter_reply("4202", &data)
+    }
+
+    #[tokio::test]
+    async fn settings_loads_only_named_read_commands_and_reuses_vat_group() {
+        let mut script = replies(department_reply(1, false));
+        script.push(parameter_reply("4205", "012200"));
+        for id in 2..=10 {
+            script.push(department_reply(id, true));
+        }
+        for i in 1..=5 {
+            script.push(parameter_reply("4253", &format!("{i:02}Contanti")));
+        }
+        for i in 1..=10 {
+            script.push(parameter_reply("4207", &format!("{i:02}Bancomat")));
+        }
+        let (printer, history) = mock(script).await;
+        let result = serde_json::to_value(printer.configuration(1).await.unwrap()).unwrap();
+        assert_eq!(result["departments"][0]["kind"], "service");
+        assert_eq!(result["departments"][0]["name"], "Attività tecnica");
+        assert_eq!(result["departments"][9]["kind"], "part");
+        assert_eq!(result["departments"][9]["vat_basis_points"], 2200);
+        assert_eq!(result["cash_methods"][4]["name"], "Contanti");
+        assert_eq!(result["card_methods"][9]["name"], "Bancomat");
+        assert_eq!(result["next_department"], 11);
+        let calls = history.lock().unwrap();
+        assert_eq!(calls.len(), 29);
+        assert!(calls.iter().all(|c| c.contains("<printerCommand>")));
+        assert!(calls
+            .iter()
+            .skip(3)
+            .all(|c| ["4202", "4205", "4253", "4207"]
+                .iter()
+                .any(|id| c.contains(&format!("command=\"{id}\"")))));
+    }
+
+    #[tokio::test]
+    async fn sale_reads_categories_once_and_stops_before_sale_if_swapped_or_unavailable() {
+        for mode in ["ok", "reversed", "missing", "invalid"] {
+            let mut script = vec![
+                ok(response(&format!("<serialNumber>{SERIAL}</serialNumber>"))),
+                department_reply(1, mode == "reversed"),
+                match mode {
+                    "missing" => None,
+                    "invalid" => parameter_reply("4202", "04Short"),
+                    _ => department_reply(4, true),
+                },
+            ];
+            script.extend(replies(ok(sale_response())));
+            let (printer, history) = mock(script).await;
+            let items = [
+                item("Assistenza", 5000),
+                WorkItem {
+                    kind: Some(WorkKind::Part),
+                    ..item("Cavo", 2000)
+                },
+                item("Diagnosi", 25),
+            ];
+            let result = printer
+                .issue_checked(&register(2, 1), "card", &items, 7025, SERIAL)
+                .await;
+            let calls = history.lock().unwrap();
+            if mode == "ok" {
+                assert!(result.is_ok(), "{result:?}");
+                assert_eq!(calls.len(), 7);
+                assert!(calls[6].contains("department=\"4\""));
+                assert!(calls[6].contains("paymentType=\"2\" index=\"3\""));
+            } else {
+                assert!(matches!(result, Err(Failure::BeforeSend(_))));
+                assert!(!calls.iter().any(|s| s.contains("printerFiscalReceipt")));
+            }
+        }
     }
 
     #[tokio::test]

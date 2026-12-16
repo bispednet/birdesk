@@ -23,7 +23,8 @@ class BirdeskReleaseInfo {
     required this.sha256,
     required this.downloadUrl,
     required this.codeSigned,
-  });
+    String? githubUrl,
+  }) : _githubUrl = githubUrl;
 
   final String id;
   final String edition;
@@ -33,7 +34,33 @@ class BirdeskReleaseInfo {
   final String sha256;
   final String downloadUrl;
   final bool codeSigned;
+  final String? _githubUrl;
+
+  // The catalogue can enable the exact published asset, never a custom URL.
+  String? get githubUrl {
+    if (!codeSigned ||
+        _githubUrl == null ||
+        !const ['lite', 'technician'].contains(edition) ||
+        !_releaseVersion.hasMatch(version)) {
+      return null;
+    }
+    final stem = 'birdesk-$edition-$version-windows-x64';
+    if (filename != '$stem-release-candidate.exe' &&
+        (version.contains('-') || filename != '$stem.exe')) {
+      return null;
+    }
+    final expected = 'https://github.com/bispednet/birdesk/releases/download/'
+        'v$version/$filename';
+    return _githubUrl == expected ? expected : null;
+  }
 }
+
+final _releaseVersion = RegExp(r'^\d+\.\d+\.\d+(?:-rc\.\d+)?$');
+
+String birdeskUpdateChannel(String version) =>
+    version.contains('-rc.') && _releaseVersion.hasMatch(version)
+        ? 'signed'
+        : 'stable';
 
 class _Sha256Sink {
   static const List<int> _k = <int>[
@@ -218,6 +245,7 @@ BirdeskReleaseInfo parseEditionRelease(
   String jsonBody,
   String edition, {
   String origin = kDefaultBirdeskOrigin,
+  String? updateChannel,
 }) {
   final decoded = jsonDecode(jsonBody);
   if (decoded is! Map<String, dynamic>) {
@@ -236,6 +264,16 @@ BirdeskReleaseInfo parseEditionRelease(
   final sizeBytes = item['size_bytes'];
   final sha256 = (item['sha256'] ?? '').toString().trim().toLowerCase();
   final rawUrl = (item['download_url'] ?? '').toString().trim();
+  final signed = item['code_signed'] == true;
+  if (updateChannel != null) {
+    final preview = version.contains('-');
+    if (!signed ||
+        !_releaseVersion.hasMatch(version) ||
+        item['channel'] != (preview ? 'preview' : 'stable') ||
+        (preview && updateChannel != 'signed')) {
+      throw const FormatException('Incompatible Birdesk update channel.');
+    }
+  }
   if (!const ['lite', 'technician'].contains(edition) ||
       (item['edition'] ?? edition) != edition ||
       (item['platform'] ?? 'windows') != 'windows' ||
@@ -257,6 +295,8 @@ BirdeskReleaseInfo parseEditionRelease(
   if (resolved.scheme != 'https' ||
       resolved.userInfo.isNotEmpty ||
       resolved.origin != base.origin ||
+      resolved.path != '/download.php' ||
+      resolved.hasFragment ||
       resolved.queryParameters['id'] != id) {
     throw const FormatException('Untrusted download origin.');
   }
@@ -268,7 +308,8 @@ BirdeskReleaseInfo parseEditionRelease(
     sizeBytes: sizeBytes,
     sha256: sha256,
     downloadUrl: resolved.toString(),
-    codeSigned: item['code_signed'] == true,
+    codeSigned: signed,
+    githubUrl: item['github_url'] is String ? item['github_url'] : null,
   );
 }
 
@@ -282,7 +323,8 @@ Future<BirdeskReleaseInfo> fetchLatestEditionRelease(
   String edition, {
   String origin = kDefaultBirdeskOrigin,
 }) async {
-  final uri = Uri.parse('$origin/api/latest.php');
+  final channel = birdeskUpdateChannel(kBirdeskAppVersion);
+  final uri = Uri.parse('$origin/api/latest.php?channel=$channel');
   final client = http.Client();
   try {
     final request = http.Request('GET', uri)..followRedirects = false;
@@ -293,7 +335,8 @@ Future<BirdeskReleaseInfo> fetchLatestEditionRelease(
     if (response.statusCode != 200) {
       throw HttpException('HTTP ${response.statusCode}', uri: uri);
     }
-    return parseEditionRelease(response.body, edition, origin: origin);
+    return parseEditionRelease(response.body, edition,
+        origin: origin, updateChannel: channel);
   } finally {
     client.close();
   }
@@ -352,18 +395,90 @@ Future<bool> downloadBirdeskPackage(
   required void Function(int received) onProgress,
   required void Function() onVerifying,
 }) async {
-  const timeout = Duration(seconds: 30);
-  final request = http.Request('GET', Uri.parse(release.downloadUrl))
-    ..followRedirects = false;
-  final response = await client.send(request).timeout(timeout);
-  if (response.statusCode != 200) {
-    throw HttpException('HTTP ${response.statusCode}');
+  Future<bool> attempt(String url, {required bool github}) async {
+    final timeout = Duration(seconds: github ? 12 : 30);
+    final response = await _openPackage(client, Uri.parse(url),
+        github: github,
+        timeout: timeout,
+        expected: release.sizeBytes,
+        cancelled: cancelled);
+    if (response == null) return false;
+    return _writeAndVerifyPackage(response, release, staging,
+        timeout: timeout,
+        cancelled: cancelled,
+        onProgress: onProgress,
+        onVerifying: onVerifying);
   }
+
+  final primary = release.githubUrl;
+  if (primary != null) {
+    try {
+      return await attempt(primary, github: true);
+    } on FileSystemException {
+      rethrow;
+    } on Exception {
+      // Transport failures can contain a signed redirect URL. Never display it.
+      if (cancelled()) return false;
+      onProgress(0);
+    }
+  }
+  return attempt(release.downloadUrl, github: false);
+}
+
+Future<http.StreamedResponse?> _openPackage(
+  http.Client client,
+  Uri uri, {
+  required bool github,
+  required Duration timeout,
+  required int expected,
+  required bool Function() cancelled,
+}) async {
+  for (var hop = 0; hop <= 2; hop++) {
+    if (cancelled()) return null;
+    final request = http.Request('GET', uri)..followRedirects = false;
+    final response = await client.send(request).timeout(timeout);
+    final status = response.statusCode;
+    if (status == 200 &&
+        !cancelled() &&
+        (response.contentLength == null ||
+            response.contentLength == expected)) {
+      return response;
+    }
+    await response.stream.listen(null).cancel();
+    if (cancelled()) return null;
+    if (status == 200) throw const FormatException('Unexpected download size.');
+    if (!github || !const [302, 303, 307].contains(status)) {
+      throw HttpException('HTTP $status');
+    }
+    final next = Uri.tryParse(response.headers['location'] ?? '');
+    if (next == null ||
+        next.scheme != 'https' ||
+        next.userInfo.isNotEmpty ||
+        next.port != 443 ||
+        next.hasFragment ||
+        !const [
+          'release-assets.githubusercontent.com',
+          'objects.githubusercontent.com'
+        ].contains(next.host)) {
+      throw const FormatException('Untrusted download redirect.');
+    }
+    uri = next;
+  }
+  throw const HttpException('Too many download redirects.');
+}
+
+Future<bool> _writeAndVerifyPackage(
+  http.StreamedResponse response,
+  BirdeskReleaseInfo release,
+  File staging, {
+  required Duration timeout,
+  required bool Function() cancelled,
+  required void Function(int received) onProgress,
+  required void Function() onVerifying,
+}) async {
   final expected = release.sizeBytes;
-  if (response.contentLength != null && response.contentLength != expected) {
-    throw const FormatException('Unexpected download size.');
-  }
   var received = 0;
+  // Truncate any partial or rejected primary before writing the fallback.
   final output = await staging.open(mode: FileMode.write);
   try {
     await for (final chunk in response.stream.timeout(timeout)) {
@@ -567,7 +682,8 @@ class _VerifiedInstallDialogState extends State<_VerifiedInstallDialog> {
     try {
       final comparison =
           compareBirdeskVersions(kBirdeskAppVersion, rel.version);
-      if (rel.edition != widget.edition ||
+      if (!rel.codeSigned ||
+          rel.edition != widget.edition ||
           comparison < 0 ||
           (widget.preloadedRelease != null && comparison == 0)) {
         throw FormatException(BirdeskI18n.tr(
@@ -594,6 +710,10 @@ class _VerifiedInstallDialogState extends State<_VerifiedInstallDialog> {
         file,
         cancelled: () => _cancelled || !mounted,
         onProgress: (received) => setState(() {
+          if (received == 0) {
+            _statusNote = BirdeskI18n.tr(
+                'Nuovo tentativo di download…', 'Retrying download…');
+          }
           _receivedBytes = received;
           _progress = received / rel.sizeBytes;
         }),
@@ -733,8 +853,8 @@ class _VerifiedInstallDialogState extends State<_VerifiedInstallDialog> {
             children: [
               Text(
                 BirdeskI18n.tr(
-                  'Birdesk si chiuderà dopo il download da rd.bisped.net. Termina prima le sessioni e i trasferimenti in corso.',
-                  'Birdesk will close after downloading from rd.bisped.net. Finish active sessions and file transfers first.',
+                  'Termina le sessioni e i trasferimenti. Birdesk si chiuderà dopo il download.',
+                  'Finish your sessions and file transfers. Birdesk will close after the download.',
                 ),
                 style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4),
               ),
@@ -778,13 +898,6 @@ class _VerifiedInstallDialogState extends State<_VerifiedInstallDialog> {
                             color: p.muted,
                             fontFamily: 'monospace'),
                       ),
-                      if (!rel.codeSigned)
-                        Text(
-                          BirdeskI18n.tr(
-                              'Firma digitale non confermata dal catalogo.',
-                              'Digital signature not confirmed by the catalog.'),
-                          style: TextStyle(fontSize: 12, color: p.red),
-                        ),
                     ],
                   ),
                 ),

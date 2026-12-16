@@ -40,7 +40,7 @@
 #include "easyfatt.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.23"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.24"
 #endif
 
 namespace {

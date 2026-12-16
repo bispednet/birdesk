@@ -51,10 +51,16 @@ impl SmartAssist {
         let row = sqlx::query("SELECT revision,items FROM repair_prices WHERE id=1")
             .fetch_one(&self.pool)
             .await?;
-        Ok(PriceList {
-            revision: row.try_get("revision")?,
-            items: serde_json::from_str(row.try_get("items")?)?,
-        })
+        let revision = row.try_get("revision")?;
+        let mut items: Vec<WorkItem> = serde_json::from_str(row.try_get("items")?)?;
+        // The built-in, never edited list contains labour only (including
+        // fitting a part). Never guess from a description or change old tickets.
+        if revision == 1 {
+            for item in &mut items {
+                item.kind.get_or_insert(crate::WorkKind::Service);
+            }
+        }
+        Ok(PriceList { revision, items })
     }
 
     pub(crate) async fn save_repair_prices(
@@ -150,6 +156,13 @@ pub(crate) struct WorkUpdate {
 }
 
 impl WorkUpdate {
+    pub(crate) fn from_checkout(snapshot: Option<&str>) -> Result<Self> {
+        Ok(Self {
+            items: snapshot.map(serde_json::from_str).transpose()?,
+            part_name: String::new(),
+        })
+    }
+
     pub(crate) fn prepare(old: &Repair, patch: &mut Value, next: &mut Repair) -> Result<Self> {
         let mut update = Self::default();
         if (patch.get("part_name").is_some() || patch.get("work_items").is_some())

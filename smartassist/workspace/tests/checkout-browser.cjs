@@ -26,7 +26,16 @@ module.exports = async function checkoutBrowser({context, base, check}) {
     created_at:'2026-12-10',updated_at:'2026-12-15T09:00:00Z',state_id:600,state_color:'#3870ac',
     total_amount:i===8?0:i===6?105.36:105.35, advance_amount:i===7?10:0
   }));
-  const printer = {enabled:false,host:'',operator:1,department:1,serial:''};
+  const printer = {enabled:false,host:'',operator:1,department:1,serial:'',parts_department:0,cash_index:0,card_index:0};
+  const summary = new Map([
+    ['T3', [
+      {name:'Montaggio',amount_cents:3000,kind:'service'},
+      {name:'Diagnosi',amount_cents:0},
+      {name:'SSD',amount_cents:7535,kind:'part'}
+    ]],
+    ['T4', [{name:'Voce precedente',amount_cents:10535}]]
+  ]);
+  let stale=false;
   let config = {revision:2,private_document:'none',business_document:'none',epson:printer,
     easyfatt_open:false,vat_code:'',vat_percent:22,restore_review:true,pending:null};
   let admin=true, outcome='ok';
@@ -60,7 +69,16 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       const body=req.postDataJSON();
       if (path===api+'epson/check') {
         checks.push(body);
-        return reply({ready:true,message:'Stampante pronta.',serial});
+        if (body.host === '192.168.22.43') return reply({ready:true,serial,read_warning:'Lettura parziale.'});
+        if (body.department_start === 11) return reply({ready:true,serial,departments:[
+          {id:14,name:'Altre vendite',kind:'part',vat_group:2,vat_basis_points:null}
+        ],next_department:null});
+        return reply({ready:true,message:'Stampante pronta.',serial,
+          departments:[
+            {id:3,name:'Laboratorio',kind:'service',vat_group:1,vat_basis_points:2200},
+            {id:7,name:'Vendita articoli',kind:'part',vat_group:1,vat_basis_points:2200}
+          ],next_department:11,
+          cash_methods:[{id:2,name:'Contanti'}],card_methods:[{id:2,name:'Carta'},{id:4,name:'Bancomat'}]});
       }
       if (path===api+'handover-settings') {
         saved.push(body);
@@ -105,29 +123,80 @@ module.exports = async function checkoutBrowser({context, base, check}) {
     });
     if(path===api+'meta')return reply({
       shop:{name:'BISP&D · Demo'},states:[100,200,300,400,500,600,700,900].map(id=>({id})),suggestions:{},
-      handover:admin?config:{...config,epson:{enabled:config.epson.enabled}}
+      handover:admin?config:{...config,epson:{...config.epson,host:'',serial:''}}
     });
     if(path===api+'stats')return reply({open_repairs:0,waiting_parts:0,ready_to_pickup:5,month_revenue:0,alerts:{}});
     if(path===api+'repairs')return route.fulfill({json:tickets,headers:{'X-Total-Count':String(tickets.length)}});
+    const work=tickets.find(t=>path===api+'repairs/'+t.id+'/work');
+    if(work)return reply({updated_at:stale?'other_revision':work.updated_at,work_items:summary.get(work.id)||[]});
     if(path===api+'repairs/T3')return reply({...tickets[3],history:[]});
     return route.fallback();
   });
   try {
-    await check('checkout settings verify Epson read-only, require a restore review and keep Easyfatt local',async()=>{
+    await check('old Epson settings with only one department block the receipt and link to checkout options',async()=>{
+      const original=config;
+      config={...config,private_document:'E',restore_review:false,epson:{enabled:true,host:'192.168.22.42',serial:'',operator:1,department:1}};
       await page.goto(base+'/smartassist/#repairs');
+      await open('T3');
+      assert.equal(await el('#epsonPayment').isVisible(),false);
+      assert.equal(await el('#handoverConfirm').isVisible(),false);
+      await el('#handoverReview').click();
+      await el('#epsonMigration').waitFor();
+      assert.equal(await el('#epsonPartsDepartment').inputValue(),'');
+      assert.equal(await el('#epsonCashIndex').inputValue(),'');
+      assert.equal(await el('#epsonCardIndex').inputValue(),'');
+      assert.equal(writes.length+checks.length+saved.length,0);
+      config=original;
+    });
+
+    await check('checkout settings read Epson codes by page, require a restore review and keep Easyfatt local',async()=>{
+      await page.goto(base+'/smartassist/?setup#repairs');
       await row('T3').waitFor();
       await el('#optionsButton').click();
       await el('#handoverSettings summary').click();
       await el('#handoverPrivate').selectOption('E');
       await el('#handoverBusiness').selectOption('I');
       assert.equal(await el('#handoverBusiness option[value="E"]').count(),0);
+      assert.equal(await el('#epsonDepartment').inputValue(),'');
+      assert.equal(await el('#epsonOperator').inputValue(),'');
       await el('#epsonHost').fill('192.168.22.42');
       await el('#epsonOperator').fill('4');
-      await el('#epsonDepartment').fill('3');
       await el('#epsonCheck').click();
       await page.waitForFunction(()=>document.querySelector('#epsonSerial').value.length>0);
       assert.equal(await el('#epsonSerial').inputValue(),serial);
       assert.deepEqual(checks,[{host:'192.168.22.42'}]);
+      assert.equal(await el('#epsonDepartment').inputValue(),'');
+      assert.equal(await el('#epsonPartsDepartment').inputValue(),'');
+      assert.equal(await el('#epsonCardIndex').inputValue(),'');
+      assert.equal(await el('#epsonDepartmentOptions option[value="7"]').count(),0);
+      assert.equal(await el('#epsonPartsDepartmentOptions option[value="3"]').count(),0);
+      assert.match(await el('#epsonDepartmentOptions option[value="3"]').innerText(),/Laboratorio.*22%/);
+      await el('#epsonDepartmentOptions').selectOption('3');
+      await el('#epsonPartsDepartment').fill('3');
+      assert.equal(await el('#epsonPartsDepartment').evaluate(input=>input.checkValidity()),false);
+      await el('#epsonMore').click();
+      await el('#epsonMore').waitFor({state:'hidden'});
+      assert.deepEqual(checks.at(-1),{host:'192.168.22.42',department_start:11});
+      assert.equal(await el('#epsonPartsDepartmentOptions option').count(),3);
+      assert.equal(await el('#epsonDepartment').inputValue(),'3');
+      await el('#epsonPartsDepartmentOptions').selectOption('14');
+      await el('#epsonCardIndexOptions').selectOption('4');
+      await el('#epsonCashIndexOptions').selectOption('0');
+      assert.equal(await el('#epsonCashIndex').inputValue(),'0');
+      assert.equal(await el('#epsonCashIndex').evaluate(field => field.checkValidity()),true);
+      await el('#epsonCashIndexOptions').selectOption('2');
+      await el('#epsonHost').fill('192.168.22.43');
+      assert.equal(await el('#epsonSerial').inputValue(),'');
+      assert.equal(await el('#epsonPartsDepartmentOptions').isVisible(),false);
+      assert.equal(await el('#epsonCardIndex').inputValue(),'');
+      await el('#epsonCheck').click();
+      await el('#epsonStatus').filter({hasText:'Lettura parziale'}).waitFor();
+      await el('#epsonHost').fill('192.168.22.42');
+      await el('#epsonCheck').click();
+      await el('#epsonDepartmentOptions').selectOption('3');
+      await el('#epsonPartsDepartmentOptions').selectOption('7');
+      await el('#epsonCashIndex').fill('2');
+      await el('#epsonCardIndexOptions').selectOption('4');
       await el('#handoverVatCode').fill('TEST22');
       await el('#easyfattOpen').check();
       await el('#easyfattPick').click();
@@ -139,12 +208,23 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       await el('#handoverSettingsFeedback').filter({hasText:'salvate'}).waitFor();
       assert.deepEqual(saved,[{
         revision:2,private_document:'E',business_document:'I',vat_code:'TEST22',vat_percent:22,
-        easyfatt_open:true,restore_confirmed:true,epson:{enabled:true,host:'192.168.22.42',operator:4,department:3,serial}
+        easyfatt_open:true,restore_confirmed:true,epson:{enabled:true,host:'192.168.22.42',operator:4,
+          department:3,parts_department:7,cash_index:2,card_index:4,serial}
       }]);
       assert.equal(writes.length,0);
       await el('#handoverSettings').evaluate(element=>element.scrollIntoView({block:'start'}));
       await preview('opzioni');
       await el('[data-view="repairs"]').click();
+    });
+
+    await check('stale or mismatched work details cannot be treated as a manual amount',async()=>{
+      stale=true;
+      await row('T3').locator('[data-action="handover"]').click();
+      await el('#toast').filter({hasText:'Lavori modificati'}).waitFor();
+      await page.waitForFunction(()=>!document.querySelector('[data-repair-id="T3"] [data-action="handover"]')?.disabled);
+      assert.equal(await el('#handoverModal').isVisible(),false);
+      assert.equal(writes.length,0);
+      stale=false;
     });
 
     await check('private receipt requires one explicit payment, rejects Enter and ignores double clicks',async()=>{
@@ -158,6 +238,13 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       assert.equal(await el('#handoverModal .modal-close').evaluate(button=>button===document.activeElement),true);
       assert.equal(await el('#handoverDocument').inputValue(),'E');
       assert.equal(await el('#handoverConfirm').isVisible(),false);
+      assert.equal(await el('#epsonSplit select').count(),2);
+      assert.match(await el('#epsonSplit [data-service]').innerText(),/30[,.]00/);
+      assert.match(await el('#epsonSplit [data-parts]').innerText(),/75[,.]35/);
+      await el('#epsonSplit select').first().selectOption('part');
+      assert.match(await el('#epsonSplit [data-parts]').innerText(),/105[,.]35/);
+      await el('#epsonSplit select').first().selectOption('service');
+      assert.match(await el('#epsonCard').innerText(),/Bancomat/);
       await preview('privato');
       await el('#epsonCash').press('Enter');
       await el('#epsonCard').press('Enter');
@@ -165,10 +252,11 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       assert.equal(writes.length,0);
       await el('#handoverDocument').selectOption('I');
       assert.equal(await el('#epsonCash').isVisible(),false);
+      assert.equal(await el('#epsonSplit').isVisible(),false);
       await el('#handoverDocument').selectOption('E');
       await el('#epsonCash').evaluate(btn=>{btn.click();btn.click();document.querySelector('#epsonCard').click();});
       await row('T3').locator('.checkout-receipt').waitFor();
-      assert.deepEqual(writes,[{id:'T3',body:{document_type:'E',updated_at:tickets[3].updated_at,payment:'cash',total_cents:10535,revision:3}}]);
+      assert.deepEqual(writes,[{id:'T3',body:{document_type:'E',updated_at:tickets[3].updated_at,payment:'cash',total_cents:10535,revision:3,line_kinds:['service','part']}}]);
       assert.equal(await row('T3').locator('[data-action="handover"]').count(),0);
       assert.equal(await row('T3').locator('.repair-state,[data-action="edit"]').count(),0);
       await row('T3').locator('[data-action="detail"]').click();
@@ -245,12 +333,27 @@ module.exports = async function checkoutBrowser({context, base, check}) {
         outcome=mode;
         const before=writes.length;
         await open(id);
+        assert.equal(await el('#epsonCard').isDisabled(),true);
+        assert.equal(await el('#epsonCash').isDisabled(),true);
+        if (id==='T4') {
+          await el('#epsonSplit select').selectOption('part');
+        } else {
+          await el('#epsonPartsAmount').fill('105,36');
+          assert.equal(await el('#epsonCard').isDisabled(),true);
+          await el('#epsonPartsAmount').fill('12,354');
+          assert.equal(await el('#epsonCash').isDisabled(),true);
+          await el('#epsonPartsAmount').fill('25,35');
+          assert.match(await el('#epsonSplit [data-service]').innerText(),/80[,.]00/);
+          await preview('misto');
+        }
         await el('#epsonCard').click();
         await el('#handoverError').filter({hasText:'Non ripetere'}).waitFor();
         assert.equal(await el('#epsonCash').isVisible(),false);
         assert.equal(await el('#handoverConfirm').isVisible(),false);
         assert.equal(await el('#handoverDocument').isDisabled(),true);
         assert.equal(writes.at(-1).body.payment,'card');
+        if (id==='T4') assert.deepEqual(writes.at(-1).body.line_kinds,['part']);
+        else assert.equal(writes.at(-1).body.parts_cents,2535);
         await el('#handoverCancel').click();
         assert.equal(await row(id).locator('.repair-state,[data-action="edit"]').count(),0);
         assert.equal(await row(id).locator('[data-action="handover"]').count(),0);
@@ -289,6 +392,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       outcome='rejected';
       await page.reload();
       await open('T6');
+      await el('#epsonSplit [data-all="part"]').click();
       assert.equal(await el('#epsonCash').isDisabled(),true);
       assert.match(await el('#epsonCash').innerText(),/Gestisci in cassa/);
       assert.match(await el('#handoverNote').innerText(),/arrotondamento/);
@@ -297,15 +401,18 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       assert.equal(writes.length,before);
       await el('#epsonCard').click();
       await el('#handoverError').filter({hasText:'Stampante in stato Z.'}).waitFor();
+      assert.equal(writes.at(-1).body.parts_cents,10536);
       await el('#handoverCancel').click();
       outcome='ok';
       await open('T6');
       await page.setViewportSize({width:390,height:844});
+      await el('#epsonSplit [data-all="service"]').click();
       await preview('mobile');
       assert.equal(await el('#handoverModal .modal').evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);
       await el('#epsonCard').click();
       await row('T6').locator('.checkout-receipt').waitFor();
       assert.equal(writes.at(-1).body.payment,'card');
+      assert.equal(writes.at(-1).body.parts_cents,0);
       await el('#optionsButton').click();
       await el('#optLangSelect').waitFor();
       assert.equal(await el('#handoverSettings').count(),0);

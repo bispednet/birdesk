@@ -3,7 +3,24 @@
 #handoverModal .checkout-pay .btn{min-height:66px;white-space:normal;text-align:left;line-height:1.45;gap:12px;padding:10px 8px}
 .checkout-pay svg{width:24px;flex-shrink:0;color:var(--text-secondary)}
 .checkout-pay strong{display:block;font-size:15px;font-variant-numeric:tabular-nums}
-#epsonCash:disabled{cursor:not-allowed;opacity:.7}
+#handoverModal .checkout-pay .btn:disabled{cursor:not-allowed;opacity:.65}
+#handoverModal .checkout-pay .btn:not(:disabled):hover{border-color:var(--primary)}
+#handoverModal:has(#epsonSplit:not([hidden])) .modal{max-width:560px}
+#handoverModal #epsonSplit{margin-top:14px}
+#handoverModal #epsonSplitHint:empty{display:none}
+#epsonSplit .checkout-lines{display:grid;gap:7px;max-height:min(28vh,240px);overflow:auto;padding:3px}
+.checkout-line{display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(120px,29%);gap:10px;align-items:center;margin:0;font-size:14px;color:var(--text-primary)}
+.checkout-line select,.checkout-manual input{min-width:0;font-size:14px;padding:7px 8px;min-height:36px}
+.checkout-line b,.checkout-sums b{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:650}
+.checkout-manual{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.checkout-manual label{font-size:14px;color:var(--text-primary);margin:0}
+.checkout-manual input{flex:1 1 98px;min-width:98px}
+.checkout-manual input[aria-invalid=true]{border-color:var(--primary)}
+.checkout-manual .btn{min-height:36px}
+.checkout-sums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px;padding:12px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;font-size:13px;color:var(--text-secondary)}
+.checkout-sums span{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px}
+.checkout-sums span+span{border-left:1px solid var(--border);padding-left:12px}
+.checkout-sums b{font-size:15px;color:var(--text-primary)}
 #handoverReview{margin-top:8px}
 #handoverWork{margin-top:6px}
 html[data-theme=dark] :is(#handoverWork,#handoverReview,#easyfattReset){color:#ff979a}
@@ -14,6 +31,17 @@ html[data-theme=dark] :is(#handoverWork,#handoverReview,#easyfattReset){color:#f
 #handoverSettings .form-group{min-width:0;margin:0}
 #handoverSettings input{min-width:0}
 #handoverSettings .checkout-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:12px 16px;margin-top:12px}
+#epsonConfig{container-type:inline-size}
+#handoverSettings .checkout-grid:has(.checkout-code){grid-template-columns:repeat(2,minmax(0,1fr))}
+@container (min-width:1220px){
+  #handoverSettings .checkout-grid:has(.checkout-code){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@container (max-width:620px){
+  #handoverSettings .checkout-grid:has(.checkout-code){grid-template-columns:minmax(0,1fr)}
+}
+.checkout-code{display:flex;gap:6px;min-width:0}
+.checkout-code:has(select:not([hidden])) input{flex:0 0 78px}
+.checkout-code select{flex:1 1 auto;padding-inline:8px}
 .checkout-check,.checkout-tools{display:flex;align-items:center;margin-top:14px;gap:10px;font-size:13px;line-height:1.5}
 .checkout-tools{flex-wrap:wrap;color:var(--text-secondary)}
 .checkout-check{cursor:pointer;color:var(--text-primary)}
@@ -33,6 +61,12 @@ html[data-theme=light] :is(.checkout-receipt,#epsonStatus[data-state=ok]){color:
 @container surface (max-width:510px){
   .checkout-pay svg{display:none}
   #handoverModal .checkout-pay .btn{text-align:center}
+  .checkout-line{grid-template-columns:minmax(0,1fr) 120px;gap:4px 8px}
+  .checkout-line select{grid-column:2;grid-row:1/3}
+  .checkout-manual input{flex-basis:calc(100% - 108px)}
+  .checkout-manual button{flex:1}
+  .checkout-sums{grid-template-columns:minmax(0,1fr)}
+  .checkout-sums span+span{padding:0;border:0}
   #epsonReviewForm{padding:12px;margin:0 12px 12px}
 }
 @media (max-height:660px){

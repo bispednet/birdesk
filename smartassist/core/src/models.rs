@@ -40,11 +40,21 @@ pub struct Customer {
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub duplicate_group: Option<String>,
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkKind {
+    Service,
+    Part,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct WorkItem {
     pub name: String,
     pub amount_cents: i64,
+    // Older tickets have no classification. Never infer one from free text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<WorkKind>,
 }
 
 #[derive(Clone, Debug, Serialize)]

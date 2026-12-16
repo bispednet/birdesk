@@ -13,7 +13,7 @@ module.exports = async function repairFlowBrowser({context, base, check}) {
   const lines = el('#flowWork .work-row');
   const errors = [], writes = [], queries = [], summaries = [];
   const prices = {revision:1,items:[
-    {name:'Ripristino sistema operativo',amount_cents:7000},
+    {name:'Ripristino sistema operativo',amount_cents:7000,kind:'service'},
     {name:'Rimozione virus',amount_cents:6500},
     {name:'Backup dati',amount_cents:3500},
     {name:'Installazione software',amount_cents:2500},
@@ -177,6 +177,15 @@ module.exports = async function repairFlowBrowser({context, base, check}) {
       await lines.last().locator('.work-remove').click();
       await price('Backup dati').click();
       assert.equal(await lines.count(),2);
+      assert.equal(await lines.first().locator('.work-kind').inputValue(),'service');
+      assert.equal(await lines.last().locator('.work-kind').inputValue(),'');
+      await lines.last().locator('.work-kind').selectOption('service');
+      await el('#flowWork [data-new-line="part"]').click();
+      assert.equal(await lines.last().locator('.work-kind').inputValue(),'part');
+      await lines.last().locator('.work-name').fill('RAM 16 GB');
+      await lines.last().locator('.work-amount').fill('40');
+      assert.match(await el('#flowDue').innerText(),/145[,.]00/);
+      await lines.last().locator('.work-remove').click();
       assert.match(await el('#flowDue').innerText(),/105[,.]00/);
       await preview('lavori');
       await lines.last().locator('.work-name').fill('Backup foto');
@@ -203,7 +212,7 @@ module.exports = async function repairFlowBrowser({context, base, check}) {
       await el('tr[data-repair-id="R1"] [data-action="handover"]').waitFor();
       assert.equal(writes.length,3);
       assert.deepEqual(writes.at(-1),{id:'R1',data:{updated_at,state_id:600,total_amount:104.55,work_items:[
-        {name:'Ripristino sistema operativo',amount_cents:7000},{name:'Backup foto',amount_cents:3455}
+        {name:'Ripristino sistema operativo',amount_cents:7000,kind:'service'},{name:'Backup foto',amount_cents:3455,kind:'service'}
       ]}});
       assert.equal(prices.revision,1);
       assert.equal(prices.items[2].amount_cents,3500);
@@ -234,6 +243,7 @@ module.exports = async function repairFlowBrowser({context, base, check}) {
       await el('#repairFlowModal.active #flowWork .work-row').last().waitFor();
       assert.equal(await lines.count(),2);
       assert.equal(await lines.last().locator('.work-name').inputValue(),'Backup foto');
+      assert.equal(await lines.last().locator('.work-kind').inputValue(),'service');
       assert.match(await el('#flowDue').innerText(),/104[,.]55/);
       await el('#flowSave').click();
       await el('#handoverModal.active').waitFor();

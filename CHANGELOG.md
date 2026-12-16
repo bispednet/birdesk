@@ -1,5 +1,12 @@
 # Changelog della distribuzione birdesk
 
+## Birdesk e SmartAssist 2.0.0-rc.24 — 2026-12-16
+
+- **Leggi cassa** mostra matricola, stato, reparti e tasti di pagamento della Epson FP-81 II RT. Chi usa la RC23 deve completare la [configurazione](docs/CASSA-EPSON.md) prima di emettere.
+- **Riconsegna** distingue assistenza e ricambi sullo stesso documento e richiede la scelta fra contanti e Bancomat o carta già incassati. Corretto il focus della finestra.
+- Accesso SmartAssist e titoli delle sezioni più brevi in italiano e inglese.
+- Gli aggiornamenti usano GitHub quando il file è verificato e BISPED come seconda fonte. L’aggiornamento dalla RC23 arriva ancora da BISPED.
+
 ## Birdesk e SmartAssist 2.0.0-rc.23 — 2026-12-16
 
 - **Interventi** apre la scheda in consultazione dalla riga. Sono disponibili il cambio di stato rapido, il ripristino dei filtri, lo storico ricambi e il listino modificabile con calcolo del saldo.

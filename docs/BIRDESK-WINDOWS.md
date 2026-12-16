@@ -48,7 +48,7 @@ Per l’**accesso non presidiato**, concorda prima la modalità con il cliente. 
 | Lite → Technician installato | Sostituisce l’edizione installata. Lo stesso PC ha un’unica installazione registrata. | Verificare ID, password e metodo di autenticazione dopo il cambio di edizione. |
 | Riparazione e disinstallazione | La riparazione modifica il servizio sul posto e ripristina il collegamento della tray. La disinstallazione elimina programma, servizio e collegamenti. | La riparazione non reimporta il profilo utente. La disinstallazione conserva le configurazioni. |
 
-Il controllo automatico cerca una nuova versione. Download e avvio del pacchetto richiedono conferma. Terminare le sessioni e i trasferimenti prima di aggiornare. L’aggiornamento controlla dimensione e SHA-256 del download. Questi controlli non certificano la firma dell’editore. La copia sul posto può lasciare file obsoleti e non offre un ripristino automatico della versione precedente in caso di interruzione.
+Il controllo automatico cerca una nuova versione su BISPED. Dalla RC24 il download usa GitHub se la copia è verificata. Se il trasferimento fallisce, riparte da BISPED. Download e avvio del pacchetto richiedono conferma. Terminare le sessioni e i trasferimenti prima di aggiornare. L’aggiornamento controlla dimensione e SHA-256 del download. Questi controlli non certificano la firma dell’editore. La copia sul posto può lasciare file obsoleti e non offre un ripristino automatico della versione precedente in caso di interruzione.
 
 ## Perché la rc.9 poteva dare indicazioni errate
 

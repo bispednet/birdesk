@@ -21,6 +21,8 @@ pub(crate) struct HandoverInput {
     pub payment: String,
     pub revision: Option<i64>,
     pub total_cents: Option<i64>,
+    pub line_kinds: Option<Vec<crate::WorkKind>>,
+    pub parts_cents: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -138,7 +140,7 @@ impl SmartAssist {
     ) -> Result<Value> {
         let kind = input.document_type.as_str();
         validate_type(kind)?;
-        if !input.payment.is_empty() {
+        if !input.payment.is_empty() || input.line_kinds.is_some() || input.parts_cents.is_some() {
             return Err(Error::Validation(
                 "Pagamento non valido per il documento selezionato.".into(),
             ));

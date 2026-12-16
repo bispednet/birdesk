@@ -6,7 +6,7 @@ use crate::{
     local_now,
     repairs::record_closure,
     workshop::{self, WorkUpdate},
-    Error, Principal, Result, SmartAssist, WorkItem,
+    Error, Principal, Result, SmartAssist, WorkItem, WorkKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,14 +22,21 @@ pub(crate) struct Printer {
     enabled: bool,
     host: String,
     serial: String,
-    operator: u8,
-    department: u8,
+    pub(crate) operator: u8,
+    pub(crate) department: u8,
+    #[serde(default)]
+    pub(crate) parts_department: u8,
+    #[serde(default)]
+    pub(crate) cash_index: Option<u8>,
+    #[serde(default)]
+    pub(crate) card_index: u8,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Check {
     pub host: String,
+    pub department_start: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +69,9 @@ impl Config {
                 serial: row.try_get("serial")?,
                 operator: row.try_get("operator")?,
                 department: row.try_get("department")?,
+                parts_department: row.try_get("parts_department")?,
+                cash_index: row.try_get("cash_index")?,
+                card_index: row.try_get("card_index")?,
             },
             revision: row.try_get("revision")?,
             restore_review: row.try_get("restore_review")?,
@@ -75,8 +85,21 @@ impl Printer {
         if self.enabled || !self.host.is_empty() {
             epson::validate_ip(&self.host).map_err(Error::Validation)?;
         }
-        if !(1..=12).contains(&self.operator)
-            || !(1..=99).contains(&self.department)
+        if self.enabled
+            && (self.department == self.parts_department
+                || self.parts_department == 0
+                || self.department == 0
+                || self.operator == 0
+                || self.cash_index.is_none()
+                || self.card_index == 0)
+        {
+            return Err(Error::Validation("Configura operatore, reparti distinti per assistenza e ricambi e tasti di pagamento Epson.".into()));
+        }
+        if self.operator > 12
+            || self.department > 99
+            || self.parts_department > 99
+            || self.cash_index.is_some_and(|index| index > 5)
+            || self.card_index > 10
             || !(self.serial.is_empty()
                 || (self.serial.len() == 11
                     && self
@@ -188,13 +211,16 @@ pub(crate) async fn configure(
     no_pending(db).await?;
     sqlx::query(
         "UPDATE checkout_settings SET revision=revision+1,enabled=?,host=?,serial=?,operator=?,
-        department=?,easyfatt_open=?,restore_review=? WHERE id=1",
+        department=?,parts_department=?,cash_index=?,card_index=?,easyfatt_open=?,restore_review=? WHERE id=1",
     )
     .bind(use_rt)
     .bind(&printer.host)
     .bind(&printer.serial)
     .bind(printer.operator)
     .bind(printer.department)
+    .bind(printer.parts_department)
+    .bind(printer.cash_index)
+    .bind(printer.card_index)
     .bind(settings.easyfatt_open.unwrap_or(conf.easyfatt_open))
     .bind(conf.restore_review && !use_rt)
     .execute(db)
@@ -239,13 +265,18 @@ pub(crate) async fn lines(
     total: i64,
     reference: &str,
 ) -> Result<Vec<WorkItem>> {
-    let mut items = workshop::summary(db, id).await?.work_items;
+    let items = workshop::summary(db, id).await?.work_items;
     if items.is_empty() {
-        items.push(WorkItem {
+        return Ok(vec![WorkItem {
             name: format!("Assistenza - {reference}"),
             amount_cents: total,
-        });
+            kind: None,
+        }]);
     }
+    paid_lines(items, total)
+}
+
+fn paid_lines(mut items: Vec<WorkItem>, total: i64) -> Result<Vec<WorkItem>> {
     if items.len() > 40
         || items.iter().any(|line| {
             !(0..=total).contains(&line.amount_cents)
@@ -263,6 +294,48 @@ pub(crate) async fn lines(
     Ok(items)
 }
 
+// Prices always come from the locked ticket. The till supplies only a
+// classification for each positive line, or a split for a manual total.
+fn fiscal_lines(
+    items: Vec<WorkItem>,
+    total: i64,
+    reference: &str,
+    input: &HandoverInput,
+) -> Result<Vec<WorkItem>> {
+    let invalid = || {
+        Error::Validation("Ripartisci il totale tra assistenza e ricambi prima di emettere.".into())
+    };
+    if items.is_empty() {
+        let parts = input
+            .parts_cents
+            .filter(|v| (0..=total).contains(v))
+            .filter(|_| input.line_kinds.is_none())
+            .ok_or_else(invalid)?;
+        return Ok([
+            (WorkKind::Service, "Assistenza", total - parts),
+            (WorkKind::Part, "Ricambi", parts),
+        ]
+        .into_iter()
+        .filter(|(_, _, c)| *c > 0)
+        .map(|(kind, label, amount_cents)| WorkItem {
+            name: format!("{label} - {reference}"),
+            amount_cents,
+            kind: Some(kind),
+        })
+        .collect());
+    }
+    let mut lines = paid_lines(items, total)?;
+    let kinds = input
+        .line_kinds
+        .as_ref()
+        .filter(|v| v.len() == lines.len() && input.parts_cents.is_none())
+        .ok_or_else(invalid)?;
+    for (line, kind) in lines.iter_mut().zip(kinds) {
+        line.kind = Some(*kind);
+    }
+    Ok(lines)
+}
+
 struct Order {
     attempt_id: String,
     printer: Printer,
@@ -272,10 +345,11 @@ struct Order {
 }
 
 impl SmartAssist {
-    pub(crate) async fn epson_check(&self, host: &str) -> Result<epson::Status> {
+    pub(crate) async fn epson_check(&self, input: Check) -> Result<epson::Configuration> {
         let _counter = self.cashier.try_lock().map_err(|_| busy())?;
-        epson::validate_ip(host).map_err(Error::Validation)?;
-        epson::check(host).await.map_err(Error::Validation)
+        epson::check(&input.host, input.department_start.unwrap_or(1))
+            .await
+            .map_err(Error::Validation)
     }
 
     async fn reserve(&self, p: &Principal, id: &str, input: HandoverInput) -> Result<Order> {
@@ -341,12 +415,33 @@ impl SmartAssist {
             row.try_get::<i64, _>("number")?,
             row.try_get::<i64, _>("year")?
         );
-        let items = lines(&mut tx, id, total, &reference).await?;
+        let work = workshop::summary(&mut tx, id).await?;
+        let items = fiscal_lines(work.work_items.clone(), total, &reference, &input)?;
+        // The printer gets only charged lines. Preserve free work in the ticket
+        // in its original position, including after a delayed confirmation.
+        let mut recorded = work.work_items;
+        if recorded.is_empty() {
+            recorded = items.clone();
+        } else {
+            for (original, charged) in recorded
+                .iter_mut()
+                .filter(|i| i.amount_cents > 0)
+                .zip(&items)
+            {
+                original.kind = charged.kind;
+            }
+        }
+        let rt = &conf.printer;
+        // The snapshot also survives a later change of register settings.
+        let allocation = json!({
+            "items":recorded, "department":rt.department, "parts_department":rt.parts_department,
+            "operator":rt.operator, "index":if input.payment=="cash" {rt.cash_index} else {Some(rt.card_index)}
+        });
         let attempt_id = uuid::Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO checkout_attempts(attempt_id,repair_id,at,actor_id,payment,total_cents,serial,status)
-            VALUES(?,?,?,?,?,?,?,'pending')")
+        sqlx::query("INSERT INTO checkout_attempts(attempt_id,repair_id,at,actor_id,payment,total_cents,serial,allocation,status)
+            VALUES(?,?,?,?,?,?,?,?,'pending')")
             .bind(&attempt_id).bind(id).bind(local_now()).bind(&p.id).bind(&input.payment).bind(total)
-            .bind(&conf.printer.serial).execute(&mut *tx).await?;
+            .bind(&conf.printer.serial).bind(allocation.to_string()).execute(&mut *tx).await?;
         self.audit(&mut tx, &p.id, "epson_pending", "checkout", &attempt_id)
             .await?;
         tx.commit().await?;
@@ -369,8 +464,7 @@ impl SmartAssist {
             let rt = &order.printer;
             epson::issue(
                 &rt.host,
-                rt.operator,
-                rt.department,
+                rt,
                 &order.payment,
                 &order.items,
                 order.total,
@@ -478,8 +572,8 @@ impl SmartAssist {
     ) -> Result<()> {
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
-        let (id, amount, serial): (String, i64, String) = sqlx::query_as(
-            "SELECT repair_id,total_cents,serial FROM checkout_attempts
+        let (id, amount, serial, allocation): (String, i64, String, Option<String>) = sqlx::query_as(
+            "SELECT repair_id,total_cents,serial,json_extract(allocation,'$.items') FROM checkout_attempts
              WHERE attempt_id=? AND status='pending'",
         )
         .bind(attempt)
@@ -523,7 +617,7 @@ impl SmartAssist {
                 return Err(uncertain());
             }
             record_closure(&mut tx, &id, Some(&stamp)).await?;
-            WorkUpdate::default()
+            WorkUpdate::from_checkout(allocation.as_deref())?
                 .record(&mut tx, p, &id, Some(600))
                 .await?;
             self.audit(&mut tx, &p.id, "handover", "repair", &id)

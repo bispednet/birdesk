@@ -56,13 +56,99 @@ window.BirdeskCheckout = (function () {
       <option value="I">${t('Fattura · Easyfatt','Invoice · Easyfatt')}</option>` : ''}`;
   }
 
+  const validCode = (value, max) => Number.isInteger(value) && value >= 1 && value <= max;
+  const printerReady = rt => validCode(rt?.department, 99) && validCode(rt?.parts_department, 99) &&
+    rt.department !== rt.parts_department && (rt.cash_index === 0 || validCode(rt.cash_index, 5)) && validCode(rt.card_index, 10);
+
+  // The backend owns the item prices. Send only the classification of priced
+  // lines, in order. A ticket without items requires an explicit parts amount.
+  function allocation(host, total, items, onChange) {
+    const priced = items.filter(item => item.amount_cents > 0);
+    const serviceLabel = t('Assistenza', 'Labour'), partLabel = t('Ricambi', 'Parts');
+    let rows = '', read;
+    if (priced.length) {
+      rows = `<div class="checkout-lines">${priced.map(item => `
+        <label class="checkout-line">
+          <span>${esc(item.name)}</span><b>${C.money(item.amount_cents)}</b>
+          <select required aria-label="${t('Tipo', 'Type')} · ${esc(item.name)}">
+            <option value="">${t('Scegli tipo', 'Select type')}</option>
+            <option value="service"${item.kind === 'service' ? ' selected' : ''}>${serviceLabel}</option>
+            <option value="part"${item.kind === 'part' ? ' selected' : ''}>${partLabel}</option>
+          </select>
+        </label>`).join('')}</div>`;
+    } else {
+      rows = `<div class="checkout-manual">
+        <label for="epsonPartsAmount">${partLabel} (€)</label>
+        <input id="epsonPartsAmount" type="text" inputmode="decimal" maxlength="10" autocomplete="off" required
+          aria-describedby="epsonSplitHint" placeholder="${t('Importo', 'Amount')}">
+        <button type="button" class="btn btn-secondary btn-sm" data-all="service">${t('Solo assistenza','Labour only')}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-all="part">${t('Solo ricambi','Parts only')}</button>
+      </div>`;
+    }
+    host.innerHTML = rows + `<div class="checkout-sums" aria-live="polite">
+      <span>${serviceLabel} <b data-service></b></span><span>${partLabel} <b data-parts></b></span>
+    </div><p class="field-help" id="epsonSplitHint" role="status"></p>`;
+    const hint = host.querySelector('#epsonSplitHint');
+    const show = (parts, message = '') => {
+      host.querySelector('[data-service]').textContent = parts == null ? '—' : C.money(total - parts);
+      host.querySelector('[data-parts]').textContent = parts == null ? '—' : C.money(parts);
+      hint.textContent = message;
+    };
+    if (priced.length) {
+      const selects = [...host.querySelectorAll('select')];
+      read = () => {
+        const kinds = selects.map(select => select.value);
+        if (kinds.some(kind => !['service','part'].includes(kind))) {
+          show(null, t('Indica il tipo per ogni voce.', 'Choose a type for each item.'));
+          return null;
+        }
+        show(priced.reduce((sum, item, i) => sum + (kinds[i] === 'part' ? item.amount_cents : 0), 0));
+        return {line_kinds:kinds};
+      };
+      selects.forEach(select => select.addEventListener('change', onChange));
+    } else {
+      const field = host.querySelector('input');
+      read = () => {
+        const text = field.value.trim();
+        const match = /^(\d{1,7})(?:[,.](\d{1,2}))?$/.exec(text);
+        const value = match ? Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0')) : null;
+        if (value === null || value > total) {
+          field.setAttribute('aria-invalid', String(Boolean(text)));
+          show(null, text
+            ? t('Importo non valido. Massimo ', 'Invalid amount. Maximum ') + C.money(total)
+            : t('Per un lavoro misto inserisci il prezzo dei ricambi.', 'For a mixed job enter the parts amount.'));
+          return null;
+        }
+        field.removeAttribute('aria-invalid');
+        show(value);
+        return {parts_cents:value};
+      };
+      field.addEventListener('input', onChange);
+      host.querySelectorAll('button').forEach(button => button.addEventListener('click', () => {
+        field.value = button.dataset.all === 'part' ? (total / 100).toFixed(2).replace('.', t(',', '.')) : '0';
+        onChange();
+      }));
+    }
+    return read;
+  }
+
+  function codeField(id, label, maximum, minimum = 1) {
+    return `<div class="form-group">
+      <label for="${id}">${label}</label>
+      <div class="checkout-code">
+        <input id="${id}" type="number" min="${minimum}" max="${maximum}" required autocomplete="off" placeholder="${minimum}–${maximum}">
+        <select id="${id}Options" aria-label="${label} · ${t('Voci lette dalla cassa','Till entries')}" hidden></select>
+      </div>
+    </div>`;
+  }
+
   function settings() {
     const local = store() && Number.isSafeInteger(meta.handover?.revision);
     return `<details id="handoverSettings" class="panel admin-users">
       <summary>${t('Cassa e fatturazione','Checkout and invoicing')}<span id="epsonBadge" class="checkout-badge" hidden>${t('Verifica richiesta','Review needed')}</span></summary>
       <div id="epsonReview" hidden></div>
       <form id="handoverSettingsForm">
-        <p class="field-help">${t('Scegli il documento da proporre alla riconsegna. Il tecnico può cambiarlo prima di confermare.', 'Choose what to offer at checkout. Technicians can change it before confirming.')}</p>
+        <p class="field-help">${t('Documento proposto alla riconsegna', 'Default document at checkout')}</p>
         <div class="checkout-grid">
           <div class="form-group">
             <label for="handoverPrivate">${t('Privati','Individuals')}</label>
@@ -76,7 +162,7 @@ window.BirdeskCheckout = (function () {
         ${local ? `<p class="checkout-warning" id="epsonRestore" hidden>${t('Dopo il ripristino confronta le operazioni con il giornale Epson prima di riattivare la cassa.', 'After a restore, compare receipts with the Epson journal before enabling checkout.')}</p>
         <fieldset id="epsonConfig" hidden disabled>
           <legend>Epson RT</legend>
-          <p class="field-help">${t('Controlla sulla cassa il reparto IVA e il numero operatore. La verifica legge solo lo stato della stampante.', 'Check the VAT department and operator number at the till. The test only reads printer status.')}</p>
+          <p class="checkout-warning" id="epsonMigration" hidden>${t('Prima di emettere scontrini, completa e salva i reparti e i metodi di pagamento.', 'Set and save both departments and payment methods before issuing receipts.')}</p>
           <div class="checkout-grid">
             <div class="form-group">
               <label for="epsonHost">${t('Indirizzo IP della stampante','Printer IP address')}</label>
@@ -88,16 +174,20 @@ window.BirdeskCheckout = (function () {
             </div>
             <div class="form-group">
               <label for="epsonOperator">${t('Operatore','Operator')}</label>
-              <input id="epsonOperator" type="number" min="1" max="12" required>
-            </div>
-            <div class="form-group">
-              <label for="epsonDepartment">${t('Reparto IVA','VAT department')}</label>
-              <input id="epsonDepartment" type="number" min="1" max="99" required>
+              <input id="epsonOperator" type="number" min="1" max="12" required placeholder="1–12">
             </div>
           </div>
           <div class="checkout-tools">
-            <button type="button" class="btn btn-secondary btn-sm" id="epsonCheck">${t('Verifica stampante','Check printer')}</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="epsonCheck">${t('Leggi cassa','Read till')}</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="epsonMore" hidden>${t('Altri reparti','More departments')}</button>
             <span id="epsonStatus" role="status"></span>
+          </div>
+          <p class="field-help">${t('La lettura non emette scontrini. Inserisci il numero operatore e scegli i codici della cassa.', 'Reading the till issues no receipt. Enter the operator number and select the till codes.')}</p>
+          <div class="checkout-grid">
+            ${codeField('epsonDepartment', t('Reparto assistenza · manodopera','Service department · labour'), 99)}
+            ${codeField('epsonPartsDepartment', t('Reparto vendita · ricambi','Sales department · parts'), 99)}
+            ${codeField('epsonCashIndex', t('Codice contanti','Cash code'), 5, 0)}
+            ${codeField('epsonCardIndex', t('Codice Bancomat / carta','Debit / credit card code'), 10)}
           </div>
           <label class="checkout-check" id="epsonRestoreLabel" hidden><input type="checkbox" id="epsonRestoreConfirmed">${t('Ho confrontato le operazioni con il giornale Epson.', 'I checked the Epson journal against the restored records.')}</label>
         </fieldset>` : ''}
@@ -130,7 +220,7 @@ window.BirdeskCheckout = (function () {
   }
 
   function pendingLabel(p) {
-    return `#${p.number}/${p.year} · ${C.money(p.total_cents)} · ${p.payment === 'cash' ? t('Contanti','Cash') : t('Carta','Card')}`;
+    return `#${p.number}/${p.year} · ${C.money(p.total_cents)} · ${p.payment === 'cash' ? t('Contanti','Cash') : t('Bancomat / carta','Card')}`;
   }
 
   function reviewPending(p, stillCurrent, singleSubmission) {
@@ -199,6 +289,77 @@ window.BirdeskCheckout = (function () {
     }));
   }
 
+  // Reading is advisory. Pair a named list with each numeric entry, never
+  // auto-select a fiscal code, and discard previous readings on device changes.
+  function tillCodes() {
+    const fields = ['epsonDepartment','epsonPartsDepartment','epsonCashIndex','epsonCardIndex'].map($);
+    const [service, parts] = fields;
+    const groups = new Map(), cash = new Map(), cards = new Map();
+    const more = $('epsonMore');
+    let next = null;
+    const selectFor = field => $(field.id + 'Options');
+    const sync = () => {
+      for (const field of fields) {
+        const select = selectFor(field);
+        select.value = String(field.valueAsNumber);
+        if (select.selectedIndex < 0) select.selectedIndex = 0;
+      }
+      const a = service.valueAsNumber, b = parts.valueAsNumber;
+      service.setCustomValidity(groups.get(a)?.kind === 'part'
+        ? t('Questo reparto è di vendita. Scegli un reparto di assistenza.', 'This is a sales department. Choose a service department.') : '');
+      parts.setCustomValidity(a === b
+        ? t('Usa due reparti diversi per assistenza e ricambi.', 'Use separate departments for labour and parts.')
+        : groups.get(b)?.kind === 'service'
+          ? t('Questo reparto è di assistenza. Scegli un reparto di vendita.', 'This is a service department. Choose a sales department.') : '');
+    };
+    for (const field of fields) {
+      const select = selectFor(field);
+      select.addEventListener('change', () => {
+        field.value = select.value;
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+    }
+    const choices = (field, entries, kind) => {
+      const select = selectFor(field);
+      select.replaceChildren(new Option(t('Scegli dalla cassa','Choose from till'),''));
+      for (const item of entries.values()) {
+        if (kind && item.kind !== kind) continue;
+        const vat = Number.isInteger(item.vat_basis_points) ? ' · ' + t('IVA ', 'VAT ') +
+          (item.vat_basis_points / 100).toLocaleString(t('it-IT','en-GB')) + '%' : '';
+        select.add(new Option([String(item.id),item.name].filter(Boolean).join(' · ') + vat, String(item.id)));
+      }
+      select.hidden = select.options.length < 2;
+    };
+    const render = () => {
+      choices(service, groups, 'service');
+      choices(parts, groups, 'part');
+      choices(fields[2], cash);
+      choices(fields[3], cards);
+      more.hidden = !next;
+      sync();
+    };
+    const merge = (entries, items, max) => {
+      for (const item of items || []) if (validCode(item.id, max)) entries.set(item.id, item);
+    };
+    return {
+      sync,
+      get next() { return next; },
+      clear(resetFields = false) {
+        groups.clear(); cash.clear(); cards.clear(); next = null;
+        if (resetFields) fields.forEach(field => { field.value = ''; });
+        render();
+      },
+      append(result, start) {
+        merge(groups, result.departments, 99);
+        if (result.cash_methods?.length) cash.set(0, {id:0, name:t('Contanti standard','Standard cash')});
+        merge(cash, result.cash_methods, 5);
+        merge(cards, result.card_methods, 10);
+        next = validCode(result.next_department, 99) && result.next_department > start ? result.next_department : null;
+        render();
+      }
+    };
+  }
+
   function bindSettings(stillCurrent, singleSubmission) {
     const form = $('handoverSettingsForm');
     if (!form) return;
@@ -206,8 +367,10 @@ window.BirdeskCheckout = (function () {
     const privateChoice = $('handoverPrivate'), businessChoice = $('handoverBusiness');
     const code = $('handoverVatCode'), rate = $('handoverVatPercent');
     const printer = $('epsonConfig'), serial = $('epsonSerial'), host = $('epsonHost');
-    const check = $('epsonCheck'), status = $('epsonStatus');
-    let config, checking = false, saving = false, changed = false;
+    const service = $('epsonDepartment'), parts = $('epsonPartsDepartment');
+    const check = $('epsonCheck'), more = $('epsonMore'), status = $('epsonStatus');
+    const codes = printer && tillCodes();
+    let config, checking = false, saving = false, changed = false, autoSerial = '', readRevision = 0;
     const easyfatt = () => [privateChoice.value, businessChoice.value].some(k => k === 'B' || k === 'I');
     const sync = () => {
       $('handoverTax').disabled = $('handoverTax').hidden = !easyfatt();
@@ -225,13 +388,27 @@ window.BirdeskCheckout = (function () {
       rate.value = config.vat_percent ?? 22;
       if (printer) {
         const rt = config.epson || {};
+        if (host.value !== rt.host || serial.value !== rt.serial) {
+          codes.clear();
+          status.textContent = '';
+        }
         host.value = rt.host || '';
         serial.value = rt.serial || '';
-        $('epsonOperator').value = rt.operator ?? 1;
-        $('epsonDepartment').value = rt.department ?? 1;
+        serial.setCustomValidity('');
+        autoSerial = '';
+        const configured = Boolean(rt.host || rt.enabled);
+        $('epsonOperator').value = configured ? rt.operator || '' : '';
+        service.value = configured ? rt.department || '' : '';
+        parts.value = configured ? rt.parts_department || '' : '';
+        $('epsonCashIndex').value = configured ? rt.cash_index ?? '' : '';
+        $('epsonCardIndex').value = configured ? rt.card_index || '' : '';
+        codes.sync();
+        const migration = rt.enabled && !printerReady(rt);
+        $('epsonMigration').hidden = !migration;
         $('easyfattOpen').checked = Boolean(config.easyfatt_open);
         $('epsonRestoreConfirmed').checked = false;
         reviewPending(config.pending, stillCurrent, singleSubmission);
+        if (migration) $('epsonBadge').hidden = false;
       }
       for (const select of [privateChoice,businessChoice]) {
         const selected = select.selectedIndex;
@@ -281,36 +458,58 @@ window.BirdeskCheckout = (function () {
     form.addEventListener('input', event => {
       changed = true;
       feedback.textContent = '';
-      if (event.target === host || event.target === serial) status.textContent = '';
+      if (event.target === host || event.target === serial) {
+        ++readRevision;
+        status.textContent = '';
+        serial.setCustomValidity('');
+        if (event.target === host && autoSerial && autoSerial === serial.value) serial.value = '';
+        autoSerial = '';
+        codes.clear(event.target === host);
+      }
+      if (printer?.contains(event.target) && event.target.tagName === 'INPUT') codes.sync();
       sync();
     });
-    check?.addEventListener('click', async () => {
-      if (checking || saving || !host.reportValidity()) return;
-      checking = check.disabled = $('handoverSettingsSave').disabled = true;
+    async function readTill(start) {
+      if (!start || checking || saving || !host.reportValidity() || !serial.reportValidity()) return;
+      checking = check.disabled = more.disabled = $('handoverSettingsSave').disabled = true;
+      const revision = ++readRevision;
+      if (start === 1) codes.clear();
       const address = host.value, expected = serial.value.trim().toUpperCase();
+      status.dataset.state = '';
       status.textContent = t('Verifica in corso…', 'Checking…');
       try {
-        const result = await api('epson/check', {host:address});
-        if (!stillCurrent() || host.value !== address || expected !== serial.value.trim().toUpperCase()) return;
+        const result = await api('epson/check', start === 1 ? {host:address} : {host:address, department_start:start});
+        if (!stillCurrent() || revision !== readRevision || host.value !== address || expected !== serial.value.trim().toUpperCase()) return;
         const mismatch = expected && result.serial && result.serial !== expected;
-        status.dataset.state = result.ready && !mismatch ? 'ok' : 'error';
+        status.dataset.state = result.ready && !mismatch && !result.read_warning ? 'ok' : 'error';
+        if (mismatch) {
+          codes.clear();
+          status.textContent = t('Matricola diversa da quella impostata. Verifica la stampante.', 'Different serial number. Check the printer.');
+          serial.setCustomValidity(status.textContent);
+          return;
+        }
         if (!expected && result.serial && result.ready) {
-          serial.value = result.serial;
+          autoSerial = serial.value = result.serial;
           changed = true;
         }
-        status.textContent = mismatch
-          ? t('Matricola diversa da quella impostata. Verifica la stampante.', 'Different serial number. Check the printer.')
-          : result.message || (result.ready ? t('Stampante pronta.', 'Printer ready.') : t('Stampante non pronta.', 'Printer not ready.'));
+        codes.append(result, start);
+        const state = result.ready ? t('Stampante pronta.', 'Printer ready.')
+          : t(result.message || 'Stampante non pronta.', 'Printer not ready. Check the till.');
+        status.textContent = result.read_warning
+          ? state + ' ' + t(result.read_warning, 'Some codes could not be read. Check the till before issuing a receipt.')
+          : state;
       } catch (error) {
-        if (stillCurrent()) {
+        if (stillCurrent() && revision === readRevision) {
           status.dataset.state = 'error';
-          status.textContent = error.data?.error || error.message;
+          status.textContent = t(error.data?.error || error.message, 'Cannot read the till. Check the address and connection.');
         }
       } finally {
-        checking = check.disabled = false;
+        checking = check.disabled = more.disabled = false;
         if (stillCurrent()) $('handoverSettingsSave').disabled = false;
       }
-    });
+    }
+    check?.addEventListener('click', () => readTill(1));
+    more?.addEventListener('click', () => readTill(codes.next));
 
     form.addEventListener('submit', singleSubmission(async () => {
       if (checking || saving || form.hidden) return;
@@ -333,7 +532,10 @@ window.BirdeskCheckout = (function () {
           enabled, host:enabled ? host.value.trim() : old.host || '',
           serial:enabled ? serial.value.trim().toUpperCase() : old.serial || '',
           operator:enabled ? $('epsonOperator').valueAsNumber : old.operator || 1,
-          department:enabled ? $('epsonDepartment').valueAsNumber : old.department || 1
+          department:enabled ? service.valueAsNumber : old.department || 1,
+          parts_department:enabled ? parts.valueAsNumber : old.parts_department || 0,
+          cash_index:enabled ? $('epsonCashIndex').valueAsNumber : old.cash_index ?? null,
+          card_index:enabled ? $('epsonCardIndex').valueAsNumber : old.card_index || 0
         };
         if (enabled && config.restore_review) body.restore_confirmed = $('epsonRestoreConfirmed').checked;
       }
@@ -358,7 +560,7 @@ window.BirdeskCheckout = (function () {
     }));
   }
 
-  return {settings, bindSettings, pendingLabel, options, autoOpen,
+  return {settings, bindSettings, pendingLabel, options, autoOpen, allocation, printerReady,
     openInvoice:(xml, encode) => command('open', xml, encode),
     busy:() => Boolean(currentCommand), suspend:() => currentCommand?.({status:'cancelled'})};
 })();

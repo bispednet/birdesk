@@ -17,6 +17,7 @@
 #include <atomic>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #pragma comment(lib, "windowsapp.lib")
@@ -24,12 +25,14 @@
 #pragma comment(lib, "wintrust.lib")
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "version.lib")
+#pragma comment(lib, "winhttp.lib")
 
 namespace smartassist::updates {
 
 constexpr DWORD maxCatalog = 64 * 1024;
 constexpr DWORD maxSetup = 256 * 1024 * 1024;
 constexpr wchar_t host[] = L"rd.bisped.net";
+constexpr wchar_t githubHost[] = L"github.com";
 
 enum class Result { available, current, ready, network, catalog, disk, signature };
 
@@ -38,7 +41,13 @@ struct Release {
     std::wstring id;
     std::wstring digest;
     DWORD size = 0;
+    bool github = false;
 };
+
+inline std::wstring githubPath(const std::wstring& version) {
+    return L"/bispednet/birdesk/releases/download/v" + version +
+        L"/SmartAssist-Setup-" + version + L"-windows-x64.exe";
+}
 
 inline bool acceptsPreview(std::wstring_view current) {
     version_detail::Version installed{};
@@ -93,9 +102,17 @@ inline Result parseCatalog(const std::string& bytes, std::wstring_view current, 
         switch (CheckRelease(current, version)) {
             case UpdateStatus::upToDate: return Result::current;
             case UpdateStatus::unavailable: return Result::catalog;
-            case UpdateStatus::available:
-                release = {version, id, digest, static_cast<DWORD>(size)};
+            case UpdateStatus::available: {
+                // This optional field is a hint from the mirror health check.
+                // Rebuild the URL locally. Never accept an arbitrary download host.
+                const auto hint = store.GetNamedValue(L"github_url", nullptr);
+                const bool github = hint &&
+                    hint.ValueType() == winrt::Windows::Data::Json::JsonValueType::String &&
+                    std::wstring_view(hint.GetString()) ==
+                    std::wstring(L"https://") + githubHost + githubPath(version);
+                release = {version, id, digest, static_cast<DWORD>(size), github};
                 return Result::available;
+            }
         }
     } catch (const winrt::hresult_error&) {
         return Result::catalog;
@@ -105,29 +122,69 @@ inline Result parseCatalog(const std::string& bytes, std::wstring_view current, 
 
 using Http = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
 
-// No redirect, implicit Windows authentication, cookie or Referer. The JSON
-// catalog is bounded independently of Content-Length. The signed setup must
-// match BOTH the exact size in the catalog and its SHA-256.
+struct Target {
+    const wchar_t* server;
+    std::wstring path;
+};
+
+// Match the server-side verifier. Location contains a short-lived signed query,
+// which must remain in memory and must never be shown in diagnostics.
+inline bool followAsset(Target& target, DWORD status, unsigned hop, std::wstring_view location) {
+    if (std::wstring_view(target.server) == host || hop >= 2 ||
+        (status != 302 && status != 303 && status != 307) ||
+        location.size() > 8192 || location.substr(0, 8) != L"https://" ||
+        std::any_of(location.begin(), location.end(), [](wchar_t c) {
+            return c <= 0x20 || c > 0x7e || c == L'\\' || c == L'#';
+        })) return false;
+    location.remove_prefix(8);
+    const auto slash = location.find(L'/');
+    if (slash == location.npos || slash + 1 == location.size() || location[slash + 1] == L'/')
+        return false;
+    for (const auto* server : {L"release-assets.githubusercontent.com", L"objects.githubusercontent.com"}) {
+        if (location.substr(0, slash) != server) continue;
+        target = {server, std::wstring(location.substr(slash))};
+        return true;
+    }
+    return false;
+}
+
+// No automatic redirects, implicit Windows authentication, cookies or Referer.
+// Catalog requests and BISPED downloads never follow a redirect.
+inline Http openDownload(HINTERNET session, Target target, Http& connection) {
+    for (unsigned hop = 0; hop <= 2; ++hop) {
+        connection.reset(WinHttpConnect(session, target.server, INTERNET_DEFAULT_HTTPS_PORT, 0));
+        if (!connection) break;
+        Http request(WinHttpOpenRequest(connection.get(), L"GET", target.path.c_str(), nullptr, WINHTTP_NO_REFERER,
+            WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH), WinHttpCloseHandle);
+        DWORD disable = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+        if (!request || !WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE, &disable, sizeof(disable)) ||
+            !WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+            !WinHttpReceiveResponse(request.get(), nullptr)) break;
+        DWORD status = 0, len = sizeof(status);
+        if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX)) break;
+        if (status == 200) return request;
+        wchar_t location[8193]{};
+        len = sizeof(location);
+        if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                location, &len, WINHTTP_NO_HEADER_INDEX) ||
+            !followAsset(target, status, hop, {location, len / sizeof(wchar_t)})) break;
+    }
+    return Http(nullptr, WinHttpCloseHandle);
+}
+
+// Bound the response independently of Content-Length. The setup must also
+// match the exact expected size and digest after locking it for verification.
 template <typename Sink>
-inline Result fetch(const std::wstring& path, DWORD expected, Sink sink) {
+inline Result fetch(Target target, DWORD expected, Sink sink) {
     Http session(WinHttpOpen(L"SmartAssistDesktop/2.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0), WinHttpCloseHandle);
     if (!session || !WinHttpSetTimeouts(session.get(), 5000, 5000, 8000, 15000))
         return Result::network;
-    Http connection(WinHttpConnect(session.get(), host, INTERNET_DEFAULT_HTTPS_PORT, 0), WinHttpCloseHandle);
-    if (!connection) return Result::network;
-    Http request(WinHttpOpenRequest(connection.get(), L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
-        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH), WinHttpCloseHandle);
-    DWORD disable = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
-    if (!request || !WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE, &disable, sizeof(disable)) ||
-        !WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-        !WinHttpReceiveResponse(request.get(), nullptr)) return Result::network;
-    DWORD status = 0, len = sizeof(status);
-    if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-        WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX) || status != 200)
-        return Result::network;
-    DWORD size = 0;
-    len = sizeof(size);
+    Http connection(nullptr, WinHttpCloseHandle);
+    Http request = openDownload(session.get(), std::move(target), connection);
+    if (!request) return Result::network;
+    DWORD size = 0, len = sizeof(size);
     if (WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
             WINHTTP_HEADER_NAME_BY_INDEX, &size, &len, WINHTTP_NO_HEADER_INDEX) &&
         (expected ? size != expected : size > maxCatalog)) return expected ? Result::signature : Result::catalog;
@@ -149,7 +206,7 @@ inline Result fetch(const std::wstring& path, DWORD expected, Sink sink) {
 
 inline Result check(std::wstring_view current, Release& release) {
     std::string bytes;
-    const auto status = fetch(catalogPath(current), 0,
+    const auto status = fetch({host, catalogPath(current)}, 0,
         [&](const char* chunk, DWORD got) { bytes.append(chunk, got); return true; });
     return status == Result::ready ? parseCatalog(bytes, current, release) : status;
 }
@@ -292,13 +349,15 @@ struct Installer {
     }
 };
 
-inline Result download(const std::wstring& base, const Release& release, Installer& setup, std::atomic<int>& percent) {
-    if (!setup.prepare(base)) return Result::disk;
+template <typename Transfer>
+inline Result downloadFrom(Target target, const Release& release, Installer& setup, std::atomic<int>& percent,
+                           Transfer& transfer) {
+    percent = 0;
     HANDLE writer = CreateFileW(setup.path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (writer == INVALID_HANDLE_VALUE) return Result::disk;
     std::unique_ptr<void, decltype(&CloseHandle)> guard(writer, CloseHandle);
     DWORD total = 0;
-    const auto status = fetch(L"/download.php?id=" + release.id, release.size,
+    const auto status = transfer(std::move(target), release.size,
         [&](const char* chunk, DWORD got) {
             DWORD written = 0;
             if (!WriteFile(writer, chunk, got, &written, nullptr) || written != got) return false;
@@ -310,6 +369,30 @@ inline Result download(const std::wstring& base, const Release& release, Install
     if (!FlushFileBuffers(writer)) return Result::disk;
     guard.reset();
     return setup.lockAndVerify(release) ? Result::ready : Result::signature;
+}
+
+template <typename Transfer>
+inline Result downloadWith(const std::wstring& base, const Release& release, Installer& setup,
+                           std::atomic<int>& percent, Transfer transfer) {
+    if (!setup.prepare(base)) return Result::disk;
+    if (release.github) {
+        const auto first = downloadFrom({githubHost, githubPath(release.version)}, release, setup, percent, transfer);
+        if (first != Result::network && first != Result::signature) return first;
+        // A transfer can fail after writing some bytes or after opening the
+        // verification handle. Start the one local retry on a new file.
+        if (setup.file != INVALID_HANDLE_VALUE) {
+            CloseHandle(setup.file);
+            setup.file = INVALID_HANDLE_VALUE;
+        }
+        if (!DeleteFileW(setup.path.c_str())) return Result::disk;
+    }
+    return downloadFrom({host, L"/download.php?id=" + release.id}, release, setup, percent, transfer);
+}
+
+inline Result download(const std::wstring& base, const Release& release, Installer& setup, std::atomic<int>& percent) {
+    return downloadWith(base, release, setup, percent, [](Target target, DWORD expected, auto sink) {
+        return fetch(std::move(target), expected, sink);
+    });
 }
 
 }  // namespace smartassist::updates

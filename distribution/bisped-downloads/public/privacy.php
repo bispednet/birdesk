@@ -68,8 +68,8 @@ $pageDescription = $t(
               'BISP&amp;D and Cloudflare process your IP address and technical request data to deliver files and prevent abuse. We retain logs for as long as needed to diagnose problems and protect the service. We rely on our legitimate interest in security (Article 6(1)(f) GDPR).'
           ) ?></p>
           <p><?= $t(
-              'Quando il file è distribuito da GitHub, il browser invia la richiesta a GitHub. Il link <strong>Mirror</strong>, se presente, scarica lo stesso file da BISP&amp;D.',
-              'When GitHub hosts the download, your browser sends the request to GitHub. Where available, the <strong>Mirror</strong> link downloads the same file from BISP&amp;D.'
+              'Quando il file è distribuito da GitHub, il browser o l’app che si aggiorna contatta GitHub. Il link <strong>Mirror</strong>, se presente, scarica lo stesso file da BISP&amp;D.',
+              'When GitHub hosts the download, your browser or the app being updated contacts GitHub. Where available, the <strong>Mirror</strong> link downloads the same file from BISP&amp;D.'
           ) ?></p>
           <p><?= $t(
               'I fornitori possono trattare dati anche fuori dallo Spazio economico europeo. Le loro informative descrivono i trasferimenti e le garanzie applicate.',

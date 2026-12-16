@@ -969,19 +969,20 @@ window.BirdeskWorkspace = (function () {
               <label for="handoverDocument">${en ? 'Document' : 'Documento'}</label>
               <select id="handoverDocument" aria-describedby="handoverNote"></select>
             </div>
+            <div id="epsonSplit" hidden></div>
             <p class="field-help" id="handoverNote" aria-live="polite"></p>
             <p class="form-error" id="handoverError" role="alert"></p>
             <button type="button" class="text-button" id="handoverReview" data-action="epson-review" hidden>${en ? 'Check receipt' : 'Verifica in cassa'}</button>
           </div>
           <div class="modal-footer">
-            <div class="checkout-pay" id="epsonPayment" hidden>
+            <div class="checkout-pay" id="epsonPayment" role="group" aria-label="${en ? 'Payment received' : 'Pagamento ricevuto'}" hidden>
               <button type="button" class="btn btn-secondary" id="epsonCash" data-payment="cash">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M5 12h1m12 0h1"/></svg>
                 <span><span id="epsonCashLabel"></span><strong></strong></span>
               </button>
               <button type="button" class="btn btn-secondary" id="epsonCard" data-payment="card">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>
-                <span>${en ? 'Card approved' : 'Carta già approvata'}<strong></strong></span>
+                <span>${en ? 'Debit / credit card' : 'Bancomat / carta'}<strong></strong></span>
               </button>
             </div>
             <button type="button" class="btn btn-secondary" id="handoverCancel" data-action="close-modal" data-modal="handoverModal">${esc(tr('btn_cancel', 'Annulla'))}</button>
@@ -1695,7 +1696,7 @@ window.BirdeskWorkspace = (function () {
 
   function resetHandover() {
     handover = null;
-    for (const id of ['handoverSummary', 'handoverNote', 'handoverError']) byId(id)?.replaceChildren();
+    for (const id of ['handoverSummary', 'handoverNote', 'handoverError', 'epsonSplit']) byId(id)?.replaceChildren();
     if (byId('handoverDocument')) byId('handoverDocument').value = 'none';
     if (byId('handoverCancel')) byId('handoverCancel').textContent = tr('btn_cancel', 'Annulla');
     byId('epsonPayment')?.querySelectorAll('strong').forEach(el => { el.textContent = ''; });
@@ -1719,10 +1720,31 @@ window.BirdeskWorkspace = (function () {
       const {handover:settings} = await legacy('/meta');
       if (draft !== handover || view !== 'repairs' || (button && !button.isConnected) ||
           document.querySelector('.modal-overlay.active')) return;
-      meta.handover = settings;
       const en = isEn(), business = r.customer_type === 'Azienda';
       const total = Math.round(r.total_amount * 100), paid = Math.round(r.advance_amount * 100);
       const customerType = business ? (en ? 'Business' : 'Azienda') : (en ? 'Individual' : 'Privato');
+      const epson = isShop() && r.customer_type === 'Privato' && settings?.epson?.enabled &&
+        Number.isSafeInteger(settings.revision) && !settings.restore_review;
+      const pending = settings?.pending;
+      draft.needsSetup = epson && !BirdeskCheckout.printerReady(settings.epson);
+      if (epson && !pending && !draft.needsSetup && !r.epson_receipt && !r.epson_pending &&
+          !['B', 'I'].includes(r.handover_document) && total > 0 && total <= 999999999 && paid === 0) {
+        // This endpoint omits PINs, customer contacts and private notes. Never
+        // treat an unavailable, stale or inconsistent item list as a manual total.
+        const summary = await legacy('/repairs/' + encodeURIComponent(id) + '/work');
+        if (draft !== handover || view !== 'repairs' || (button && !button.isConnected) ||
+            document.querySelector('.modal-overlay.active')) return;
+        const items = summary?.work_items;
+        if (summary?.updated_at !== draft.revision || !Array.isArray(items) ||
+            items.some(item => !Number.isSafeInteger(item?.amount_cents) || item.amount_cents < 0) ||
+            (items.length && items.reduce((sum, item) => sum + item.amount_cents, 0) !== total)) {
+          notify(en ? 'Work changed. Refresh the ticket before checkout.' : 'Lavori modificati. Aggiorna la scheda prima di riconsegnare.', 'error');
+          await loadRepairs();
+          return;
+        }
+        draft.allocation = BirdeskCheckout.allocation(byId('epsonSplit'), total, items, updateHandoverChoice);
+      }
+      meta.handover = settings;
       byId('handoverSummary').innerHTML = `
         <p>#${esc(r.number)}/${esc(r.year)} · ${customerType}</p>
         <strong>${esc(r.customer_name)}</strong>
@@ -1732,7 +1754,6 @@ window.BirdeskWorkspace = (function () {
           <div><dt>${en ? 'Deposit' : 'Acconto'}</dt><dd>${C.money(paid)}</dd></div>
           <div><dt>${paid > total ? (en ? 'Excess deposit' : 'Acconto eccedente') : (en ? 'Balance due' : 'Saldo')}</dt><dd>${C.money(Math.abs(total - paid))}</dd></div>
         </dl>`;
-      const pending = settings?.pending;
       draft.settings = settings;
       draft.total = total;
       draft.blocked = Boolean(r.epson_pending || pending?.id === id || r.epson_receipt);
@@ -1749,8 +1770,6 @@ window.BirdeskWorkspace = (function () {
       const preferred = business ? settings?.business_document : settings?.private_document;
       const easyfatt = [settings?.private_document, settings?.business_document].some(k => k === 'B' || k === 'I')
         && Boolean(settings?.vat_code?.trim());
-      const epson = isShop() && r.customer_type === 'Privato' && settings?.epson?.enabled &&
-        Number.isSafeInteger(settings.revision) && !settings.restore_review;
       choice.innerHTML = BirdeskCheckout.options({easyfatt, epson});
       const enabled = !draft.manual && (easyfatt || epson);
       choice.value = enabled && Array.from(choice.options).some(o => o.value === preferred) ? preferred : 'none';
@@ -1775,27 +1794,37 @@ window.BirdeskWorkspace = (function () {
     confirm.textContent = auto ? (en ? 'Return and open invoice' : 'Riconsegna e apri fattura')
       : type === 'none' ? (en ? 'Return device' : 'Riconsegna')
       : (en ? 'Return and download XML' : 'Riconsegna e scarica XML');
-    byId('handoverReview').hidden = !((pending && (epson || blocked)) && C.isAdmin(user));
-    byId('epsonPayment').hidden = !epson || Boolean(pending) || total > 999999999;
+    const configure = epson && !pending && handover.needsSetup;
+    byId('handoverReview').hidden = !(C.isAdmin(user) && (configure || (pending && (epson || blocked))));
+    byId('handoverReview').textContent = configure
+      ? (en ? 'Set up till' : 'Configura cassa') : (en ? 'Check receipt' : 'Verifica in cassa');
+    const showAllocation = epson && !pending && Boolean(handover.allocation);
+    byId('epsonSplit').hidden = byId('epsonPayment').hidden = !showAllocation;
+    byId('handoverSummary').querySelector('dl').hidden = showAllocation;
+    const ready = showAllocation && Boolean(handover.allocation());
     byId('epsonPayment').querySelectorAll('strong').forEach(el => {
       el.textContent = (en ? 'Issue ' : 'Emetti ') + C.money(total);
     });
     const roundCash = epson && total % 5 !== 0;
-    byId('epsonCash').disabled = roundCash;
-    byId('epsonCashLabel').textContent = roundCash
-      ? (en ? 'Cash' : 'Contanti') : (en ? 'Cash received' : 'Contanti ricevuti');
+    byId('epsonCash').disabled = !ready || roundCash;
+    byId('epsonCard').disabled = !ready;
+    byId('epsonCashLabel').textContent = en ? 'Cash' : 'Contanti';
     if (roundCash) byId('epsonCash').querySelector('strong').textContent = en ? 'Handle at till' : 'Gestisci in cassa';
     let note = manual, error = '';
     if (!note && epson) {
       if (pending) error = (en ? 'Receipts paused. Check ' : 'Emissioni sospese. Verifica ') + BirdeskCheckout.pendingLabel(pending)
         + (C.isAdmin(user) ? '' : en ? ' with an administrator.' : ' con un amministratore.');
+      else if (configure) error = en
+        ? 'An administrator must set departments and payment codes in Checkout options.'
+        : 'Un amministratore deve completare reparti e pagamenti in Opzioni di cassa.';
       else if (total > 999999999) error = en ? 'Amount exceeds the Epson limit.' : 'Importo oltre il limite della Epson.';
+      else if (!showAllocation) error = en ? 'Review the ticket before issuing a receipt.' : 'Verifica la scheda prima di emettere lo scontrino.';
       else if (roundCash) note = en
-        ? 'Cash needs rounding at the till. The receipt lists the work performed. For cards, wait for terminal approval.'
-        : 'Per i contanti serve l’arrotondamento in cassa. Lo scontrino riporta le voci di lavoro. Per la carta attendi la conferma del POS.';
+        ? 'Round cash payments at the till. Wait for card terminal approval.'
+        : 'Contanti con arrotondamento in cassa. Per la carta attendi la conferma del POS.';
       else note = en
-        ? 'The receipt lists the work performed. Only issue it after payment. For cards, wait for terminal approval.'
-        : 'Lo scontrino riporta le voci di lavoro. Emettilo solo dopo l’incasso. Per la carta attendi la conferma del POS.';
+        ? 'Issue after payment. For cards, wait for terminal approval.'
+        : 'Emetti dopo l’incasso. Per la carta attendi la conferma del POS.';
     } else if (!note && type === 'none') {
       note = en ? 'The ticket will close. Handle payment separately.' : 'La scheda verrà chiusa. Gestisci l’incasso in cassa.';
     } else if (!note) {
@@ -1845,7 +1874,9 @@ window.BirdeskWorkspace = (function () {
     if (epson && (!['cash', 'card'].includes(payment) || byId('epsonPayment').hidden)) return;
     if (payment === 'cash' && draft.total % 5 !== 0) return;
     if (!epson && payment) return;
-    const controls = byId('handoverModal').querySelectorAll('button,select');
+    const split = epson && draft.allocation?.();
+    if (epson && !split) return;
+    const controls = byId('handoverModal').querySelectorAll('button,select,input');
     const busy = active => {
       controls.forEach(control => { control.disabled = active; });
       choice.disabled = active || byId('handoverChoice').hidden;
@@ -1858,7 +1889,7 @@ window.BirdeskWorkspace = (function () {
     byId('handoverError').textContent = '';
     const body = {updated_at:draft.revision, document_type:type};
     if (Number.isSafeInteger(draft.settings?.revision)) body.revision = draft.settings.revision;
-    if (epson) Object.assign(body, {payment, total_cents:draft.total});
+    if (epson) Object.assign(body, {payment, total_cents:draft.total}, split);
     let file;
     try {
       const response = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(draft.id) + '/handover', {
@@ -1882,6 +1913,8 @@ window.BirdeskWorkspace = (function () {
       if (epson) {
         draft.uncertain = true;
         choice.disabled = byId('handoverWork').disabled = byId('epsonPayment').hidden = true;
+        byId('epsonSplit').hidden = true;
+        byId('handoverSummary').querySelector('dl').hidden = false;
         byId('handoverNote').textContent = error.data?.error || '';
         byId('handoverError').textContent = en
           ? 'Receipt not confirmed. Do not retry. Check the ticket and the Epson journal with an administrator.'

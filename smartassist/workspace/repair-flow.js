@@ -26,17 +26,23 @@ window.RepairFlow = (() => {
 
   function lineEditor(host, catalog, changed) {
     const limit = catalog ? 64 : 40;
-    function add(item = null, focus = false) {
+    function add(item = null, focus = false, kind = item?.kind) {
       if (host.children.length >= limit) return;
       const row = document.createElement('div');
       row.className = 'work-row';
       row.innerHTML = `<input class="work-name" maxlength="128" required autocomplete="off"
           aria-label="${t('Lavoro o ricambio', 'Service or part')}" placeholder="${t('Lavoro o ricambio', 'Service or part')}">
+        <select class="work-kind" aria-label="${t('Tipo di voce','Item type')}">
+          ${!kind ? `<option value="">${t('Scegli tipo','Select type')}</option>` : ''}
+          <option value="service">${t('Assistenza','Labour')}</option>
+          <option value="part">${t('Ricambio','Part')}</option>
+        </select>
         <label class="work-cost"><span>€</span><input class="work-amount" type="text" inputmode="decimal"
           aria-label="${t('Importo in euro', 'Amount in euros')}" required maxlength="10" autocomplete="off" placeholder="0,00"></label>
         <button class="work-remove" type="button" aria-label="${t('Rimuovi voce', 'Remove item')}" title="${t('Rimuovi voce', 'Remove item')}">×</button>`;
       const name = row.querySelector('.work-name');
       name.value = item?.name || '';
+      row.querySelector('.work-kind').value = kind || '';
       row.querySelector('.work-amount').value = item ? fmt(item.amount_cents) : '';
       row.querySelector('.work-remove').addEventListener('click', () => {
         const next = row.nextElementSibling || row.previousElementSibling;
@@ -56,15 +62,23 @@ window.RepairFlow = (() => {
         if (catalog && names.has(name.toLowerCase())) throw new Error(t('Il nome compare due volte nel listino.', 'Duplicate name in the price list.'));
         names.add(name.toLowerCase());
         const amount_cents = price(row.querySelector('.work-amount').value);
+        const kind = row.querySelector('.work-kind').value;
         sum += amount_cents;
-        return {name, amount_cents};
+        return kind ? {name, amount_cents, kind} : {name, amount_cents};
       });
       if (!catalog && sum > maxAmount) throw new Error(t('Totale troppo alto.', 'Total too high.'));
       return {items, sum};
     }
     host.addEventListener('input', changed);
+    host.parentNode.querySelectorAll('[data-new-line]').forEach(button => button.addEventListener('click', () => {
+      add(null, true, button.dataset.newLine);
+      changed();
+    }));
     return {add, values, full:() => host.children.length >= limit};
   }
+
+  const addButtons = style => `<button type="button" class="${style}" data-new-line="service">${t('+ Assistenza', '+ Labour')}</button>
+    <button type="button" class="${style}" data-new-line="part">${t('+ Ricambio', '+ Part')}</button>`;
 
   function bindPrices(details) {
     details.addEventListener('toggle', async () => {
@@ -72,14 +86,14 @@ window.RepairFlow = (() => {
       const form = document.createElement('form');
       form.innerHTML = `<p class="field-help">${t('Prezzi proposti ai tecnici. Le schede già salvate conservano i propri importi.', 'Suggested prices for technicians. Saved tickets keep their original amounts.')}</p>
         <div class="work-lines"></div><p role="status" class="field-help">${t('Caricamento…', 'Loading…')}</p>
-        <div class="work-tools" hidden><button type="button" data-new-line class="btn btn-secondary btn-sm">${t('+ Voce', '+ Item')}</button>
+        <div class="work-tools" hidden>${addButtons('btn btn-secondary btn-sm')}
         <button type="submit" class="btn btn-primary btn-sm">${t('Salva listino', 'Save price list')}</button></div>`;
       details.append(form);
       const note = form.querySelector('[role=status]');
-      const add = form.querySelector('[data-new-line]');
+      const add = form.querySelectorAll('[data-new-line]');
       const lines = lineEditor(form.querySelector('.work-lines'), true, () => {
         note.textContent = '';
-        add.disabled = lines.full();
+        add.forEach(button => { button.disabled = lines.full(); });
       });
       let revision, saving = false;
       try {
@@ -88,23 +102,18 @@ window.RepairFlow = (() => {
         revision = result.revision;
         result.items.forEach(item => lines.add(item));
         note.textContent = '';
-        add.disabled = lines.full();
+        add.forEach(button => { button.disabled = lines.full(); });
         form.querySelector('.work-tools').hidden = false;
       } catch (error) {
         note.textContent = error.message;
         details.addEventListener('toggle', () => form.remove(), {once:true});
         return;
       }
-      add.addEventListener('click', () => {
-        lines.add(null, true);
-        note.textContent = '';
-        add.disabled = lines.full();
-      });
       form.addEventListener('submit', async e => {
         e.preventDefault();
         if (saving) return;
         saving = true;
-        const controls = form.querySelectorAll('button,input');
+        const controls = form.querySelectorAll('button,input,select');
         try {
           const {items} = lines.values();
           if (!items.length) throw new Error(t('Inserisci almeno una voce.', 'Add at least one item.'));
@@ -119,7 +128,7 @@ window.RepairFlow = (() => {
         } finally {
           saving = false;
           controls.forEach(n => n.disabled = false);
-          add.disabled = lines.full();
+          add.forEach(button => { button.disabled = lines.full(); });
         }
       });
     });
@@ -148,11 +157,11 @@ window.RepairFlow = (() => {
     const quote = cents(repair.quote_amount);
     const totalId = editing ? 'edWorkTotal' : 'flowTotal';
     const dueId = editing ? 'edWorkDue' : 'flowDue';
-    box.innerHTML = `<div class="work-heading"><strong>${t('Lavori eseguiti', 'Work completed')}</strong>
+    box.innerHTML = `<div class="work-heading"><strong>${t('Assistenza e ricambi', 'Labour and parts')}</strong>
       ${quote ? `<small>${t('Preventivo', 'Quote')} ${money(quote)}</small>` : ''}</div>
       <div class="work-catalog" aria-label="${t('Listino interventi', 'Repair price list')}"></div>
       <div class="work-lines"></div>
-      <div class="work-tools"><button type="button" class="text-button" data-new-line>${t('+ Altra voce', '+ Custom item')}</button>
+      <div class="work-tools">${addButtons('text-button')}
         <button type="button" class="text-button" data-free>${t('Senza addebito', 'No charge')}</button></div>
       <p class="work-manual field-help"></p>
       <div class="work-sums" aria-live="polite">
@@ -163,7 +172,7 @@ window.RepairFlow = (() => {
     const catalog = box.querySelector('.work-catalog');
     const manual = box.querySelector('.work-manual');
     const host = box.querySelector('.work-lines');
-    const add = box.querySelector('[data-new-line]');
+    const add = box.querySelectorAll('[data-new-line]');
     const free = box.querySelector('[data-free]');
     let prices = [];
     const lines = lineEditor(host, false, update);
@@ -183,7 +192,7 @@ window.RepairFlow = (() => {
         btn.setAttribute('aria-pressed', String(selected));
         btn.disabled = lines.full() || selected;
       });
-      add.disabled = lines.full();
+      add.forEach(button => { button.disabled = lines.full(); });
       free.hidden = detailed;
       let total;
       try { total = detailed ? lines.values().sum : editing ? cents(amount.value) : originalCents; }
@@ -218,7 +227,6 @@ window.RepairFlow = (() => {
     if (items.reduce((sum, item) => sum + item.amount_cents, 0) === originalCents) {
       items.forEach(item => lines.add(item));
     }
-    add.addEventListener('click', () => { lines.add(null, true); update(); });
     free.addEventListener('click', () => { lines.add({name:free.textContent, amount_cents:0}); update(); });
     update();
     catalog.textContent = t('Caricamento listino…', 'Loading prices…');

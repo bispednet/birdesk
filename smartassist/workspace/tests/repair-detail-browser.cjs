@@ -17,7 +17,8 @@ module.exports = async function repairDetailBrowser({context, base, check}) {
     backup_data:'Documenti e archivio foto', defect:'Il sistema non si avvia. Salvare i dati prima del ripristino.'
   };
   const secret = 'PIN-TEST-ONLY';
-  const items = [{name:'Ripristino sistema operativo',amount_cents:7000},{name:'Backup dati',amount_cents:3550}];
+  const items = [{name:'Ripristino sistema operativo',amount_cents:7000,kind:'service'},
+    {name:'RAM 16 GB',amount_cents:3550,kind:'part'}];
   const ticket = {...row, pin:secret, resolution:'Sostituito il modulo RAM. Ripristino completato e dati verificati.',
     return_notes:'Restituire anche l’alimentatore.', work_items:items, pickup_token:'demo',
     history:[
@@ -76,6 +77,8 @@ module.exports = async function repairDetailBrowser({context, base, check}) {
       }
       const history = el('.rd-timeline > li');
       assert.equal(await history.count(),5);
+      assert.match(await history.first().innerText(),/Assistenza · Ripristino sistema operativo/);
+      assert.match(await history.first().innerText(),/Ricambio · RAM 16 GB/);
       assert.match(await history.first().innerText(),/15\/12\/2026 · 10:35/);
       assert.match(await history.last().innerText(),/10\/12\/2026 · 09:00/);
       if (process.env.BIRDESK_REPAIR_DETAIL_PREVIEW) {

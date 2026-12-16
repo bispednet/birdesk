@@ -230,11 +230,11 @@ async fn epson_check(
     Extension(p): User,
     local: Option<Extension<LocalCheckout>>,
     Json(input): Json<checkout::Check>,
-) -> Result<Json<epson::Status>> {
+) -> Result<Json<epson::Configuration>> {
     if local.is_none() || !p.is_admin {
         return Err(Error::Forbidden);
     }
-    Ok(Json(a.epson_check(&input.host).await?))
+    Ok(Json(a.epson_check(input).await?))
 }
 async fn epson_resolve(
     State(a): App,

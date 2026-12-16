@@ -15,6 +15,8 @@ constexpr char sample[] = R"({"ok":true,"editions":{
           "code_signed":true,"channel":"preview","download_url":"../download.php?id=sa-x64-2"},
  "technician":{"version":"91.0.0"}}})";
 constexpr wchar_t current[] = L"2.0.0-rc.21";
+constexpr char github[] = "https://github.com/bispednet/birdesk/releases/download/v2.0.0-rc.22/"
+                          "SmartAssist-Setup-2.0.0-rc.22-windows-x64.exe";
 
 std::string change(std::string text, const std::string& value, const std::string& replacement) {
     size_t off = 0;
@@ -26,6 +28,97 @@ std::string change(std::string text, const std::string& value, const std::string
 }
 
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "Failed at line %d\n", __LINE__); return 1; } } while (false)
+
+int mirrors(const std::wstring& directory) {
+    Release entry;
+    CHECK(parseCatalog(sample, current, entry) == Result::available && !entry.github);
+    auto hint = [](std::string value) {
+        return change(sample, "\"download_url\":", "\"github_url\":" + value + ",\"download_url\":");
+    };
+    const auto both = hint(std::string("\"") + github + "\"");
+    for (const auto& invalid : {
+        hint("null"), hint("true"), hint("{}"), hint("\"\""),
+        change(both, "https://", "http://"),
+        change(both, "github.com/", "github.com.invalid/"),
+        change(both, "/bispednet/", "/someone-else/"),
+        change(both, "/download/v2.0.0-rc.22/", "/download/v2.0.0-rc.23/"),
+        change(both, "/SmartAssist-Setup-", "/birdesk-lite-"),
+        change(both, "x64.exe\",\"download_url", "x64.exe?extra\",\"download_url")
+    }) {
+        CHECK(parseCatalog(invalid, current, entry) == Result::available && !entry.github);
+    }
+    CHECK(parseCatalog(change(both, "sa-x64-2", "../file"), current, entry) == Result::catalog);
+    CHECK(parseCatalog(both, current, entry) == Result::available && entry.github);
+    const auto stable = change(change(both, "preview", "stable"), "2.0.0-rc.22", "2.0.0");
+    CHECK(parseCatalog(stable, L"1.0.0", entry) == Result::available && entry.github);
+
+    Target target{host, L"/download.php?id=test"};
+    constexpr wchar_t asset[] = L"https://release-assets.githubusercontent.com/asset?request=a%2Bb%3D&b=2";
+    CHECK(!followAsset(target, 302, 0, asset));
+    target = {githubHost, githubPath(entry.version)};
+    for (const auto* disallowed : {
+        L"http://release-assets.githubusercontent.com/file",
+        L"https://release-assets.githubusercontent.com.wrong.invalid/file",
+        L"https://release-assets.githubusercontent.com:8443/file",
+        L"https://user@release-assets.githubusercontent.com/file",
+        L"https://release-assets.githubusercontent.com@wrong.invalid/file",
+        L"https://github.com/bispednet/birdesk/",
+        L"https://objects.githubusercontent.com//other.invalid/file",
+        L"https://objects.githubusercontent.com/",
+        L"https://objects.githubusercontent.com/asset#fragment",
+        L"https://objects.githubusercontent.com/asset\r\ninvalid",
+        L"https://objects.githubusercontent.com/asset\\other",
+        L"/relative"
+    }) CHECK(!followAsset(target, 302, 0, disallowed));
+    CHECK(!followAsset(target, 301, 0, asset));
+    CHECK(!followAsset(target, 302, 0, std::wstring(asset) + std::wstring(8192, L'x')));
+    CHECK(followAsset(target, 302, 0, asset));
+    CHECK(std::wstring_view(target.server) == L"release-assets.githubusercontent.com");
+    CHECK(target.path == L"/asset?request=a%2Bb%3D&b=2");
+    CHECK(followAsset(target, 307, 1, L"https://objects.githubusercontent.com/file"));
+    CHECK(!followAsset(target, 303, 2, asset));
+
+    // The local fallback must create a clean file even after GitHub returned
+    // a full response with the wrong digest. An unsigned fallback never passes.
+    CHECK(parseCatalog(both, current, entry) == Result::available);
+    for (const auto fail : {Result::network, Result::ready, Result::signature, Result::disk}) {
+        std::atomic<int> percent{0};
+        std::vector<std::wstring> sources;
+        std::vector<int> progress;
+        Installer setup;
+        auto transfer = [&](Target source, DWORD size, auto sink) {
+            sources.emplace_back(std::wstring(L"https://") + source.server + source.path);
+            progress.push_back(percent.load());
+            if (size != 3) return Result::catalog;
+            if (sources.size() == 1) {
+                if (!sink("bad", fail == Result::network ? 2 : 3)) return Result::disk;
+                return fail;
+            }
+            return sink("abc", 3) ? Result::ready : Result::disk;
+        };
+        const auto result = downloadWith(directory, entry, setup, percent, transfer);
+        CHECK(!sources.empty() && sources[0] == winrt::to_hstring(github));
+        if (fail == Result::disk) {
+            CHECK(sources.size() == 1 && result == Result::disk);
+        } else {
+            CHECK(sources.size() == 2 && sources[1] == L"https://rd.bisped.net/download.php?id=sa-x64-2");
+            CHECK(progress[1] == 0 && result == Result::signature);
+            CHECK(matchesDigest(setup.file, entry));
+        }
+    }
+    {
+        Installer setup;
+        std::atomic<int> percent{0};
+        std::vector<std::wstring> sources;
+        CHECK(parseCatalog(sample, current, entry) == Result::available);
+        CHECK(downloadWith(directory, entry, setup, percent, [&](Target source, DWORD, auto) {
+            sources.emplace_back(source.server);
+            return Result::network;
+        }) == Result::network);
+        CHECK(sources.size() == 1 && sources[0] == host);
+    }
+    return 0;
+}
 
 int exercise(const std::wstring& directory) {
     Release entry;
@@ -89,6 +182,7 @@ int exercise(const std::wstring& directory) {
         entry.size = 4;
         CHECK(!matchesDigest(target.file, entry));
     }
+    CHECK(mirrors(directory) == 0);
     CHECK(RemoveDirectoryW((directory + L"\\Updates").c_str()));
     return 0;
 }
@@ -100,6 +194,6 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(exercise(argv[1]) == 0);
     CHECK(RemoveDirectoryW(argv[1]));
     winrt::uninit_apartment();
-    std::puts("PASS SmartAssist update catalog, channels, editions, version ordering, size, hash, signature and file lock.");
+    std::puts("PASS SmartAssist update catalog, channels, versions, GitHub mirror, redirects, fallback, size, hash, signature and file lock.");
     return 0;
 }

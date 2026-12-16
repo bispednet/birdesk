@@ -8,7 +8,7 @@
 
 ### Download e aggiornamenti
 
-- Puoi [scaricare le applicazioni](https://rd.bisped.net/#downloads) senza un account. Se il file proviene da GitHub, il browser contatta GitHub. Quando disponibile, **Mirror** scarica lo stesso file da BISP&D.
+- Puoi [scaricare le applicazioni](https://rd.bisped.net/#downloads) senza un account. Se il file proviene da GitHub, il browser o l’app che si aggiorna contatta GitHub. Quando disponibile, **Mirror** scarica lo stesso file da BISP&D.
 - SmartAssist Desktop controlla gli aggiornamenti su `rd.bisped.net` all’avvio e ogni sei ore. Puoi avviare il controllo anche da **Aiuto → Verifica aggiornamenti**. Scegli tu quando scaricare e installare il file.
 - BISP&D e Cloudflare trattano indirizzi IP e dati tecnici delle richieste per servire i file e prevenire abusi. I log sono conservati per il tempo necessario alla diagnostica e alla sicurezza (legittimo interesse, art. 6, par. 1, lett. f GDPR).
 - Per i trasferimenti fuori dallo Spazio economico europeo e le relative garanzie consulta le informative di [Cloudflare](https://www.cloudflare.com/privacypolicy/) e [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
@@ -43,7 +43,7 @@ Per esercitare i diritti previsti dagli artt. 15–22 GDPR scrivi a [negozio@bis
 
 ### Downloads and updates
 
-- You can [download the applications](https://rd.bisped.net/?lang=en#downloads) without an account. When GitHub hosts a download, your browser contacts GitHub. Where available, **Mirror** downloads the same file from BISP&D.
+- You can [download the applications](https://rd.bisped.net/?lang=en#downloads) without an account. When GitHub hosts a download, your browser or the app being updated contacts GitHub. Where available, **Mirror** downloads the same file from BISP&D.
 - SmartAssist Desktop checks `rd.bisped.net` for updates at startup and every six hours. You can also check from the Help menu. You decide when to download and install an update.
 - BISP&D and Cloudflare process IP addresses and technical request data to deliver files and prevent abuse. We retain logs for as long as needed for diagnostics and security (legitimate interest, Article 6(1)(f) GDPR).
 - See the privacy notices from [Cloudflare](https://www.cloudflare.com/privacypolicy/) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for details of transfers outside the European Economic Area and applicable safeguards.

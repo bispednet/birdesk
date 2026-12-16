@@ -31,8 +31,11 @@ window.RepairDetail = (() => {
       const title = !event.from_state_id ? (en ? 'Checked in' : 'Presa in carico') + ' · ' + current
         : !same ? `${esc(saStateName(event.from_state_id))} → ${current}`
         : event.part_name ? (en ? 'Part added' : 'Ricambio aggiunto') : (en ? 'Charges updated' : 'Importo aggiornato');
-      const items = (event.work_items || []).map(item =>
-        `<li><span>${note(item.name)}</span><b>${BirdeskCore.money(item.amount_cents)}</b></li>`).join('');
+      const items = (event.work_items || []).map(item => {
+        const type = item.kind === 'service' ? (en ? 'Labour' : 'Assistenza')
+          : item.kind === 'part' ? (en ? 'Part' : 'Ricambio') : '';
+        return `<li><span>${type ? type + ' · ' : ''}${note(item.name)}</span><b>${BirdeskCore.money(item.amount_cents)}</b></li>`;
+      }).join('');
       return `<li>
         <div class="rd-event"><strong>${title}</strong><span>${when(event.at)}${event.actor_name ? ' · ' + esc(event.actor_name) : ''}</span></div>
         ${event.part_name ? `<p>${en ? 'Part' : 'Ricambio'} · <strong>${note(event.part_name)}</strong></p>` : ''}

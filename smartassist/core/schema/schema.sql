@@ -191,6 +191,9 @@ CREATE TABLE IF NOT EXISTS checkout_settings (
     host TEXT NOT NULL DEFAULT '',
     operator INTEGER NOT NULL DEFAULT 1,
     department INTEGER NOT NULL DEFAULT 1,
+    parts_department INTEGER NOT NULL DEFAULT 0,
+    cash_index INTEGER,
+    card_index INTEGER NOT NULL DEFAULT 0,
     serial TEXT NOT NULL DEFAULT '',
     easyfatt_open INTEGER NOT NULL DEFAULT 1,
     restore_review INTEGER NOT NULL DEFAULT 0
@@ -205,6 +208,7 @@ CREATE TABLE IF NOT EXISTS checkout_attempts (
     at TEXT NOT NULL,
     actor_id TEXT NOT NULL,
     payment TEXT NOT NULL CHECK(payment IN ('cash','card')),
+    allocation TEXT,
     total_cents INTEGER NOT NULL CHECK(total_cents>0),
     serial TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('pending','issued','void')),
