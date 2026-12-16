@@ -5,6 +5,9 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/bootstrap.php';
 
 use Bisped\Downloads\Http;
+use Bisped\Downloads\GitHubMirror;
+
+require_once Http::appDir() . '/src/GitHubMirror.php';
 
 Http::apiHeaders();
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
@@ -24,7 +27,9 @@ if ($channel !== null && !in_array($channel, ['signed', 'stable'], true)) {
 }
 
 try {
-    $catalog = Http::catalog();
+    $config = Http::config();
+    $catalog = Http::catalog($config);
+    $mirrors = GitHubMirror::links($config['storage_dir'], $catalog->releases());
     $editions = [];
     foreach ($catalog->releases() as $release) {
         $track = $release->channel ?? 'stable';
@@ -50,6 +55,10 @@ try {
                 'channel' => $track,
                 'download_url' => '../download.php?id=' . rawurlencode($release->id),
             ];
+            // Older clients expect a same-origin download without redirects.
+            if (isset($mirrors[$release->id])) {
+                $editions[$release->edition]['github_url'] = $mirrors[$release->id];
+            }
         }
     }
     http_response_code(200);

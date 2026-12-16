@@ -188,7 +188,7 @@ class DownloadHTTPTests(unittest.TestCase):
         status, _, _ = self.request("download.php?id=" + self.fixture["source_id"])
         self.assertEqual(status, 404)
 
-    def test_verified_mirror_changes_web_only_and_retains_local_alternative(self) -> None:
+    def test_verified_mirror_is_optional_for_updates_and_retains_local_alternative(self) -> None:
         document = json.loads(self.original_manifest)
         releases = document["payload"]["releases"]
         lite = next(r for r in releases if r["edition"] == "lite")
@@ -197,12 +197,14 @@ class DownloadHTTPTests(unittest.TestCase):
         marker = self.private / "catalog/github-mirror.json"
         marker.write_text("{")
         self.assertNotIn(b"/releases/download/", self.request()[2])
+        self.assertNotIn(b'github_url', self.request("api/latest.php")[2])
         fingerprints = [
             hashlib.sha256(json.dumps(r, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             for r in releases
         ]
         marker.write_text(json.dumps({"schema": 1, "verified": fingerprints, "expires": int(time.time()) - 1}))
         self.assertNotIn(b"/releases/download/", self.request()[2])
+        self.assertNotIn(b'github_url', self.request("api/latest.php?channel=signed")[2])
         marker.write_text(json.dumps({"schema": 1, "verified": fingerprints, "expires": int(time.time()) + 600}))
         url = b"https://github.com/bispednet/birdesk/releases/download/v2.0.0-rc.22/client.exe"
         status, headers, body = self.request()
@@ -230,9 +232,15 @@ class DownloadHTTPTests(unittest.TestCase):
         item = json.loads(self.request("api/latest.php?channel=signed")[2])["editions"]["lite"]
         self.assertEqual(item["download_url"], "../" + local)
         self.assertEqual(item["sha256"], lite["sha256"])
+        self.assertEqual(item["github_url"], url.decode())
+        editions = json.loads(self.request("api/latest.php")[2])["editions"]
+        self.assertEqual(editions["lite"]["github_url"], url.decode())
+        self.assertNotIn("github_url", editions["store"])
+        self.assertNotIn(url, self.request("api/latest.php?channel=stable")[2])
         lite["version"] = "2.0.0-rc.23"
         self.replace_fixture(document)
         self.assertNotIn(b"/releases/download/v2.0.0-", self.request()[2])
+        self.assertNotIn("github_url", json.loads(self.request("api/latest.php?channel=signed")[2])["editions"]["lite"])
 
     def test_edge_caching_is_explicit_and_limited_to_verified_downloads(self) -> None:
         url = "download.php?id=" + self.fixture["release_id"]

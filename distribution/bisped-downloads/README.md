@@ -14,7 +14,7 @@ Il modulo PHP legge il catalogo locale firmato e mostra l’ultima versione di c
 | Copia assente, non valida, sospesa o scaduta | Server BISPED | Nascosto |
 | Catalogo locale assente o non valido | Pagina di errore HTTP 503 | Nascosto |
 
-Il sito sceglie la fonte quando genera la pagina. Se la connessione del visitatore si interrompe durante il trasferimento, il sito non avvia un secondo download. Gli [aggiornamenti desktop](#aggiornamenti-desktop) usano sempre il server BISPED.
+Il sito sceglie la fonte quando genera la pagina. Se il trasferimento si interrompe nel browser, usa **Mirror**. Gli [aggiornamenti desktop](#aggiornamenti-desktop) gestiscono il secondo tentativo nell’app.
 
 ## Installazione sul sito
 
@@ -181,6 +181,8 @@ catalogo verificato prima della scelta della pubblicazione più recente per
 edizione. Le edizioni prive di pacchetti compatibili vengono omesse. Un filtro
 sconosciuto restituisce HTTP 400.
 
+Il catalogo rimane su BISPED. Quando GitHub è verificato per quel file, l’API aggiunge `github_url` e conserva `download_url` per la copia locale. I client aggiornati provano GitHub, poi BISPED se il download fallisce o l’impronta non coincide. Ripartono da zero con la stessa versione. Fino alla RC23 inclusa, le app scaricano direttamente da BISPED.
+
 SmartAssist ricava dal record `editions.store` l’identificativo del download.
 Il client controlla inoltre versione, canale, nome del prodotto, dimensione,
 SHA-256, firma Authenticode e marca temporale prima di proporre l’installazione.
@@ -232,6 +234,6 @@ For mutable releases, use `--allow-mutable` for the first check. Schedule `--ref
 
 If you see `mirror_pause_not_saved`, check the index and the publisher's write permissions. The previous index may remain active until it expires.
 
-Desktop updates use the local endpoint with no redirects. `/api/latest.php?channel=stable` lists signed stable releases and `?channel=signed` also includes signed previews. Optional Cloudflare caching requires a narrowly scoped rule retaining the entire query string.
+The BISPED catalog keeps the local `download_url` and adds `github_url` only for a verified copy. Updated clients try GitHub first, then restart the same download from BISPED if transfer or integrity checks fail. Clients up to RC23 still download directly from BISPED. `/api/latest.php?channel=stable` lists signed stable releases and `?channel=signed` also includes signed previews. Optional Cloudflare caching requires a narrowly scoped rule retaining the entire query string.
 
 The original files in this module use the [MIT license](LICENSE). Product binaries, corresponding source and dependencies retain their own licenses, including AGPL-3.0.
