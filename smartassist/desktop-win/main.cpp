@@ -38,9 +38,10 @@
 #include "whatsapp_url.h"
 #include "backup_oauth.h"
 #include "easyfatt.h"
+#include "receipt_printer.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.26"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.27"
 #endif
 
 namespace {
@@ -62,11 +63,14 @@ constexpr UINT_PTR kSvcRefreshTimerId = 1;
 constexpr wchar_t kReceiptPrintHandler[] = LR"js(
 (() => {
     if (window !== window.top) return;
+    window.__smartassistA4 = true;
     function printReceipt() {
         const workspace = document.getElementById('workspace');
         if (workspace && !workspace.hidden &&
             workspace.querySelector('#doubleReceiptModal.active #doubleReceiptContent .receipt-half')) {
-            window.print();
+            if (typeof window.SmartAssistPrint?.printPreview === 'function')
+                window.SmartAssistPrint.printPreview();
+            else window.print();
             return;
         }
         const message = window.BirdeskI18n?.get?.() === 'en'
@@ -1044,7 +1048,7 @@ void SetWorkspaceFullscreen(bool enter) {
 namespace easyfatt = smartassist::easyfatt;
 bool g_easyfattPickRequested = false;
 
-bool IsEasyfattWorkspace(ICoreWebView2* sender) {
+bool IsActiveWorkspace(ICoreWebView2* sender) {
     if (!g_accountActive || !IsTrustedSmartAssistOrigin(sender)) return false;
     LPWSTR current = nullptr;
     const bool match = SUCCEEDED(sender->get_Source(&current)) && current &&
@@ -1052,6 +1056,8 @@ bool IsEasyfattWorkspace(ICoreWebView2* sender) {
     CoTaskMemFree(current);
     return match;
 }
+
+#include "receipt_workspace.h"
 
 void EasyfattResult(const wchar_t* action, const wchar_t* status, bool custom,
                     std::wstring_view id = {}) {
@@ -1099,7 +1105,8 @@ void EasyfattMessage(std::wstring_view request) {
     EasyfattResult(L"open", result, app.custom, id);
 }
 
-void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCommand) {
+void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCommand,
+                          void (*onReceipt)(std::wstring_view) = receipt::message) {
     if (!g_webview) return;
 
     ICoreWebView2Settings* settings = nullptr;
@@ -1138,6 +1145,7 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
             [](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*) -> HRESULT {
                 g_accountActive = false;
                 g_easyfattPickRequested = false;
+                receipt::reset();
                 return S_OK;
             }),
         &tok);
@@ -1181,14 +1189,18 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
 
     g_webview->add_WebMessageReceived(
         MakeComCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
-            [onRecovery](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+            [onRecovery, onReceipt](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR raw = nullptr;
                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
-                    if (wcsncmp(raw, easyfatt::prefix.data(), easyfatt::prefix.size()) == 0) {
+                    if (wcsncmp(raw, easyfatt::prefix.data(), easyfatt::prefix.size()) == 0 ||
+                        wcsncmp(raw, receipt::api::prefix.data(), receipt::api::prefix.size()) == 0) {
                         LPWSTR source = nullptr;
                         if (SUCCEEDED(args->get_Source(&source)) && source &&
-                            easyfatt::workspace(source, g_cfg.targetUrl) && IsEasyfattWorkspace(sender))
-                            EasyfattMessage(raw + easyfatt::prefix.size());
+                            easyfatt::workspace(source, g_cfg.targetUrl) && IsActiveWorkspace(sender)) {
+                            if (wcsncmp(raw, easyfatt::prefix.data(), easyfatt::prefix.size()) == 0)
+                                EasyfattMessage(raw + easyfatt::prefix.size());
+                            else onReceipt(raw);
+                        }
                         CoTaskMemFree(source);
                         SecureZeroMemory(raw, wcslen(raw) * sizeof(wchar_t));
                         CoTaskMemFree(raw);
@@ -1269,7 +1281,10 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
                         // The workspace owns the session and its logout.
                         if (IsTrustedSmartAssistOrigin(sender)) {
                             g_accountActive = type == "session-active";
-                            if (!g_accountActive) g_easyfattPickRequested = false;
+                            if (!g_accountActive) {
+                                g_easyfattPickRequested = false;
+                                receipt::reset();
+                            }
                         }
                     } else if (type == "creds-save") {
                         if (IsTrustedSmartAssistOrigin(sender)) {
@@ -1493,6 +1508,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             if (wParam == updater::refreshTimer) updater::check(false);
             if (wParam == updater::jobTimer) updater::poll();
             if (wParam == updater::installTimer) updater::pollInstall();
+            if (wParam == receipt::probeTimer) receipt::poll();
             return 0;
         case WM_SETFOCUS:
             if (Docked()) return 0;
@@ -1596,9 +1612,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 L"SmartAssist - Teleassistenza", MB_OK | MB_ICONWARNING);
             return 0;
         case WM_APP_PICK_EASYFATT:
-            if (g_easyfattPickRequested && IsEasyfattWorkspace(g_webview)) {
+            if (g_easyfattPickRequested && IsActiveWorkspace(g_webview)) {
                 const wchar_t* result = easyfatt::pick(hwnd);
-                if (g_easyfattPickRequested && IsEasyfattWorkspace(g_webview)) {
+                if (g_easyfattPickRequested && IsActiveWorkspace(g_webview)) {
                     easyfatt::Application app;
                     app.detect();
                     EasyfattResult(L"pick", result, app.custom);
@@ -1620,6 +1636,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
+            receipt::reset();
             if (g_controller) { g_controller->Close(); g_controller->Release(); g_controller = nullptr; }
             if (g_webview) { g_webview->Release(); g_webview = nullptr; }
             PostQuitMessage(0);

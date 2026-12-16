@@ -109,7 +109,7 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 | PUT | `/customers/{id}` | Modifica parziale anagrafica |
 | GET | `/customers/check` | `mobile`, `name` → `{exists,customer?,history?}` |
 | GET | `/customers/{id}/repairs` | Storico ordinato per anno/numero |
-| GET | `/suggestions` | Liste originali per tipologia dispositivo |
+| GET | `/suggestions` | Categorie e suggerimenti per marca, difetti e accessori |
 | GET | `/meta` | `{shop,states,suggestions,handover}` |
 | POST | `/meta` | Admin; salva configurazione negozio → `{updated:true}` |
 
@@ -153,7 +153,15 @@ Solo per amministratori di BirdeskStore con stampante abilitata e matricola salv
 
 Campi cliente: `id,name,customer_type,mobile,phone,email,city,address,fiscal_code,vat_no,notes,merged_ids,created_at,total_repairs`. Creazione e modifica espongono i dati anagrafici; ID, ID fusi, data creazione e conteggi sono gestiti/preservati dal server. Tipologie: `Privato`, `Azienda`.
 
-Campi scheda: `id,year,number,created_at,updated_at,state_id,state_name,state_color,customer_id,customer_name,customer_type,mobile,phone,email,device_category,brand,model,serial,accessories,pin,pin_present,defect,backup_data,resolution,return_notes,quote_amount,advance_amount,total_amount,due_amount,tracking_code`. In creazione sono accettati anche `city,address,fiscal_code,vat_no` per l'anagrafica. Cliente, cellulare e modello sono obbligatori solo sulle nuove schede; gli incompleti storici restano modificabili. Le liste non decifrano PIN: `pin` è vuoto e `pin_present` indica la presenza. La cifratura riguarda il campo PIN strutturato, non l’intero SQLite; copie legacy in JSON `data`, altre colonne o note possono restare in chiaro. Includere `updated_at` ricevuto dal dettaglio nella modifica della scheda: una revisione obsoleta restituisce 409 e il client deve conservare la bozza per il confronto.
+La scheda espone `id,year,number,created_at,updated_at,state_id,state_name,state_color,customer_id,customer_name,customer_type,mobile,phone,email,device_category,brand,model,serial,accessories,pin,pin_present,defect,backup_data,resolution,return_notes,quote_amount,advance_amount,total_amount,due_amount,tracking_code`.
+
+`POST /repairs` richiede `customer_name` e `mobile`. Accetta anche `city,address,fiscal_code,vat_no` per l’anagrafica. `brand` e `model` sono stringhe libere facoltative. In `PUT /repairs/{id}` omettere il campo conserva il valore, inviare `""` lo cancella. Le vecchie schede incomplete restano modificabili. Includere `updated_at` ricevuto dal dettaglio. Una revisione obsoleta restituisce 409 e il client deve conservare la bozza per il confronto.
+
+`GET /suggestions` e `suggestions` in `GET /meta` espongono `device_types` con `PC fisso`, `Notebook`, `Smartphone`, `Tablet`, `Console` e `Altro`. Le mappe `brands`, `defects` e `accessories` contengono liste per categoria, inclusa `Computer` per lo storico. Se `device_category` manca o è vuota alla creazione, resta il valore compatibile `Computer`.
+
+`GET /repairs?category=Computer` include `Computer`, `PC fisso` e `Notebook`. Gli altri valori di `category` filtrano la singola categoria. La ricerca `q` trova per categoria e marca anche le schede senza modello.
+
+Le liste non decifrano il PIN. `pin` è vuoto e `pin_present` indica la presenza. La cifratura copre solo il campo PIN strutturato. Copie preesistenti in JSON `data`, altre colonne o note possono restare in chiaro.
 
 Stati: 100 aperta, 200 attesa preventivo, 300 inviata a laboratorio, 400 attesa ricambi, 500 rientrata da laboratorio, 600 pronta al ritiro, 700 chiusa/riconsegnata, 900 annullata. `due_amount = max(total_amount - advance_amount, 0)`. I KPI mensili delle schede chiuse usano il timestamp di chiusura in `repair_lifecycle`; per lo storico senza tale dato viene conservata una stima da `updated_at` (fallback `created_at`). Non sono un giornale degli incassi.
 

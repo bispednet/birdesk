@@ -10,7 +10,8 @@ function renderTrackResult() {
 
   document.getElementById('resNumber').textContent = '#' + data.number + '/' + data.year;
   document.getElementById('resDate').textContent = tr('trk_inserted_on', 'Inserita il ' + (data.created_at || ''), { date: data.created_at || '' });
-  document.getElementById('resModel').textContent = data.model || 'Dispositivo';
+  document.getElementById('resModel').textContent = data.model ||
+    [window.BirdeskI18n?.deviceCategory?.(data.device_category) || data.device_category || tr('trk_device_lbl','Dispositivo'),data.brand].filter(Boolean).join(' ');
   document.getElementById('resStateName').textContent =
     typeof window !== 'undefined' && window.BirdeskI18n?.stateName
       ? window.BirdeskI18n.stateName(data.state_id, data.state_name)

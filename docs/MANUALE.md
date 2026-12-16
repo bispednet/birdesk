@@ -65,19 +65,25 @@ Se il salvataggio segnala un problema con il collegamento Danea, verifica prima 
 
 ## Interventi
 
-La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazioni aperte, ricambi in attesa, apparati pronti e incasso mensile. Filtra per nome, telefono, categoria, stato e periodo. **Ricerca rapida** accetta anche numero scheda, modello, difetto, seriale e codice di tracciamento. Premi **Azzera filtri** per tornare all’elenco completo.
+La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazioni aperte, ricambi in attesa, apparati pronti e incasso mensile. Filtra per nome, telefono, categoria, stato e periodo. **Tutti i computer** comprende PC fissi, notebook e vecchie schede **Computer**. I filtri **PC fisso** e **Notebook** mostrano solo la categoria scelta. **Ricerca rapida** trova anche categoria, marca, modello, numero scheda, difetto, seriale e codice di tracciamento. Premi **Azzera filtri** per tornare all’elenco completo.
 
 ### Accettazione al banco
 
 1. Scegli **Ingresso apparato** o premi **Alt + N**. Seleziona privato o azienda. Inizia a digitare il nominativo e seleziona l’eventuale anagrafica esistente. Controlla il cellulare.
-2. Inserisci categoria, marca e modello. Con **Mostra Storico Apparati → Usa questo apparato** recuperi categoria, marca e modello di un ingresso precedente. Verifica il seriale e annota gli accessori consegnati oggi.
+2. Scegli **PC fisso**, **Notebook**, **Smartphone**, **Tablet**, **Console** o **Altro**. Marca e modello sono facoltativi. In **Marca** scegli un suggerimento per la categoria o digita un nome libero. Per un apparato già visto usa **Mostra Storico Apparati → Usa questo apparato**. Verifica il seriale e annota gli accessori consegnati oggi.
 3. Descrivi il difetto segnalato e concorda quali dati salvare. Il campo **Dati da salvare** registra la richiesta del cliente. La copia dei dati rimane un’attività del laboratorio.
 4. Se l’intervento richiede lo sblocco dell’apparato e il cliente lo autorizza, usa il campo dedicato. Evita di trascrivere il PIN nelle note, nei messaggi o nelle richieste pubbliche.
-5. Registra preventivo e acconto. Seleziona **Salva & Genera Ricevuta Doppia**. Il programma crea la scheda e apre l’anteprima. Se l’anteprima manca, cerca la scheda prima di ripetere l’inserimento.
+5. Registra preventivo e acconto. Premi **Salva e apri ricevuta** oppure, con la stampa rapida attiva, **Salva e stampa**. Se la stampa fallisce, recupera la scheda dall’elenco senza ripetere l’ingresso.
 
 **Zoom e schermo intero.** Apri **Opzioni → Generale e Laboratorio → Zoom interfaccia**. Sposta il cursore dall’80% al 150% a passi del 5%. Rilascia per applicare il valore. Su finestre molto strette il limite può scendere temporaneamente. **Ripristina 100%** torna alla dimensione originale. Per usare l’intero monitor scegli **Schermo intero** o premi **F11**. Premi **Esc** o di nuovo **F11** per uscire.
 
-**Ricevuta doppia.** Stampa in A4 verticale al 100%, senza intestazioni del browser. Lo zoom dell’interfaccia non modifica il foglio. Prima della firma mostra al cliente le [condizioni di assistenza e ritiro](https://bisped.net/ritiro). Fai firmare il cliente a destra del codice a barre, sopra il taglio. Taglia lungo il tratteggio e conserva la parte superiore con la firma per accettazione, il campo di sblocco, le note a mano e gli importi. Consegna il tagliando inferiore al cliente. Riporta i termini di ritiro, il link alle condizioni e fino a tre righe del difetto dichiarato. Il testo completo rimane nella scheda digitale. Per ristampare scegli **Stampa** sulla riga dell’intervento.
+### Stampa A4
+
+Per saltare l’anteprima attiva **Opzioni → Generale e Laboratorio → Stampa rapida A4**. La preferenza è locale e inizialmente disattivata. Vale per i nuovi ingressi e per **Stampa** nell’elenco. Nell’app Windows scegli **Stampante A4 di questo PC** per stampare direttamente. Nel browser resta la finestra di sistema. La stampa A4 è separata dalla cassa fiscale.
+
+Per controllare il foglio apri la scheda e scegli **Anteprima A4**, anche con la stampa rapida attiva. Dopo l’invio diretto o alla chiusura del dialogo di stampa, anche se annulli, torni all’elenco. In caso di errore l’anteprima rimane aperta. Se l’invio è incerto, controlla la coda prima di riprovare. SmartAssist non reinvia il foglio automaticamente.
+
+**Ricevuta doppia.** Stampa in A4 verticale al 100%, senza intestazioni del browser. Lo zoom dell’interfaccia non modifica il foglio. Prima della firma mostra al cliente le [condizioni di assistenza e ritiro](https://bisped.net/ritiro). Fai firmare il cliente a destra del codice a barre, sopra il taglio. Taglia lungo il tratteggio e conserva la parte superiore con la firma per accettazione, il campo di sblocco, le note a mano e gli importi. Consegna il tagliando inferiore al cliente. Riporta i termini di ritiro, il link alle condizioni e fino a tre righe del difetto dichiarato. Il testo completo rimane nella scheda digitale.
 
 **Codice di tracciamento.** Le nuove ricevute riportano un codice di 15 caratteri. Cercalo in **Ricerca rapida** oppure leggi il codice a barre con lo scanner. I codici lunghi già stampati continuano a funzionare anche dopo una ristampa in formato breve. Le schede importate mantengono i codici originali e per la verifica sul portale richiedono anche il cellulare. Il solo numero progressivo non consente di consultare una scheda sul portale.
 
@@ -249,7 +255,7 @@ Le sezioni disponibili dipendono dal ruolo, dall’installazione e dallo stato d
 
 | Sezione | Cosa puoi fare |
 | --- | --- |
-| **Generale e Laboratorio** | Scegli italiano o inglese, tema chiaro o scuro e 25, 50 o 100 interventi per pagina. L’amministratore modifica intestazione e modello WhatsApp con **Salva dati laboratorio**. |
+| **Generale e Laboratorio** | Scegli italiano o inglese, tema chiaro o scuro e 25, 50 o 100 interventi per pagina. Configura la [stampa A4](#stampa-a4). L’amministratore modifica intestazione e modello WhatsApp con **Salva dati laboratorio**. |
 | **Utenti e Tecnici** | L’amministratore crea account con **Nuovo tecnico**, modifica email, ruolo e stato, reimposta le password o disattiva chi non lavora più nel negozio. In Store il nome di accesso rimane fisso. La modifica del proprio ruolo e stato è bloccata. |
 | **Account e Sicurezza** | Controlla il ruolo, cambia la password, gestisci il secondo fattore e apri il tracciamento clienti quando disponibile. |
 | **Archivio, LAN e Servizio** | L’amministratore Store esporta o ripristina un archivio e configura la modalità del negozio. Nell’app desktop può aprire i controlli del servizio Windows. |
@@ -293,7 +299,7 @@ Questa barra appartiene all’app **SmartAssist Desktop**. Chi lavora nel browse
 
 | Menu | Comandi |
 | --- | --- |
-| **File** | **Nuovo ingresso apparato**, **Stampa ricevuta aperta** (Ctrl + P), **Ricarica**, **Esci dall’account** e **Chiudi SmartAssist**. Salva prima di ricaricare o uscire. Apri l’anteprima dalla riga dell’intervento prima di stampare. |
+| **File** | **Nuovo ingresso apparato**, **Stampa ricevuta aperta** (Ctrl + P), **Ricarica**, **Esci dall’account** e **Chiudi SmartAssist**. Salva prima di ricaricare o uscire. Per usare Ctrl + P apri **Anteprima A4** dalla scheda. |
 | **Gestionale** | **Interventi**, **Clienti**, **Teleassistenza**, **Report laboratorio**. |
 | **Opzioni** | **Generale e Laboratorio**, **Utenti e Tecnici**, **Account e Sicurezza (2FA)**, **Archivio (.bsa) e Rete LAN**, **Registro Attività**. I permessi dell’account determinano le funzioni accessibili. |
 | **Servizio** | **Stato e Gestione Servizio**, **Riavvia servizio SmartAssist**, **Apri cartella dati**. La finestra di gestione mostra stato, modalità, indirizzo e cartella. Permette di aggiornare lo stato, avviare, fermare o riavviare il servizio. |

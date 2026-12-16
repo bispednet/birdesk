@@ -108,6 +108,8 @@ async function run() {
       assert.match(code,/^[A-Z0-9]{15}$/);
       for (const copy of [lab,client]) {
         assert.match(await copy.textContent(),/Controllare la ventola/);
+        assert.match(await copy.textContent(),/Notebook/i);
+        assert.match(await copy.textContent(),/Marca demo/i);
         assert.equal(await copy.locator('.doc-barcode svg text').textContent(),code);
       }
       await page.evaluate(()=>document.fonts.ready);
@@ -138,7 +140,9 @@ async function run() {
     await page.keyboard.press('Alt+n');
     await ui('#wzName').fill('Cliente di prova');
     await ui('#wzMobile').fill('0000000000');
-    await ui('#wzModel').fill('Computer demo');
+    await ui('#devCatNotebook').click();
+    await ui('#wzBrand').fill('Marca demo');
+    assert.equal(await ui('#wzModel').inputValue(), '');
     await ui('#wzDefect').fill('Controllare la ventola. Password: pin-demo!49');
     await ui('#wzQuote').fill('127.50');
     await ui('#wzAdvance').fill('26.40');

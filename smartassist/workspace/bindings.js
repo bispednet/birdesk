@@ -10,10 +10,12 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelector('[data-bind-input="7"]').addEventListener('input', function(event) { onNameInput(); });
   document.querySelector('[data-bind-input="8"]').addEventListener('input', function(event) { onMobileInput(); });
   document.querySelector('[data-bind-click="9"]').addEventListener('click', function(event) { toggleWizardHistory(); });
-  document.querySelector('[data-bind-click="10"]').addEventListener('click', function(event) { setDeviceCategory('Computer'); });
-  document.querySelector('[data-bind-click="11"]').addEventListener('click', function(event) { setDeviceCategory('Smartphone'); });
-  document.querySelector('[data-bind-click="12"]').addEventListener('click', function(event) { setDeviceCategory('Console'); });
-  document.querySelector('[data-bind-click="13"]').addEventListener('click', function(event) { setDeviceCategory('Tablet'); });
+  document.querySelector('.device-category-group').addEventListener('click', event => {
+    const category = event.target.closest('[data-device-category]')?.dataset.deviceCategory;
+    if (category) setDeviceCategory(category);
+  });
+  bindBrandPicker('wz');
+  bindBrandPicker('ed');
   document.querySelector('[data-bind-click="14"]').addEventListener('click', function(event) { setPinChip('Senza PIN / Libero'); });
   document.querySelector('[data-bind-click="15"]').addEventListener('click', function(event) { setPinChip('0000'); });
   document.querySelector('[data-bind-click="16"]').addEventListener('click', function(event) { setPinChip('1234'); });
@@ -33,7 +35,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelector('[data-bind-click="25"]').addEventListener('click', function(event) { closeModal('editModal'); });
   document.querySelector('[data-bind-click="26"]').addEventListener('click', function(event) { closeModal('doubleReceiptModal'); });
   document.querySelector('[data-bind-click="27"]').addEventListener('click', function(event) { closeModal('doubleReceiptModal'); });
-  document.querySelector('[data-bind-click="28"]').addEventListener('click', function(event) { window.print(); });
+  document.querySelector('[data-bind-click="28"]').addEventListener('click', () => window.SmartAssistPrint.printPreview());
   document.querySelector('[data-bind-click="29"]').addEventListener('click', function(event) { closeModal('custHistoryModal'); });
   document.querySelector('[data-bind-click="30"]').addEventListener('click', function(event) { closeModal('custHistoryModal'); });
   document.querySelector('[data-bind-click="31"]').addEventListener('click', function(event) { closeModal('waModal'); });

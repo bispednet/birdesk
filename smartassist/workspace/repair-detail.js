@@ -95,8 +95,8 @@ window.RepairDetail = (() => {
       </div>
       <div class="rd-grid">
         <section>
-          <h4>${en ? 'Device' : 'Apparato'} · ${esc(r.device_category || '—')}</h4>
-          <strong>${esc([r.brand, r.model].filter(Boolean).join(' ') || '—')}</strong>
+          <h4>${en ? 'Device' : 'Apparato'}${r.model ? ' · ' + esc(saCategory(r.device_category)) : ''}</h4>
+          <strong>${esc(saDeviceName(r))}</strong>
           ${r.serial ? `<p>${en ? 'Serial number' : 'Seriale'} · <span class="mono">${esc(r.serial)}</span></p>` : ''}
           <p>${en ? 'Accessories' : 'Accessori'} · ${accessories}</p>
         </section>
@@ -137,7 +137,7 @@ window.RepairDetail = (() => {
 
     byId('repairDetailActions').innerHTML = `
       ${r.customer_id ? button('Remote', en ? 'Remote support' : 'Teleassistenza') : ''}
-      ${button('Print', en ? 'Print A4' : 'Stampa A4')}
+      ${button('Print', en ? 'Preview A4' : 'Anteprima A4')}
       ${ready || r.mobile ? button('WhatsApp', wa, 'whatsapp') : ''}
       ${ready && !r.epson_pending && !r.epson_receipt ? button('Handover', en ? 'Return device' : 'Riconsegna') : ''}
       ${r.epson_pending || r.epson_receipt ? '' : button('Edit', en ? 'Edit' : 'Modifica', 'primary')}`;
@@ -161,13 +161,13 @@ window.RepairDetail = (() => {
       closeModal(id);
       switch (command) {
         case 'Edit': openEditModal(r.id); break;
-        case 'Print': openDoubleReceipt(r.id); break;
+        case 'Print': openDoubleReceipt(r.id, true); break;
         case 'WhatsApp': openWhatsAppModal(r.id, ready); break;
         case 'Remote': BirdeskWorkspace.fromRecord({ customerId:r.customer_id, customerName:r.customer_name,
           repairId:r.id, repairNumber:r.number + '/' + r.year }); break;
         case 'Part': {
-          const {id, number, year, customer_name, brand, model, state_id, updated_at} = r;
-          window.RepairFlow.addPart({id, number, year, customer_name, brand, model, state_id, updated_at});
+          const {id, number, year, customer_name, device_category, brand, model, state_id, updated_at} = r;
+          window.RepairFlow.addPart({id, number, year, customer_name, device_category, brand, model, state_id, updated_at});
           break;
         }
         case 'Handover': {

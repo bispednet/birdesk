@@ -727,6 +727,168 @@ async fn semantic_sync_is_additive_deterministic_and_atomic() {
 }
 
 #[tokio::test]
+async fn intake_accepts_an_unknown_model_without_losing_device_identity_or_contacts() {
+    let (_dir, a) = app().await;
+    let p = tech("intake");
+    let input = json!({
+        "customer_name":"Cliente di prova", "mobile":"3331234567", "device_category":"Notebook",
+        "brand":"Marca libera", "defect":"Non si avvia"
+    });
+    for field in ["customer_name", "mobile"] {
+        let mut bad = input.clone();
+        bad[field] = json!(" ");
+        assert!(matches!(
+            a.create_repair(&p, serde_json::from_value(bad).unwrap())
+                .await,
+            Err(Error::Validation(_))
+        ));
+    }
+    let response = private_router(a.clone())
+        .layer(Extension(p.clone()))
+        .oneshot(
+            Request::post("/repairs")
+                .header("content-type", "application/json")
+                .body(Body::from(input.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let bytes = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    let ticket: Repair = serde_json::from_slice(&bytes).unwrap();
+    assert!(ticket.model.is_empty());
+    assert_eq!(ticket.brand, "Marca libera");
+    assert_eq!(ticket.device_category, "Notebook");
+    assert_eq!(
+        a.list_repairs("marca libera", None, 25)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(a.list_repairs("notebook", None, 25).await.unwrap().len(), 1);
+    let edited = a
+        .update_repair(&p, &ticket.id, json!({"model":"Serie T"}))
+        .await
+        .unwrap();
+    let cleared = a
+        .update_repair(
+            &p,
+            &ticket.id,
+            json!({"updated_at":edited.updated_at, "model":"  "}),
+        )
+        .await
+        .unwrap();
+    assert!(cleared.model.is_empty());
+    assert_eq!(cleared.tracking_code, ticket.tracking_code);
+    assert_eq!(cleared.customer_id, ticket.customer_id);
+    assert_eq!(cleared.mobile, ticket.mobile);
+    let tracked = a
+        .public_tracking(&ticket.tracking_code, None)
+        .await
+        .unwrap();
+    assert_eq!(tracked["device_category"], "Notebook");
+    assert_eq!(tracked["model"], "");
+    let history = a.customer_history(&ticket.customer_id).await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0]["brand"], "Marca libera");
+    assert_eq!(history[0]["model"], "");
+}
+
+#[tokio::test]
+async fn computer_filter_groups_only_the_new_pc_types_and_legacy_computers() {
+    let (_dir, a) = app().await;
+    let p = tech("intake");
+    let categories = [
+        "Computer",
+        "PC fisso",
+        "Notebook",
+        "Smartphone",
+        "Tablet",
+        "Console",
+        "Altro",
+    ];
+    for category in categories {
+        let r = Repair {
+            device_category: category.into(),
+            model: String::new(),
+            brand: String::new(),
+            ..repair()
+        };
+        let ticket = a.create_repair(&p, r).await.unwrap();
+        assert_eq!(ticket.device_category, category);
+        assert!(ticket.model.is_empty());
+    }
+    for category in categories {
+        let (rows, total) = a
+            .list_repairs_page(&RepairFilter {
+                category: category.to_lowercase(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let expected = if category == "Computer" {
+            &categories[..3]
+        } else {
+            std::slice::from_ref(&category)
+        };
+        assert_eq!(total as usize, expected.len());
+        assert_eq!(rows.len(), expected.len());
+        assert!(expected
+            .iter()
+            .all(|c| rows.iter().any(|r| r.device_category == *c)));
+    }
+}
+
+#[tokio::test]
+async fn intake_suggestions_cover_new_categories_and_legacy_edits() {
+    let (_dir, a) = app().await;
+    let response = private_router(a)
+        .layer(Extension(tech("intake")))
+        .oneshot(Request::get("/meta").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    let meta: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let suggestions = &meta["suggestions"];
+    let types = [
+        "PC fisso",
+        "Notebook",
+        "Smartphone",
+        "Tablet",
+        "Console",
+        "Altro",
+    ];
+    assert_eq!(suggestions["device_types"], json!(types));
+    for category in types.into_iter().chain(["Computer"]) {
+        let brands = suggestions["brands"][category].as_array().unwrap();
+        let names = brands
+            .iter()
+            .map(|b| b.as_str().unwrap().trim().to_lowercase())
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(brands.len(), names.len());
+        assert!(!names.contains(""));
+        assert!((8..=12).contains(&names.len()));
+        for key in ["defects", "accessories"] {
+            assert!(!suggestions[key][category].as_array().unwrap().is_empty());
+        }
+    }
+    assert_ne!(
+        suggestions["brands"]["Notebook"],
+        suggestions["brands"]["PC fisso"]
+    );
+    assert_ne!(
+        suggestions["brands"]["Tablet"],
+        suggestions["brands"]["Smartphone"]
+    );
+}
+
+#[tokio::test]
 async fn repairs_order_recent_first_paginate_and_filter_by_name_and_phone() {
     let (_dir, a) = app().await;
     let p = tech("one");

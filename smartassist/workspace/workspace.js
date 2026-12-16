@@ -841,7 +841,7 @@ window.BirdeskWorkspace = (function () {
         <div class="section-heading"><h2>${en?'By device type':'Per tipo di apparato'}</h2></div>
         ${!categories.length ? `<p>${en?'No devices in this period.':'Nessun apparato nel periodo.'}</p>` :
           `<div class="table-responsive"><table><thead><tr><th scope="col">${en?'Device':'Apparato'}</th>${headers}</tr></thead>
-          <tbody>${categories.map(([name,r])=>`<tr><th scope="row">${esc(name || (en?'Unspecified':'Non specificato'))}
+          <tbody>${categories.map(([name,r])=>`<tr><th scope="row">${esc(name ? saCategory(name) : (en?'Unspecified':'Non specificato'))}
           <span class="lab-split" aria-hidden="true"><i style="width:${100*r.opened/maxCount}%"></i><i style="width:${100*r.delivered/maxCount}%"></i></span></th>${cells(r)}</tr>`).join('')}</tbody></table></div>`}
       </section>`}<p class="lab-footnote">${note} ${extra}</p>`;
     function plot() {
@@ -1748,7 +1748,7 @@ window.BirdeskWorkspace = (function () {
       byId('handoverSummary').innerHTML = `
         <p>#${esc(r.number)}/${esc(r.year)} · ${customerType}</p>
         <strong>${esc(r.customer_name)}</strong>
-        <p>${esc([r.brand, r.model].filter(Boolean).join(' ') || r.device_category)}${r.serial ? ' · ' + esc(r.serial) : ''}</p>
+        <p>${esc(saDeviceName(r))}${r.serial ? ' · ' + esc(r.serial) : ''}</p>
         <dl>
           <div><dt>${en ? 'Total' : 'Totale'}</dt><dd>${C.money(total)}</dd></div>
           <div><dt>${en ? 'Deposit' : 'Acconto'}</dt><dd>${C.money(paid)}</dd></div>
@@ -2152,6 +2152,9 @@ window.BirdeskWorkspace = (function () {
                   <p class="field-help" id="optZoomLimit" hidden>${en ? 'Widen the window to restore your saved zoom level.' : 'Allarga la finestra per tornare allo zoom salvato.'}</p>
                 </div>
                 <div class="print-preference">
+                  ${window.SmartAssistPrint.options(en)}
+                </div>
+                <div class="print-preference">
                   <label><input id="optPrintCredentials" type="checkbox" aria-describedby="optPrintHelp" ${hidePrintedCredentials() ? '' : 'checked'}>
                     ${en ? 'Print device PINs and passwords' : 'Stampa PIN e password del dispositivo'}</label>
                   <p class="field-help" id="optPrintHelp">${en ? 'The unlock field appears on the workshop sheet. Text in the fault description appears on both copies. Turn off to mask recognised credentials on this device.' : 'Il campo di sblocco compare sulla scheda del laboratorio. Il difetto compare su entrambe le copie. Disattiva per oscurare le credenziali riconoscibili su questa postazione.'}</p>
@@ -2261,6 +2264,7 @@ window.BirdeskWorkspace = (function () {
 
     window.BirdeskZoom?.sync();
     syncFullscreen();
+    window.SmartAssistPrint.bindOptions(stillCurrent);
     byId('optPrintCredentials')?.addEventListener('change', ev => {
       if (setHidePrintedCredentials(!ev.target.checked)) {
         notify(tr('opt_saved', 'Preferenze salvate.'));
@@ -2551,7 +2555,6 @@ window.BirdeskWorkspace = (function () {
       switch (d.action) {
         case 'technician-home': openTechnician(); break;
         case 'technician-return': releaseTechnician(); break;
-        case 'brand': selectBrandChip(d.value); break;
         case 'defect': selectDefectChip(d.value); break;
         case 'accessory': toggleAccessoryChip(d.value); break;
         case 'backup': selectBackupChip(d.value); break;
@@ -2652,6 +2655,7 @@ window.BirdeskWorkspace = (function () {
   }
 
   function closeModal(id) {
+    if (id === 'doubleReceiptModal' && window.SmartAssistPrint?.busy()) return;
     if (id === 'handoverModal') {
       if (handover?.saving) return;
       resetHandover();
@@ -2673,7 +2677,10 @@ window.BirdeskWorkspace = (function () {
       if (id === 'editModal' && typeof currentRepair !== 'undefined') currentRepair = null;
       document.querySelectorAll('[data-action="reveal-pin"]').forEach(button => { button.textContent = tr('pin_show', 'Mostra'); button.setAttribute('aria-pressed', 'false'); });
     }
-    if (id === 'doubleReceiptModal') byId('doubleReceiptContent')?.replaceChildren();
+    if (id === 'doubleReceiptModal') {
+      window.SmartAssistPrint?.reset();
+      byId('doubleReceiptContent')?.replaceChildren();
+    }
     if (id === 'editModal') byId('edPickupInfo')?.replaceChildren();
     modalFocus.get(id)?.focus(); modalFocus.delete(id);
   }

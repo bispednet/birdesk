@@ -87,7 +87,17 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       window.serviceActions = [];
       window.chrome ??= {};
       window.chrome.webview = new EventTarget();
+      window.a4Jobs = [];
       window.chrome.webview.postMessage = raw => {
+        if (typeof raw === 'string' && raw.startsWith('smartassist-a4:')) {
+          const [,action,id,...printer] = raw.split(':');
+          if (action === 'list') {
+            window.chrome.webview.dispatchEvent(new MessageEvent('message', {data:{
+              type:'smartassist-a4',id,action,status:'ok',printers:['Demo A4', 'Lab: A4 & copie']
+            }}));
+          } else window.a4Jobs.push({action,id,printer:printer.join(':')});
+          return;
+        }
         const message = JSON.parse(raw);
         if (message.type === 'technician') window.technicianActions.push(message);
         if (message.type === 'service') window.serviceActions.push(message.action);
@@ -259,18 +269,92 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       await page.emulateMedia({ media: 'print' });
       assert.equal(await page.evaluate(() => Number(getComputedStyle(document.body).zoom)), 1);
       assert.equal(await el('#doubleReceiptContent .receipt-half:visible').count(), 2);
-      const pdf = await page.pdf({format:'A4', preferCSSPageSize:true});
-      assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length, 1);
       for (const selector of ['#workspaceMain', '.workspace-header', '#doubleReceiptModal .modal-footer', '#doubleReceiptModal .modal-header']) {
         assert.ok(await el(selector).isHidden(), selector);
       }
+      const pdf = await page.pdf({format:'A4', preferCSSPageSize:true});
+      assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length, 1);
       await page.emulateMedia({ media: 'screen' });
-      await page.keyboard.press('Escape');
+      await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
       await field('doubleReceiptModal').waitFor({ state: 'hidden' });
+      assert.equal(await el('#doubleReceiptContent .receipt-half').count(),0);
       await page.keyboard.press('Control+p');
       assert.equal(await page.evaluate(() => window.printCount), 2);
       await click('#optionsButton');
       await click('#optZoomReset');
+    });
+
+    await check('quick A4 prints once to the explicitly selected queue, ignores stale replies and preserves filters', async () => {
+      assert.equal(await field('optQuickPrint').isChecked(), false);
+      await field('optQuickPrint').check();
+      await field('optA4Printer').waitFor();
+      assert.equal(await field('optA4Printer').inputValue(), '');
+      await field('optA4Printer').selectOption('Lab: A4 & copie');
+      await page.reload();
+      await page.waitForFunction(()=>document.getElementById('optA4Printer')?.value==='Lab: A4 & copie');
+      await click('[data-view="repairs"]');
+      const row = el('#repairsTableBody [data-action="receipt"]').first();
+      const reply = (status, stale=false) => page.evaluate(({status,stale}) => {
+        const job = window.a4Jobs.at(-1);
+        window.chrome.webview.dispatchEvent(new MessageEvent('message', {data:{
+          type:'smartassist-a4', id:stale?'old':job.id, action:'print', status
+        }}));
+      }, {status,stale});
+      await field('categoryFilter').selectOption('Computer');
+      const initial = await field('categoryFilter').inputValue();
+      await row.click();
+      await page.waitForFunction(()=>window.a4Jobs.length===1);
+      const [job] = await page.evaluate(()=>window.a4Jobs);
+      assert.equal(job.printer, 'Lab: A4 & copie');
+      assert.equal(await field('doubleReceiptModal').getAttribute('data-a4-request'),job.id);
+      assert.equal(await el('#workspace:not([hidden]) #doubleReceiptModal.active #doubleReceiptContent .receipt-half').count(),2);
+      assert.equal(await el('#doubleReceiptModal .modal').isVisible(),false);
+      await page.keyboard.press('Control+p');
+      await page.keyboard.press('Escape');
+      await reply('ok',true);
+      await page.emulateMedia({media:'print'});
+      assert.equal(await el('#doubleReceiptContent .receipt-half:visible').count(),2);
+      assert.equal(await field('a4Progress').isVisible(),false);
+      const pdf=await page.pdf({format:'A4',preferCSSPageSize:true});
+      assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,1);
+      await page.emulateMedia({media:'screen'});
+      await field('a4Progress').waitFor();
+      await reply('ok');
+      await field('doubleReceiptModal').waitFor({state:'hidden'});
+      assert.equal(await field('categoryFilter').inputValue(),initial);
+      await field('categoryFilter').selectOption('');
+      assert.equal(await el('#doubleReceiptContent .receipt-half').count(),0);
+      assert.equal(await page.evaluate(()=>window.a4Jobs.length),1);
+      assert.equal(await page.evaluate(()=>window.printCount),0);
+      await row.click();
+      await page.waitForFunction(()=>window.a4Jobs.length===2);
+      await reply('error');
+      await field('a4Error').filter({hasText:'Controlla la coda'}).waitFor();
+      await el('#doubleReceiptModal .modal').waitFor();
+      assert.equal(await page.evaluate(()=>window.printCount),0);
+      assert.equal(await page.evaluate(()=>window.a4Jobs.length),2);
+      await click('[data-bind-click="27"]');
+      await click('#optionsButton');
+      await field('optQuickPrint').uncheck();
+    });
+
+    await check('browser quick mode skips the application preview and closes the receipt after the print dialog', async () => {
+      await page.evaluate(()=>{window.__smartassistA4=false;});
+      await field('optQuickPrint').check();
+      assert.equal(await field('a4PrinterChoice').isHidden(),true);
+      await click('[data-view="repairs"]');
+      await page.evaluate(()=>{window.print=()=>{
+        window.printCount++;
+        window.a4Direct=document.querySelector('#doubleReceiptModal.active.a4-quick .receipt-half')!==null;
+        window.dispatchEvent(new Event('afterprint'));
+      };});
+      await el('#repairsTableBody [data-action="receipt"]').first().click();
+      await page.waitForFunction(()=>window.printCount===1);
+      assert.equal(await page.evaluate(()=>window.a4Direct),true);
+      await field('doubleReceiptModal').waitFor({state:'hidden'});
+      await click('#optionsButton');
+      await field('optQuickPrint').uncheck();
+      await page.evaluate(()=>{window.__smartassistA4=true;});
     });
 
     await check('options save preferences and the Unicode shop header across reloads', async () => {

@@ -161,10 +161,13 @@
         <label for="categoryFilter" data-i18n="flt_category">Categoria</label>
         <select id="categoryFilter" class="select-filter" aria-label="Filtra per categoria">
           <option value="" data-i18n="flt_all_categories">Tutte le categorie</option>
-          <option value="Computer">Computer</option>
+          <option value="Computer" data-i18n="cat_all_pc">Tutti i computer</option>
+          <option value="PC fisso" data-i18n="cat_desktop">PC fisso</option>
+          <option value="Notebook" data-i18n="cat_notebook">Notebook</option>
           <option value="Smartphone">Smartphone</option>
+          <option value="Tablet">Tablet</option>
           <option value="Console">Console</option>
-          <option value="Tablet" data-i18n="cat_tablet">Tablet / Altro</option>
+          <option value="Altro" data-i18n="cat_other">Altro</option>
         </select>
       </div>
 
@@ -451,42 +454,48 @@
             </div>
 
             <!-- Device Macro-Category Selector -->
-            <span id="deviceCategoryLabel" class="group-label" data-i18n="wz_macrocat">Macrocategoria dispositivo *</span>
+            <span id="deviceCategoryLabel" class="group-label" data-i18n="wz_macrocat">Tipo di apparato *</span>
             <div class="device-category-group" role="group" aria-labelledby="deviceCategoryLabel">
-              <button type="button" class="device-cat-btn active" id="devCatComputer" data-bind-click="10">
-                <span style="font-size: 1.25rem;">💻</span>
-                <span>Computer</span>
+              <button type="button" class="device-cat-btn active" id="devCatDesktop" data-device-category="PC fisso" aria-pressed="true">
+                <span aria-hidden="true">🖥️</span>
+                <span data-i18n="cat_desktop">PC fisso</span>
               </button>
-              <button type="button" class="device-cat-btn" id="devCatSmartphone" data-bind-click="11">
-                <span style="font-size: 1.25rem;">📱</span>
+              <button type="button" class="device-cat-btn" id="devCatNotebook" data-device-category="Notebook" aria-pressed="false">
+                <span aria-hidden="true">💻</span>
+                <span data-i18n="cat_notebook">Notebook</span>
+              </button>
+              <button type="button" class="device-cat-btn" id="devCatSmartphone" data-device-category="Smartphone" aria-pressed="false">
+                <span aria-hidden="true">📱</span>
                 <span>Smartphone</span>
               </button>
-              <button type="button" class="device-cat-btn" id="devCatConsole" data-bind-click="12">
-                <span style="font-size: 1.25rem;">🎮</span>
+              <button type="button" class="device-cat-btn" id="devCatTablet" data-device-category="Tablet" aria-pressed="false">
+                <span aria-hidden="true">📟</span>
+                <span>Tablet</span>
+              </button>
+              <button type="button" class="device-cat-btn" id="devCatConsole" data-device-category="Console" aria-pressed="false">
+                <span aria-hidden="true">🎮</span>
                 <span>Console</span>
               </button>
-              <button type="button" class="device-cat-btn" id="devCatTablet" data-bind-click="13">
-                <span style="font-size: 1.25rem;">📟</span>
-                <span data-i18n="cat_tablet">Tablet / Altro</span>
+              <button type="button" class="device-cat-btn" id="devCatOther" data-device-category="Altro" aria-pressed="false">
+                <span aria-hidden="true">🔧</span>
+                <span data-i18n="cat_other">Altro</span>
               </button>
             </div>
-            <input type="hidden" id="wzDeviceCategory" value="Computer">
-
-            <!-- Brand Fast Chips -->
-            <div style="margin-bottom: 0.75rem;">
-              <span id="brandQuickLabel" class="group-label" data-i18n="wz_brand_quick">Marche · scelta rapida</span>
-              <div class="chip-group" id="brandChips" role="group" aria-labelledby="brandQuickLabel"></div>
-            </div>
+            <input type="hidden" id="wzDeviceCategory" value="PC fisso">
 
             <div class="form-grid">
               <div class="form-group">
-                <label for="wzBrand" data-i18n="wz_brand_sel">Marca selezionata</label>
-                <input type="text" id="wzBrand" data-i18n-ph="wz_brand_ph" placeholder="Marca (es. Apple, Samsung, HP...)">
+                <label for="wzBrand" data-i18n="wz_brand_sel">Marca</label>
+                <div class="brand-picker">
+                  <input type="text" id="wzBrand" role="combobox" autocomplete="off" aria-controls="wzBrands" aria-autocomplete="list" aria-expanded="false" data-i18n-ph="wz_brand_ph" placeholder="Scegli o scrivi la marca">
+                  <button type="button" tabindex="-1" aria-controls="wzBrands" data-i18n-aria="brand_suggestions" aria-label="Mostra marche"></button>
+                  <div id="wzBrands" role="listbox" data-i18n-aria="wz_brand_sel" aria-label="Marca" hidden></div>
+                </div>
               </div>
 
               <div class="form-group">
-                <label for="wzModel" data-i18n="wz_model">Modello Apparato *</label>
-                <input type="text" id="wzModel" required data-i18n-ph="wz_model_ph" placeholder="Es. iPhone 13, Pavilion 15, Galaxy S22...">
+                <label for="wzModel" data-i18n="wz_model">Modello (facoltativo)</label>
+                <input type="text" id="wzModel" data-i18n-ph="wz_model_ph" placeholder="Es. Pavilion 15">
               </div>
 
               <!-- High Visibility PIN / Password Box -->
@@ -551,7 +560,7 @@
           <div class="modal-footer" style="margin: 1.25rem -1.25rem -1.25rem; padding: 0.85rem 1.25rem;">
             <button type="button" class="btn btn-secondary" data-bind-click="19" data-i18n="btn_cancel">Annulla</button>
             <button type="submit" class="btn btn-primary" style="font-size: 0.95rem; padding: 0.55rem 1.25rem;" data-i18n="wz_submit">
-              ✅ Salva & Genera Ricevuta Doppia
+              Salva e apri ricevuta
             </button>
           </div>
         </form>
@@ -610,23 +619,29 @@
             </div>
 
             <div class="form-group">
-              <label for="edDeviceCategory" data-i18n="ed_category">Macrocategoria Dispositivo</label>
-                <select id="edDeviceCategory">
-                <option value="Computer">💻 Computer</option>
-                <option value="Smartphone">📱 Smartphone</option>
-                <option value="Console">🎮 Console</option>
-                <option value="Tablet" data-i18n="cat_tablet">📟 Tablet / Altro</option>
+              <label for="edDeviceCategory" data-i18n="ed_category">Tipo di apparato</label>
+              <select id="edDeviceCategory">
+                <option value="PC fisso" data-i18n="cat_desktop">PC fisso</option>
+                <option value="Notebook" data-i18n="cat_notebook">Notebook</option>
+                <option value="Smartphone">Smartphone</option>
+                <option value="Tablet">Tablet</option>
+                <option value="Console">Console</option>
+                <option value="Altro" data-i18n="cat_other">Altro</option>
               </select>
             </div>
 
             <div class="form-group">
               <label for="edBrand" data-i18n="ed_brand">Marca</label>
-                <input type="text" id="edBrand">
+              <div class="brand-picker">
+                <input type="text" id="edBrand" role="combobox" autocomplete="off" aria-controls="edBrands" aria-autocomplete="list" aria-expanded="false" data-i18n-ph="wz_brand_ph" placeholder="Scegli o scrivi la marca">
+                <button type="button" tabindex="-1" aria-controls="edBrands" data-i18n-aria="brand_suggestions" aria-label="Mostra marche"></button>
+                <div id="edBrands" role="listbox" data-i18n-aria="ed_brand" aria-label="Marca" hidden></div>
+              </div>
             </div>
 
             <div class="form-group">
-              <label for="edModel" data-i18n="ed_model">Modello</label>
-                <input type="text" id="edModel" required>
+              <label for="edModel" data-i18n="ed_model">Modello (facoltativo)</label>
+              <input type="text" id="edModel">
             </div>
 
             <div class="form-group full">
@@ -694,13 +709,15 @@
   <!-- ================================================================= -->
   <!-- MODAL: STAMPA SCHEDA LABORATORIO E RICEVUTA CLIENTE SU A4 -->
   <!-- ================================================================= -->
-  <div class="modal-overlay" role="dialog" aria-modal="true" id="doubleReceiptModal">
+  <div class="modal-overlay" role="dialog" aria-modal="true" id="doubleReceiptModal" tabindex="-1">
+    <div id="a4Progress" role="status" hidden></div>
     <div class="modal large">
       <div class="modal-header">
         <h3 data-i18n="rcp_title">Scheda laboratorio e ricevuta cliente</h3>
         <button class="modal-close" data-bind-click="26">&times;</button>
       </div>
 
+      <div id="a4Error" role="alert" hidden></div>
       <div class="modal-body" style="background: #e2e8f0; padding: 1rem;">
         <div id="doubleReceiptContent" class="double-sheet-container printable-area">
           <!-- Rendered dynamically -->
@@ -816,6 +833,7 @@
   <script src="/smartassist/core.js" defer></script>
   <script src="/smartassist/auth.js" defer></script>
   <script src="/smartassist/app.js" defer></script>
+  <script src="/smartassist/receipt-print.js" defer></script>
   <script src="/smartassist/repair-detail.js" defer></script>
   <script src="/smartassist/repair-flow.js" defer></script>
   <script src="/smartassist/checkout.js" defer></script>

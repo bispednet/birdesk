@@ -154,6 +154,15 @@ test('wizard submits explicit customer ID plus city, VAT, serial, accessories an
 test('wizard rejects incomplete records without writing',async()=>{
  const env=appEnv();await env.context.submitWizard(formEvent());assert.equal(env.calls.filter(c=>c.method==='POST').length,0);assert.ok(env.calls.some(c=>c.alert));
 });
+test('model can be left blank with a device category, but a defect is still required',async()=>{
+ const env=appEnv();fill(env,{wzName:'Cliente QA',wzMobile:'00000000',wzBrand:'Marca libera',wzModel:'   '});
+ env.context.setDeviceCategory('Notebook');
+ await env.context.submitWizard(formEvent());
+ assert.equal(env.calls.some(c=>c.method==='POST'),false);
+ fill(env,{wzDefect:'Guasto di prova'});await env.context.submitWizard(formEvent());
+ const payload=JSON.parse(env.calls.find(c=>c.method==='POST').body);
+ assert.equal(payload.model,'');assert.equal(payload.device_category,'Notebook');assert.equal(payload.brand,'Marca libera');
+});
 test('editing a repair preserves existing fields and exposes serial, accessories, phone and return notes',async()=>{
  const env=appEnv();vm.runInContext("currentRepair = {id:'QA-R1',customer_id:'QA-C01',tracking_code:'TRK-QA',created_at:'2026-12-01',unknown_future_field:'keep',pickup_token:'fixture',pickup_notified_at:null,pickup_last_notified_at:null,pickup_overdue:false};",env.context);
  fill(env,{edId:'QA-R1',edState:'600',edName:'Cliente QA',edCustomerType:'Privato',edMobile:'0000000000',edEmail:'qa@example.test',edPhone:'0000000001',edSerial:'SER-UPDATED',edAccessories:'Borsa',edReturnNotes:'Restituito al banco',edQuote:'150.00',edDeviceCategory:'Computer',edBrand:'Marca QA',edModel:'Modello QA',edPin:'PIN-QA',edBackup:'Backup',edDefect:'Guasto',edResolution:'Riparato',edTotal:'145.25',edAdvance:'20.25'});
@@ -259,7 +268,7 @@ test('billing actions wait for a closed, device-verified, nonzero session',()=>{
 });
 test('wizard field labels do not get inherited from other groups',()=>{
  const html=source('index.html');
- for(const [field,label] of [['wzBrand','Marca selezionata'],['wzQuote','Preventivo indicativo'],['wzDefect','Difetto / Anomalia'],['wzBackup','DATI DA SALVARE']]){
+ for(const [field,label] of [['wzBrand','Marca'],['wzQuote','Preventivo indicativo'],['wzDefect','Difetto / Anomalia'],['wzBackup','DATI DA SALVARE']]){
   const match=html.match(new RegExp('<label[^>]*for="'+field+'"[^>]*>([^<]*)</label>'));
   assert.ok(match,field);assert.ok(match[1].includes(label),field);
  }

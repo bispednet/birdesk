@@ -1,5 +1,27 @@
 {
   "defects": {
+    "PC fisso": [
+      "Non si accende",
+      "Nessun segnale video",
+      "Windows non si avvia",
+      "Lento o bloccato",
+      "Controllo virus",
+      "Disco danneggiato",
+      "Si spegne o si riavvia",
+      "Surriscaldamento o ventole rumorose"
+    ],
+    "Notebook": [
+      "Non si accende",
+      "Display rotto o nero",
+      "Batteria esausta",
+      "Non carica",
+      "Tastiera o touchpad guasti",
+      "Cerniera rotta",
+      "Windows non si avvia",
+      "Lento o bloccato",
+      "Surriscaldamento",
+      "Liquido versato"
+    ],
     "Computer": [
       "Non si accende / Nessun segno di vita",
       "Schermo nero / Linee verticali / Display rotto",
@@ -35,9 +57,33 @@
       "Batteria degradata / Ricarica lenta",
       "Non carica / Porta USB-C danneggiata",
       "Bloccato su logo di avvio"
+    ],
+    "Altro": [
+      "Non si accende",
+      "Non si collega",
+      "Funzionamento intermittente",
+      "Danno da caduta",
+      "Liquido versato"
     ]
   },
   "accessories": {
+    "PC fisso": [
+      "Solo PC",
+      "Cavo di alimentazione",
+      "Alimentatore esterno",
+      "Monitor",
+      "Tastiera",
+      "Mouse",
+      "Chiavetta USB"
+    ],
+    "Notebook": [
+      "Solo notebook",
+      "Alimentatore originale",
+      "Alimentatore compatibile",
+      "Borsa",
+      "Mouse",
+      "Chiavetta USB"
+    ],
     "Computer": [
       "Solo computer (Nessun accessorio)",
       "Alimentatore originale",
@@ -63,40 +109,100 @@
       "Cavo + Alimentatore",
       "Custodia / Cover tastiera",
       "Penna touch / Apple Pencil"
+    ],
+    "Altro": [
+      "Solo apparato",
+      "Alimentatore",
+      "Cavo di alimentazione",
+      "Cavo USB",
+      "Custodia",
+      "Scatola originale"
     ]
   },
   "brands": {
-    "Computer": [
-      "Apple Mac",
+    "PC fisso": [
+      "Assemblato",
       "HP",
       "Lenovo",
-      "Asus",
+      "Dell",
+      "ASUS",
+      "Acer",
+      "Apple",
+      "MSI",
+      "Fujitsu",
+      "Gigabyte"
+    ],
+    "Notebook": [
+      "HP",
+      "Lenovo",
+      "ASUS",
+      "Acer",
+      "Dell",
+      "Apple",
+      "MSI",
+      "Samsung",
+      "Microsoft",
+      "Toshiba"
+    ],
+    "Computer": [
+      "Apple",
+      "HP",
+      "Lenovo",
+      "ASUS",
       "Acer",
       "Dell",
       "Toshiba",
       "MSI",
+      "Fujitsu",
       "Assemblato"
     ],
     "Smartphone": [
-      "Apple iPhone",
+      "Apple",
       "Samsung",
       "Xiaomi",
       "Huawei",
-      "Oppo",
-      "Google Pixel",
+      "OPPO",
+      "Google",
       "Motorola",
-      "Realme"
+      "realme",
+      "HONOR",
+      "OnePlus"
     ],
     "Console": [
-      "Sony PlayStation (PS5/PS4)",
-      "Nintendo Switch",
-      "Microsoft Xbox"
+      "Sony",
+      "Nintendo",
+      "Microsoft",
+      "Valve",
+      "ASUS",
+      "Lenovo",
+      "MSI",
+      "SEGA",
+      "Atari",
+      "Anbernic"
     ],
     "Tablet": [
-      "Apple iPad",
-      "Samsung Galaxy Tab",
-      "Lenovo Tab",
-      "Xiaomi Pad"
+      "Apple",
+      "Samsung",
+      "Lenovo",
+      "Xiaomi",
+      "Huawei",
+      "Microsoft",
+      "HONOR",
+      "Amazon",
+      "TCL",
+      "Mediacom"
+    ],
+    "Altro": [
+      "HP",
+      "Epson",
+      "Brother",
+      "Canon",
+      "Samsung",
+      "LG",
+      "Logitech",
+      "TP-Link",
+      "Netgear",
+      "Western Digital"
     ]
   },
   "backup_options": [
@@ -107,10 +213,12 @@
     "Recupero dati di emergenza da disco guasto"
   ],
   "device_types": [
-    "Computer",
+    "PC fisso",
+    "Notebook",
     "Smartphone",
+    "Tablet",
     "Console",
-    "Tablet"
+    "Altro"
   ],
   "customer_types": [
     "Privato",

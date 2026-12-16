@@ -416,6 +416,7 @@ html[data-theme="light"] .backup-tag{background:#f1edf6;color:#725494;border-col
 .toast button:hover{background:var(--primary-light)}
 html[data-theme=dark] .toast.error{color:#ffabb0}
 @media print{.toast:not([hidden]){display:none!important}}
+@media print{#doubleReceiptModal :is(#a4Progress,#a4Error){display:none!important}}
 .password-field input:is(#wzPin,#edPin){color:var(--text-primary)!important}
 #authScreen .auth-main{min-width:0;grid-template-columns:minmax(0,1fr);padding:74px clamp(22px,4cqw,70px) 42px}
 #authScreen .auth-form-card{min-width:0;max-width:418px}
@@ -694,6 +695,16 @@ html[data-theme="light"] #reportsView{--lab-a:#2559b6;--lab-b:#04795f}
   .print-preference label{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;cursor:pointer}
   .print-preference input{width:18px;height:18px;flex-shrink:0;accent-color:var(--primary);cursor:pointer}
   .print-preference .field-help{font-size:13px;margin:5px 0 0 28px}
+  #a4PrinterChoice{margin:14px 0 0 28px;max-width:570px}
+  #a4PrinterChoice label{font-size:13px;cursor:default}
+  #a4PrinterChoice>div{display:flex;align-items:center;gap:8px;margin-top:6px}
+  #optA4Printer{min-width:0;flex:1}
+  #a4PrinterChoice .field-help{margin-left:0}
+  #a4PrinterStatus:empty{display:none}
+  #doubleReceiptModal.a4-quick .modal{visibility:hidden;position:absolute;pointer-events:none}
+  #doubleReceiptModal.a4-quick{backdrop-filter:none;background:rgba(0,0,0,.2);transition:none}
+  #a4Progress{background:var(--bg-secondary);color:var(--text-primary);padding:14px 20px;border-radius:10px;border:1px solid var(--border)}
+  #a4Error{background:#ffefd6;color:#702d05;padding:12px 20px;font-size:14px}
 }
 @container surface (max-width:850px) {
   #authScreen .auth-main{min-height:calc(100vh / var(--workspace-scale,1))}

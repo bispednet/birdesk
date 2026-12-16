@@ -425,7 +425,7 @@ window.RepairFlow = (() => {
     const confirmText = waiting ? t('Salva ricambio', 'Save part')
       : delivering ? t('Conferma riconsegna', 'Confirm return')
       : checkout ? t('Salva e continua', 'Save and continue') : t('Salva', 'Save');
-    const context = [r.customer_name, [r.brand, r.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+    const context = [r.customer_name, saDeviceName(r)].filter(Boolean).join(' · ');
     const canNotify = !waiting && !delivering && !checkout && !!(r.mobile || r.phone);
     overlay.innerHTML = `<form id="flowForm" class="modal ${waiting ? 'flow-parts' : ''}">
       <div class="modal-header"><div><h3 id="flowTitle">${title}</h3>

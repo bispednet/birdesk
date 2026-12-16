@@ -8,6 +8,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const {brands} = require('../../core/schema/suggestions.json');
 const repo = path.resolve(__dirname, '../../..');
 const requests = [], checks = [], pageErrors = [];
 let session = '', repairCreates = 0, passwordChanges = 0, supportAttempts = 0;
@@ -33,7 +34,7 @@ function menuFixtures() {
  return (req,res,url,body)=>{
   const p=url.pathname, q=url.searchParams.get('q')||'', method=req.method;
   const send=(data,headers)=>{json(res,data,200,headers);return true;};
-  if(p==='/smartassist/api/meta')return send({shop:{name:'Laboratorio demo'},states:[{id:100,name:'Aperta'},{id:600,name:'Pronto'}],suggestions:{brands:{Tablet:['Marca QA']},defects:{Tablet:['Schermo']},accessories:{Tablet:['Custodia']},backup_options:['Foto']}});
+  if(p==='/smartassist/api/meta')return send({shop:{name:'Laboratorio demo'},states:[{id:100,name:'Aperta'},{id:600,name:'Pronto'}],suggestions:{brands,defects:{Tablet:['Schermo']},accessories:{Tablet:['Custodia']},backup_options:['Foto']}});
   if(p==='/smartassist/api/repairs'&&method==='GET'){
    const offset=Number(url.searchParams.get('offset'))||0,limit=Number(url.searchParams.get('limit'))||25;
    const rows=repairs.filter(r=>match(r.model,q)&&match(r.customer_name,url.searchParams.get('name')||'')&&match(r.mobile,url.searchParams.get('phone')||''));
@@ -482,6 +483,8 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
    await menus.goto(base+'/smartassist/');
    await check('repairs menu changes page sizes, searches by fields and resets an empty result',async()=>{
     await ui('tr[data-repair-id="R25"]').waitFor();
+    assert.deepEqual(await ui('#categoryFilter option').evaluateAll(options=>options.map(o=>o.value)),
+      ['','Computer','PC fisso','Notebook','Smartphone','Tablet','Console','Altro']);
     for(const size of [50,100]){
      await ui('#pageSizeSelect').selectOption(String(size));
      await ui('tr[data-repair-id="R'+size+'"]').waitFor();
@@ -544,10 +547,15 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     await ui('#wzHistoryList [data-action="past-device"]').first().click();
     assert.equal(await ui('#wzCustomerId').inputValue(),'C1');
     assert.equal(await ui('#wzModel').inputValue(),'Fixture PC');
-    for(const cat of ['Smartphone','Console','Computer','Tablet']){
+    assert.equal(await ui('#wzDeviceCategory').inputValue(),'Computer');
+    assert.equal(await ui('[data-legacy-category][aria-pressed=true]').textContent(),'Computer');
+    for(const cat of ['Smartphone','Console','Tablet']){
      await ui('#devCat'+cat).click();assert.equal(await ui('#wzDeviceCategory').inputValue(),cat);
     }
-    for(const [action,field,value] of [['brand','Brand','Marca QA'],['defect','Defect','Schermo'],['accessory','Accessories','Custodia'],['backup','Backup','Foto']]){
+    await ui('button[aria-controls="wzBrands"]').click();
+    await ui('#wzBrands [role=option]').filter({hasText:'Apple'}).click();
+    assert.equal(await ui('#wzBrand').inputValue(),'Apple');
+    for(const [action,field,value] of [['defect','Defect','Schermo'],['accessory','Accessories','Custodia'],['backup','Backup','Foto']]){
      await ui('#wizardForm [data-action="'+action+'"]').click();assert.equal(await ui('#wz'+field).inputValue(),value);
     }
     await ui('#wzName').fill('Beta');
@@ -563,6 +571,56 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
     assert.equal(await ui('#wzCustomerId').inputValue(),'');
     assert.equal(await ui('#wzCity').inputValue(),'');
     await close('wizardModal');
+   });
+   await check('device intake offers category brands, accepts free text and keeps model optional',async()=>{
+    await menus.keyboard.press('Alt+n');await ui('#wizardModal.active').waitFor();
+    assert.equal(await ui('#wzDeviceCategory').inputValue(),'PC fisso');
+    assert.equal(await ui('[data-device-category]').count(),6);
+    assert.equal(await ui('#wzModel').getAttribute('required'),null);
+    assert.ok(await ui('#wzDefect').evaluate(el=>el.required));
+    const input=ui('#wzBrand'), options=ui('#wzBrands [role=option]');
+    await input.click();
+    assert.deepEqual(await options.allTextContents(),brands['PC fisso']);
+    await input.press('Escape');
+    assert.equal(await input.getAttribute('aria-expanded'),'false');
+    await ui('#devCatNotebook').click();
+    await input.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await ui('button[aria-controls="wzBrands"]').click();
+    assert.deepEqual(await options.allTextContents(),brands.Notebook);
+    assert.equal(await ui('#devCatNotebook').getAttribute('aria-pressed'),'true');
+    if(process.env.BIRDESK_DEVICE_PREVIEW)await menus.screenshot({path:process.env.BIRDESK_DEVICE_PREVIEW,animations:'disabled'});
+    await input.fill('LeNo');
+    assert.deepEqual(await options.allTextContents(),['Lenovo']);
+    await input.press('ArrowDown');await input.press('Enter');
+    assert.equal(await input.inputValue(),'Lenovo');
+    assert.ok(await ui('#wzModel').evaluate(el=>el===document.activeElement));
+    await ui('#devCatOther').click();
+    assert.equal(await input.inputValue(),'Lenovo');
+    await input.fill('Marca fuori catalogo');await input.press('Tab');
+    assert.equal(await input.inputValue(),'Marca fuori catalogo');
+    const originalViewport=menus.viewportSize();
+    await menus.setViewportSize({width:390,height:720});
+    await input.evaluate(el=>el.scrollIntoView({block:'end'}));
+    await input.click();
+    const dropdown=await ui('#wzBrands').boundingBox(),field=await input.boundingBox();
+    assert.ok(dropdown.y>=0&&dropdown.y+dropdown.height<=field.y,'brand options open above the field near the bottom');
+    assert.ok(await ui('.device-category-group').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await input.press('Escape');
+    await menus.setViewportSize(originalViewport);
+    await close('wizardModal');
+   });
+   await check('editing keeps the old Computer type until changed and saves an empty model',async()=>{
+    await ui('[data-action="edit"][data-id="R5"]').last().click();await ui('#editModal.active').waitFor();
+    assert.equal(await ui('#edDeviceCategory').inputValue(),'Computer');
+    await ui('#edDeviceCategory').selectOption('Smartphone');
+    await ui('button[aria-controls="edBrands"]').click();
+    assert.deepEqual(await ui('#edBrands [role=option]').allTextContents(),brands.Smartphone);
+    await ui('#edBrand').fill('Marca libera');await ui('#edModel').fill('');
+    await ui('#editForm [type="submit"]').click();await ui('#editModal').waitFor({state:'hidden'});
+    const saved=recent(repairsApi+'/R5','PUT').body;
+    assert.equal(saved.device_category,'Smartphone');assert.equal(saved.brand,'Marca libera');assert.equal(saved.model,'');
+    await ui('tr[data-repair-id="R5"]').filter({hasText:'Marca libera'}).waitFor();
+    assert.match(await ui('tr[data-repair-id="R5"]').textContent(),/Smartphone/);
    });
    await check('customer directory pages through all rows, jumps to the end and resets combined filters',async()=>{
     await nav('customers');await ui('[data-customer-edit="C2"]').waitFor();
@@ -766,10 +824,15 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
   await require('./options-browser.cjs')({context,base,check});
   await require('./backups-browser.cjs')({context,base,check});
   await check('duplicate intake submits create exactly one ticket and preserve drafts on language changes',async()=>{
-   await page.locator('[data-bind-click="0"]').click();await page.locator('#wzName').fill('Browser fixture');await page.locator('#wzMobile').fill('00000000');await page.locator('#wzModel').fill('Fixture PC');await page.locator('#wzDefect').fill('Synthetic failure');
+   await page.locator('[data-bind-click="0"]').click();await page.locator('#wzName').fill('Browser fixture');await page.locator('#wzMobile').fill('00000000');
+   await page.locator('#devCatNotebook').click();await page.locator('#wzBrand').fill('Fixture');await page.locator('#wzDefect').fill('Synthetic failure');
    await page.evaluate(()=>BirdeskI18n.set('en',true));assert.equal(await page.locator('#wzName').inputValue(),'Browser fixture');
+   assert.match(await page.locator('#devCatNotebook').textContent(),/Laptop/);
+   assert.match(await page.locator('label[for=wzModel]').textContent(),/optional/);
    await page.evaluate(()=>{const form=document.querySelector('#wizardForm');form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
    await page.locator('#doubleReceiptModal.active').waitFor();assert.equal(repairCreates,1);await page.keyboard.press('Escape');
+   const intake=recent('/smartassist/api/repairs','POST').body;
+   assert.equal(intake.device_category,'Notebook');assert.equal(intake.model,'');assert.equal(intake.brand,'Fixture');
   });
   await check('requests stay hidden and recovery-code regeneration remains available',async()=>{
    assert.equal(await page.locator('[data-view="tickets"]').count(),0);

@@ -6,6 +6,16 @@ distribuzione stabile.
 
 Vedi la [verifica SmartAssist del 12 dicembre 2026](VERIFICA-SMARTASSIST.md) per gli esiti, i menu coperti e le prove ancora necessarie.
 
+## Accettazione e stampa A4 RC27
+
+Usa un archivio sintetico. La prova su stampante A4 fisica al banco resta da eseguire.
+
+1. Crea un PC fisso senza marca né modello e un notebook con marca libera. Controlla che i suggerimenti cambino passando a Smartphone e Tablet. In modifica cancella un modello e riapri la scheda.
+2. Cerca per marca o categoria. **Tutti i computer** deve comprendere anche una vecchia scheda **Computer**. Verifica i singoli filtri e il riuso dallo storico senza riclassificare la scheda.
+3. Parti con **Stampa rapida A4** disattivata. Verifica l’anteprima al salvataggio e con **Stampa** in elenco. Prova sia la stampa sia l’annullamento nel dialogo. In entrambi i casi deve riapparire l’elenco.
+4. Attiva la spunta su Windows e scegli la stampante A4. Verifica un solo foglio per comando, sulla coda scelta, anche con una predefinita diversa. Prova **Anteprima A4** dalla scheda. Nel browser con la spunta attiva deve aprirsi il dialogo di sistema.
+5. Simula una coda assente e un invio senza conferma. Verifica che l’anteprima resti aperta e che non partano né ristampe automatiche né comandi fiscali.
+
 ## Cassa e fatturazione RC26
 
 Prova [il vincolo beni / servizi](CASSA-EPSON.md#verifica-del-tipo-di-reparto) con un archivio sintetico e una Epson simulata. Imposta **2 · ASSISTENZA** e **1 · VENDITA** entrambi come **Beni**.

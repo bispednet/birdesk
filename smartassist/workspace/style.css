@@ -404,15 +404,22 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 0 12px rgba(209, 25, 32, 0.35);
 }
 
-/* Device Category Buttons (Computer / Smartphone / Console / Tablet) */
+/* Device category and editable brand */
 .device-category-group {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(6,minmax(0,1fr));
   gap: 0.5rem;
   margin-bottom: 1rem;
 }
+.device-category-group:has([data-legacy-category]) { grid-template-columns: repeat(7,minmax(0,1fr)); }
+@container surface (max-width: 760px) {
+  .device-category-group, .device-category-group:has([data-legacy-category]) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
 .device-cat-btn {
-  padding: 0.75rem 0.5rem;
+  padding: 0.55rem 0.15rem;
+  justify-content: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-primary);
@@ -428,6 +435,59 @@ input:focus, select:focus, textarea:focus {
 }
 .device-cat-btn:hover {
   background: var(--bg-card-hover);
+  color: var(--text-primary);
+}
+.device-cat-btn span[aria-hidden] { font-size: 1.15rem; }
+.brand-picker { position: relative; }
+.brand-picker input { width: 100%; padding-right: 2.5rem; }
+.brand-picker button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 2.5rem;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.brand-picker button::after {
+  content: '';
+  display: inline-block;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  height: .45rem;
+  width: .45rem;
+  transform: translateY(-2px) rotate(45deg);
+}
+.brand-picker input[aria-expanded="true"] + button::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.brand-picker [role="listbox"] {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 1;
+  max-height: min(230px, var(--brand-room));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+}
+.brand-picker [role="listbox"].above {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.brand-picker [role="option"] {
+  padding: .55rem .8rem;
+  cursor: pointer;
+  color: var(--text-primary);
+  font-size: .85rem;
+}
+.brand-picker [role="option"]:hover,
+.brand-picker [role="option"][aria-selected="true"] {
+  background: var(--primary-light);
   color: var(--text-primary);
 }
 .device-cat-btn.active {

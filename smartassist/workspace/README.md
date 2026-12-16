@@ -59,11 +59,14 @@ The browser uses `/smartassist/api` for shop records and tracking, `/birdesk/v1`
 
 ### Records and visibility
 
+- Brand and model are optional. Use the category keys in `meta.suggestions` to suggest brands, faults and accessories. Free text is accepted. Keep legacy `Computer` records intact. The **All computers** filter includes those records, desktops and laptops.
 - Keep `updated_at` from the last read when editing a repair. On a conflict, preserve the draft and compare it with the latest version. A failed or interrupted submission can require rechecking the list before trying again.
 
 Windows opens pickup drafts directly in the registered WhatsApp Desktop app for valid mobile numbers, with a web fallback. The browser keeps an editable preview. Send in WhatsApp and explicitly confirm back in SmartAssist. Only confirmation writes a server timestamp and operator audit event. The pending and overdue filters run before pagination. Reminders preserve the first notice. Leaving state 600 ends that notice cycle. Tests intercept all external drafts.
 
 The return action closes a ready ticket and can prepare an Easyfatt XML counter sale or invoice. An administrator configures the defaults per customer type. Both start off. The download can be recovered without creating another document. Payment, import and fiscal issue stay at the cash desk.
+
+**Quick A4 printing** is off by default. This local preference skips the preview on intake and when printing from the list. The Windows host needs an explicitly selected A4 queue for direct printing. The browser keeps the system dialog. **Preview A4** remains available from repair details. Completing or cancelling the dialog returns to the list. On error the preview stays open. Check the queue before retrying an unconfirmed job. The app never retries automatically. Fiscal checkout is separate.
 
 SmartAssist prints the unlock field on the workshop copy by default. Both copies include the fault description. Use the dedicated unlock field. The local General and Workshop preference can hide the unlock field and mask recognized secrets in free text. Inspect both copies before printing. The customer copy omits the amount fields. Interface zoom (80–150%) and full screen (F11) leave the A4 layout unchanged.
 

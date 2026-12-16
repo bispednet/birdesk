@@ -5,6 +5,9 @@ const saStateName = (idOrName, fb) => (typeof window !== 'undefined' && window.B
   ? window.BirdeskI18n.stateName(idOrName, fb)
   : (fb || String(idOrName || ''));
 const saIsEn = () => typeof window !== 'undefined' && window.BirdeskI18n?.get?.() === 'en';
+const saCategory = value => window.BirdeskI18n?.deviceCategory?.(value) || value || 'Dispositivo';
+const saDeviceName = r => r.model ? [r.brand, r.model].filter(Boolean).join(' ')
+  : [saCategory(r.device_category), r.brand].filter(Boolean).join(' ');
 let meta = { shop: {}, states: [], suggestions: {} };
 let allRepairs = [];
 let currentRepair = null;
@@ -13,7 +16,7 @@ let checkCustomerTimer = null;
 let nameSearchTimer = null;
 let customerLookupVersion = 0;
 let currentCustomerType = 'Privato';
-let currentDeviceCategory = 'Computer';
+let currentDeviceCategory = 'PC fisso';
 let currentPage = 1;
 let repairsPageSize = 25;
 let repairsTotal = 0;
@@ -36,6 +39,7 @@ let whatsappVersion = 0;
 let langListenerBound = false;
 
 function suspendSmartAssist() {
+  window.SmartAssistPrint?.reset();
   window.RepairDetail?.suspend();
   window.RepairFlow?.suspend();
   clearTimeout(debounceTimer); clearTimeout(checkCustomerTimer); clearTimeout(nameSearchTimer);
@@ -153,37 +157,121 @@ function setCustomerType(type) {
   }
 }
 
-// Set Device Macro-Category (Computer, Smartphone, Console, Tablet)
 function setDeviceCategory(cat) {
   currentDeviceCategory = cat;
   document.getElementById('wzDeviceCategory').value = cat;
+  // Reusing an old device must not turn a generic Computer into a desktop.
+  const group = document.querySelector('.device-category-group');
+  group.querySelectorAll('[data-legacy-category]').forEach(button => button.remove());
+  if (!Array.from(group.querySelectorAll('[data-device-category]')).some(b => b.dataset.deviceCategory === cat)) {
+    const extra = document.createElement('button');
+    extra.type = 'button';
+    extra.className = 'device-cat-btn';
+    extra.dataset.legacyCategory = '';
+    extra.dataset.deviceCategory = cat;
+    extra.textContent = cat;
+    group.append(extra);
+  }
+  for (const button of group.querySelectorAll('[data-device-category]')) {
+    const selected = button.dataset.deviceCategory === cat;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
+  renderCategorySpecificChips(cat);
+}
 
-  const cats = ['Computer', 'Smartphone', 'Console', 'Tablet'];
-  cats.forEach(c => {
-    const btn = document.getElementById('devCat' + c);
-    if (btn) {
-      btn.classList.toggle('active', c === cat);
+// Both forms accept free text. Suggestions are looked up when the operator
+// opens the list so a category change never replaces an existing brand.
+function bindBrandPicker(prefix) {
+  const input = document.getElementById(prefix + 'Brand');
+  const category = document.getElementById(prefix + 'DeviceCategory');
+  const list = document.getElementById(prefix + 'Brands');
+  const toggle = input.parentElement.querySelector('button');
+  let active = -1;
+  function close() {
+    active = -1;
+    list.hidden = true;
+    list.replaceChildren();
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+  function show(query = '') {
+    close();
+    const brands = meta.suggestions?.brands?.[category.value];
+    if (!Array.isArray(brands)) return;
+    const match = query.trim().toLowerCase();
+    for (const brand of brands) {
+      if (typeof brand !== 'string' || !brand.toLowerCase().includes(match)) continue;
+      const option = document.createElement('div');
+      option.id = list.id + '-' + list.childElementCount;
+      option.setAttribute('role','option');
+      option.setAttribute('aria-selected','false');
+      option.textContent = brand;
+      list.append(option);
+    }
+    if (!list.childElementCount) return;
+    list.hidden = false;
+    // Both forms scroll inside a modal with a sticky header. Keep the menu
+    // on screen even when the input is near the bottom at a high zoom.
+    const modal = input.closest('.modal');
+    const rect = input.getBoundingClientRect();
+    const scale = rect.height / input.offsetHeight || 1;
+    const above = (rect.top - modal.querySelector('.modal-header').getBoundingClientRect().bottom) / scale;
+    const below = (modal.getBoundingClientRect().bottom - rect.bottom) / scale;
+    // Keep the selected category visible if at least four rows fit below.
+    const opensAbove = above > below && below < 160;
+    list.style.setProperty('--brand-room', Math.max(0, (opensAbove ? above : below) - 8) + 'px');
+    list.classList.toggle('above', opensAbove);
+    list.scrollTop = 0;
+    input.setAttribute('aria-expanded', 'true');
+  }
+  function choose(option) {
+    input.value = option.textContent;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+    close();
+  }
+  toggle.addEventListener('mousedown', event => event.preventDefault());
+  toggle.addEventListener('click', () => {
+    input.focus();
+    if (list.hidden) show(); else close();
+  });
+  input.addEventListener('click', () => show());
+  input.addEventListener('input', () => show(input.value));
+  input.addEventListener('blur', close);
+  list.addEventListener('mousedown', event => event.preventDefault());
+  list.addEventListener('click', event => {
+    if (event.target.matches('[role="option"]')) choose(event.target);
+  });
+  input.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' && !list.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (active >= 0) choose(list.children[active]);
+      document.getElementById(prefix + 'Model').focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (list.hidden) show();
+      const count = list.childElementCount;
+      if (!count) return;
+      event.preventDefault();
+      if (active >= 0) list.children[active].setAttribute('aria-selected','false');
+      active = event.key === 'ArrowDown' ? (active + 1) % count : (active <= 0 ? count : active) - 1;
+      const option = list.children[active];
+      option.setAttribute('aria-selected', 'true');
+      input.setAttribute('aria-activedescendant', option.id);
+      option.scrollIntoView({block:'nearest'});
     }
   });
-
-  // Re-render Brand, Defect & Accessory chips tailored to this category!
-  renderCategorySpecificChips(cat);
 }
 
 // Render Category-Specific Suggestion Chips
 function renderCategorySpecificChips(cat) {
   const sug = meta.suggestions || {};
 
-  // 1. Brands for this category
-  const brandContainer = document.getElementById('brandChips');
-  if (brandContainer) {
-    const brands = (sug.brands && sug.brands[cat]) ? sug.brands[cat] : [];
-    brandContainer.innerHTML = brands.map(b => `
-      <button type="button" class="chip" data-action="brand" data-value="${escapeHtml(b)}">${escapeHtml(b)}</button>
-    `).join('');
-  }
-
-  // 2. Defects for this category
   const defectContainer = document.getElementById('defectChips');
   if (defectContainer) {
     const defects = (sug.defects && sug.defects[cat]) ? sug.defects[cat] : [];
@@ -192,7 +280,6 @@ function renderCategorySpecificChips(cat) {
     `).join('');
   }
 
-  // 3. Accessories for this category
   const accContainer = document.getElementById('accessoryChips');
   if (accContainer) {
     const accessories = (sug.accessories && sug.accessories[cat]) ? sug.accessories[cat] : [];
@@ -217,13 +304,6 @@ function initSuggestionChips() {
 }
 
 // Chip click helpers
-function selectBrandChip(brand) {
-  document.getElementById('wzBrand').value = brand;
-  document.querySelectorAll('#brandChips .chip').forEach(c => {
-    c.classList.toggle('selected', c.textContent === brand);
-  });
-}
-
 function toggleAccessoryChip(acc) {
   const input = document.getElementById('wzAccessories');
   let current = input.value.trim();
@@ -566,6 +646,8 @@ async function loadRepairs() {
 
 function getCategoryIcon(cat) {
   switch (cat) {
+    case 'PC fisso': return '🖥️';
+    case 'Altro': return '🔧';
     case 'Smartphone': return '📱';
     case 'Console': return '🎮';
     case 'Tablet': return '📟';
@@ -690,7 +772,7 @@ function renderRepairsTable(list) {
           ${ready ? `<button type="button" class="btn btn-whatsapp btn-sm pickup-action" data-action="whatsapp" data-pickup="true" data-id="${escapeHtml(r.id)}">${escapeHtml(noticeLabel)}</button>` : ''}
         </td>
         <td>
-          <span style="font-size:0.85rem;">${catIcon}</span> <strong style="color:var(--text-primary);">${escapeHtml(r.model || 'Dispositivo')}</strong>
+          <span style="font-size:0.85rem;">${catIcon}</span> <strong style="color:var(--text-primary);">${escapeHtml(r.model || saCategory(r.device_category))}</strong>
           ${r.brand ? `<br><small style="font-size:0.75rem; color:var(--text-secondary);">${escapeHtml(r.brand)}</small>` : ''}
         </td>
         <td>
@@ -733,6 +815,7 @@ function openWizard() {
   customerLookupVersion++;
   clearTimeout(checkCustomerTimer); clearTimeout(nameSearchTimer);
   document.getElementById('wizardForm').reset();
+  window.SmartAssistPrint?.updateIntakeLabel();
   document.getElementById('wzPin').type='password';
   document.querySelectorAll('[data-action="reveal-pin"]').forEach(button=>{button.textContent=saTr('pin_show','Mostra');button.setAttribute('aria-pressed','false');});
   document.getElementById('wzCustomerId').value = '';
@@ -741,9 +824,8 @@ function openWizard() {
   document.getElementById('wzHistoryBox').style.display = 'none';
   document.getElementById('wzNameDropdown').style.display = 'none';
   setCustomerType('Privato');
-  setDeviceCategory('Computer');
-  openModal('wizardModal');
-  setTimeout(() => document.getElementById('wzName').focus(), 150);
+  setDeviceCategory('PC fisso');
+  openModal('wizardModal', document.getElementById('wzName'));
 }
 
 function onMobileInput() {
@@ -802,7 +884,7 @@ async function checkCustomer(mob, name, selected = null) {
           return `
             <div class="history-item">
               <div>
-                <span>${icon}</span> <strong style="color:var(--text-primary);">${escapeHtml(h.model)}</strong>
+                <span>${icon}</span> <strong style="color:var(--text-primary);">${escapeHtml(h.model || saCategory(h.device_category))}</strong>
                 ${h.brand ? `<span style="color:var(--text-secondary); margin-left:4px;">(${escapeHtml(h.brand)})</span>` : ''}
                 <small style="color:var(--text-muted); margin-left:6px;">#${h.number}/${h.year} • ${escapeHtml(h.date ? h.date.substring(0,10) : '')}</small>
                 <br><small style="color:var(--text-secondary);">${escapeHtml((h.defect || '').substring(0, 60))}</small>
@@ -851,8 +933,9 @@ async function submitWizard(e) {
     alert(saTr('err_missing_cust', 'Attenzione: Inserisci nominativo e cellulare per identificare e ricontattare il cliente.'));
     return;
   }
-  if (!model || !defect) {
-    alert(saTr('err_missing_dev', 'Attenzione: Specificare il modello dell\'apparato e il difetto riscontrato.'));
+  if (!defect) {
+    alert(saTr('err_missing_dev', 'Descrivi il difetto segnalato dal cliente.'));
+    document.getElementById('wzDefect').focus();
     return;
   }
 
@@ -901,7 +984,7 @@ async function submitWizard(e) {
     await loadRepairs();
     await loadStats();
 
-    // Directly open Double Receipt Print Modal
+    // The intake is committed. A printing error must never resubmit the ticket.
     openDoubleReceipt(created.id);
 
   } catch (e) {
@@ -927,11 +1010,12 @@ function setHidePrintedCredentials(hide) {
   } catch { return false; }
 }
 
-async function openDoubleReceipt(repairId) {
+async function openDoubleReceipt(repairId, previewOnly = false) {
+  if (window.SmartAssistPrint?.busy()) return;
   const version = ++receiptVersion;
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs/' + encodeURIComponent(repairId));
-    if (!res.ok) return;
+    if (!res.ok) throw new Error('receipt');
     const r = await res.json();
     if (version !== receiptVersion) return;
     const shop = meta.shop || {};
@@ -959,8 +1043,8 @@ async function openDoubleReceipt(repairId) {
       <div class="doc-date">${en ? 'Checked in' : 'Accettato il'} ${date} · ${type}</div>
     </div>`;
     const device = customer => `<div class="doc-box doc-device">
-      <div class="doc-label">${en ? 'Device' : 'Apparato'} · ${text(r.device_category || 'Computer', customer)}</div>
-      <strong class="doc-main">${text([r.brand, r.model].filter(Boolean).join(' ') || '—', customer)}</strong>
+      <div class="doc-label">${en ? 'Device' : 'Apparato'}${r.model ? ' · ' + text(saCategory(r.device_category), customer) : ''}</div>
+      <strong class="doc-main">${text(saDeviceName(r), customer)}</strong>
       ${r.serial ? `<div class="doc-single">S/N ${text(r.serial, customer)}</div>` : ''}
       <div class="doc-single">${en ? 'Accessories' : 'Accessori'} · <b>${text(r.accessories || (en ? 'Device only' : 'Solo apparato'), customer)}</b></div>
     </div>`;
@@ -1048,9 +1132,12 @@ async function openDoubleReceipt(repairId) {
         ${issue(true)}
         <div class="doc-terms">${terms} <a href="https://${termsLink}" target="_blank" rel="noopener noreferrer">${termsLink}</a></div>
       </section>`;
-    openModal('doubleReceiptModal');
+    if (window.SmartAssistPrint) window.SmartAssistPrint.show(previewOnly);
+    else openModal('doubleReceiptModal');
   } catch (e) {
-    console.warn('SmartAssist request failed:', e.message);
+    if (version === receiptVersion) BirdeskWorkspace.notify(saIsEn()
+      ? 'Could not open the receipt. Try Print again from the list.'
+      : 'Ricevuta non disponibile. Riprova con Stampa dall’elenco.', 'error');
   }
 }
 
@@ -1119,9 +1206,17 @@ async function openEditModal(id, focusState = false) {
     for (const [field, key] of Object.entries({edPhone:'phone', edSerial:'serial', edAccessories:'accessories', edReturnNotes:'return_notes'})) document.getElementById(field).value = r[key] || '';
     document.getElementById('edQuote').value = (r.quote_amount || 0).toFixed(2);
     document.getElementById('edPin').type = 'password';
-    document.getElementById('edDeviceCategory').value = r.device_category || 'Computer';
+    const category = document.getElementById('edDeviceCategory');
+    const original = r.device_category || 'Computer';
+    category.querySelectorAll('[data-legacy-category]').forEach(option => option.remove());
+    category.value = original;
+    if (!category.value) {
+      const legacy = new Option(original, original, false, true);
+      legacy.dataset.legacyCategory = '';
+      category.append(legacy);
+    }
     document.getElementById('edBrand').value = r.brand || '';
-    document.getElementById('edModel').value = r.model;
+    document.getElementById('edModel').value = r.model || '';
     document.getElementById('edPin').value = r.pin || '';
     document.getElementById('edBackup').value = r.backup_data || '';
     document.getElementById('edDefect').value = r.defect;
@@ -1298,8 +1393,8 @@ async function openCustomerHistoryModal(customerId, customerName) {
                   <tr>
                     <td><strong>#${h.number}/${h.year}</strong></td>
                     <td style="white-space:nowrap; color:var(--text-secondary);">${escapeHtml(h.date ? h.date.substring(0,10) : '')}</td>
-                    <td><span>${icon}</span> <small>${escapeHtml(h.device_category || 'Computer')}</small></td>
-                    <td><strong>${escapeHtml(h.model)}</strong> <small style="color:var(--text-secondary);">${escapeHtml(h.brand || '')}</small></td>
+                    <td><span>${icon}</span> <small>${escapeHtml(saCategory(h.device_category))}</small></td>
+                    <td><strong>${escapeHtml(h.model || h.brand || '')}</strong>${h.model && h.brand ? ' <small style="color:var(--text-secondary);">' + escapeHtml(h.brand) + '</small>' : ''}</td>
                     <td style="font-size:0.8rem; color:var(--text-secondary); max-width:230px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(h.defect)}</td>
                     <td><span class="badge" style="background:rgba(255,255,255,0.08); color:var(--text-primary);">${escapeHtml(saStateName(h.state_id, h.state_name))}</span></td>
                     <td>€ ${(h.total_amount || 0).toFixed(2)}</td>
@@ -1606,7 +1701,7 @@ async function openWhatsAppModal(repairId, expectReady = false) {
     const fields = {
       NOME: r.customer_name || (en ? 'Customer' : 'Cliente'),
       ID_RPR_NO: ticket,
-      MODEL: r.model || (en ? 'device' : 'dispositivo'),
+      MODEL: r.model || saDeviceName(r),
       DUE: Math.max(0, (r.total_amount || 0) - (r.advance_amount || 0))
         .toLocaleString(en ? 'en-GB' : 'it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }),
       SHOP: (meta.shop.name || '').trim()

@@ -519,9 +519,11 @@ impl SmartAssist {
         if r.customer_type.is_empty() {
             r.customer_type = "Privato".into();
         }
+        r.device_category = r.device_category.trim().to_owned();
         if r.device_category.is_empty() {
             r.device_category = "Computer".into();
         }
+        r.model = r.model.trim().to_owned();
         if r.state_id == 0 {
             r.state_id = 100;
         }
@@ -691,6 +693,9 @@ impl SmartAssist {
                 }
                 "email" => {
                     q.push_bind(r.email.trim().to_lowercase());
+                }
+                "model" => {
+                    q.push_bind(r.model.trim().to_owned());
                 }
                 _ => {
                     q.push_bind(values[field].as_str().unwrap_or_default().to_owned());
@@ -892,13 +897,10 @@ fn validate_customer(c: &Customer) -> Result<()> {
     Ok(())
 }
 fn validate_repair(r: &Repair, existing_state: Option<i64>) -> Result<()> {
-    if existing_state.is_none()
-        && (r.customer_name.trim().is_empty()
-            || r.mobile.trim().is_empty()
-            || r.model.trim().is_empty())
+    if existing_state.is_none() && (r.customer_name.trim().is_empty() || r.mobile.trim().is_empty())
     {
         return Err(Error::Validation(
-            "Cliente, cellulare e modello sono obbligatori".into(),
+            "Cliente e cellulare sono obbligatori".into(),
         ));
     }
     if !valid_state(r.state_id) && existing_state != Some(r.state_id) {
@@ -1087,6 +1089,7 @@ fn push_repair_filters(
             "mobile",
             "phone",
             "email",
+            "device_category",
             "brand",
             "model",
             "serial",
@@ -1142,9 +1145,13 @@ fn push_repair_filters(
         }
         q.push(")");
     }
-    if !filter.category.trim().is_empty() {
-        q.push(" AND lower(device_category)=lower(")
-            .push_bind(filter.category.trim().to_owned())
+    let category = filter.category.trim();
+    if category.eq_ignore_ascii_case("Computer") {
+        // Keep the historical filter useful without guessing which old jobs were notebooks.
+        q.push(" AND lower(trim(device_category)) IN ('computer','pc fisso','notebook')");
+    } else if !category.is_empty() {
+        q.push(" AND lower(trim(device_category))=lower(")
+            .push_bind(category.to_owned())
             .push(")");
     }
     if !filter.from.trim().is_empty() {
