@@ -52,8 +52,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
+          args=(--target "$TARGET")
+          if jq -e 'has("tag")' .github/release-mirror.json >/dev/null; then
+            test "$(jq -er .tag .github/release-mirror.json)" = "$TAG"
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$TARGET"
+            args=(--verify-tag)
+          elif git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
             test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$TARGET"
           fi
-          gh release create "$TAG" verified/*.exe --target "$TARGET" --prerelease --latest=false \
+          gh release create "$TAG" verified/*.exe "${args[@]}" --prerelease --latest=false \
             --title "Birdesk + SmartAssist $TAG" --notes-file notes.md
