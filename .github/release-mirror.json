@@ -1,9 +1,9 @@
 {
-  "version": "2.0.0-rc.27",
-  "commit": "19e63557ecd8025760a8afdeaf6e4194ccebc163",
+  "version": "2.0.0-rc.28",
+  "commit": "98961b668126888c4bb6d13521f723b9460d4e36",
   "sha256": {
-    "lite": "f90434f8838d5a7aa09103b80c34b2ded893571d70d225a8304fe5aa2d62a24a",
-    "technician": "65ced52aac63a157cd612ee7f0f23c3fd4d9bee59dd88942e0cde399e685413b",
-    "store": "dfa1bbd2dfa056b33a58fd2b2b2adf42691883273471b73adf8ca676de766875"
+    "lite": "5378fbd1c7ad5f43ec082b115d1dbf6b040b62699e4ad4501ea1b4e5f6dcf224",
+    "technician": "521be799c9af9bb5c84b9183e63dccf5a1dec7ed65d66982e2085bad2567a122",
+    "store": "db2a80c0a851ead7bf5fe2b9d99d9499fb9c4a773aba875077ba4e0ee4120331"
   }
 }
