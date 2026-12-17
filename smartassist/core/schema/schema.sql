@@ -3,7 +3,12 @@ CREATE TABLE IF NOT EXISTS shop_config (
  vat TEXT, phone TEXT, email TEXT, sms_text TEXT
 );
 INSERT OR IGNORE INTO shop_config(id,name,tagline,address,vat,phone,email,sms_text)
- VALUES(1,'BISPED','Assistenza informatica','','','','','La riparazione è pronta per il ritiro.');
+ VALUES(1,'Laboratorio','','','','','','La riparazione è pronta per il ritiro.');
+-- NULL means never set. An empty string explicitly removes a previous value.
+CREATE TABLE IF NOT EXISTS shop_branding (
+ id INTEGER PRIMARY KEY CHECK(id=1), logo_data_url TEXT, website_url TEXT,
+ support_url TEXT, terms_url TEXT, pickup_notice TEXT
+);
 -- Only overrides are stored. The original sms_text remains independent.
 CREATE TABLE IF NOT EXISTS shop_whatsapp_templates (
  event TEXT PRIMARY KEY NOT NULL,

@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/birdesk/birdesk_i18n.dart';
+import 'package:flutter_hbb/birdesk/manual.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/display.dart';
@@ -1316,7 +1318,7 @@ class _ControlMenu extends StatelessWidget {
         color: _ToolbarTheme.blueColor,
         hoverColor: _ToolbarTheme.hoverBlueColor,
         ffi: ffi,
-        menuChildrenGetter: (_) => toolbarControls(context, id, ffi).map((e) {
+        menuChildrenGetter: (_) => toolbarControls(context, id, ffi).map<Widget>((e) {
               if (e.divider) {
                 return Divider();
               } else {
@@ -1353,7 +1355,15 @@ class _ControlMenu extends StatelessWidget {
                     ffi: ffi,
                     trailingIcon: e.trailingIcon);
               }
-            }).toList());
+            }).followedBy([
+              if (isDesktop) ...[
+                const Divider(),
+                MenuButton(
+                  onPressed: ManualTopic.openSessionHelp,
+                  child: Text(BirdeskI18n.tr('Manuale', 'Manual')),
+                ),
+              ],
+            ]).toList());
   }
 }
 

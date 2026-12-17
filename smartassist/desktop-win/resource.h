@@ -28,6 +28,7 @@
 
 #define IDM_HELP_UPDATES    1401
 #define IDM_HELP_ABOUT      1402
+#define IDM_HELP_MANUAL     1403
 
 #define IDC_SVC_STATUS_VAL  2001
 #define IDC_SVC_MODE_VAL    2002

@@ -1,5 +1,15 @@
 # Birdesk su Windows
 
+## Manuale e tasto F1
+
+Per usare una rete di teleassistenza dedicata, vedi [Installare il server](RETAIL.md#installare-il-server-su-windows) e [Collegare i due PC](RETAIL.md#collegare-i-due-pc). Le istruzioni per l’importazione del profilo si riferiscono ai sorgenti successivi alla RC28.
+
+Apri la guida per [chi riceve assistenza](https://rd.bisped.net/manuale/#rd-lite), [chi si collega da Technician](https://rd.bisped.net/manuale/#rd-connect) o [chi usa SmartAssist](https://rd.bisped.net/manuale/#rd-console). Nella barra del manuale trovi anche il PDF italiano per la consultazione senza rete.
+
+Nelle versioni successive alla RC28 premi **F1** o scegli **Aiuto → Manuale** nella finestra locale di Lite o Technician. Se la finestra è stretta, cerca **?**. La guida si apre sulla funzione in uso.
+
+Quando controlli il desktop del cliente, **F1** resta disponibile per il suo programma. Per leggere la guida sul tuo PC, nella barra della sessione scegli **Azioni controllo → Manuale**.
+
 ## Ricevere assistenza
 
 1. Vai alla [pagina dei download](https://rd.bisped.net/#downloads) e scegli **Birdesk Lite**. Apri il file scaricato. Per un intervento occasionale puoi usarlo senza installarlo.

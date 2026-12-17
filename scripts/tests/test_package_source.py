@@ -66,6 +66,35 @@ class SourceArchiveSecurity(unittest.TestCase):
             with self.assertRaises(ValueError):
                 package.inspect_source(Path("README-leak.txt"), content)
 
+    def test_server_sources_included_without_local_relay_exports(self):
+        source_files = {
+            "infra/deploy/windows/server.iss",
+            "infra/deploy/windows/setup-common.iss",
+            "infra/deploy/windows/native-common.ps1",
+            "clients/native/src/birdesk_relay.rs",
+            "clients/native/flutter/lib/birdesk/relay_settings.dart",
+            "scripts/build-server.ps1",
+            "scripts/build-windows-downloads.ps1",
+        }
+        local_files = {
+            "Birdesk-Server.birdesk.json",
+            "backup/Birdesk-Server.birdesk (1).json",
+            "Birdesk-Server.public-key.sha256.txt",
+            "backup/Shop.BIRDESK.JSON",
+            "backup/Shop.public-key.sha256.txt",
+            "backup/BIRDESK-SERVER.PUBLIC-KEY.SHA256 (1).TXT",
+            "runtime/tmp/BirdeskServer-Setup-fixture.exe",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in source_files | local_files:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("synthetic fixture")
+            with patch.object(package, "ROOT", root):
+                exported = {relative.as_posix() for relative, _ in package.files()}
+            self.assertEqual(exported, source_files)
+
     def test_host_directories_never_enter_public_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

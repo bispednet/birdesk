@@ -250,6 +250,19 @@ try {
     $Store = $StoreRecord.artifacts[0]
     $Suffix = if ($Mode -eq 'Development') { '-UNSIGNED-DEVELOPMENT' } else { '' }
     Assert-CleanStore (Join-Path $StoreOut "runtime-store-$Version-windows-x64$Suffix") $TechnicianSha256 $Version $Mode
+    # Keep the optional server out of $Stage, the download ZIP and build-results.
+    # Its digest is pinned inside Inno and must match the standalone setup too.
+    $ServerSetup = Join-Path $StoreOut "server/BirdeskServer-Setup-$Version-windows-x64$Suffix.exe"
+    Assert-WindowsPe $ServerSetup $false
+    Assert-BirdeskWindowsVersion $ServerSetup $Version
+    if ((Get-Digest $ServerSetup) -cne $Store.optional_server_sha256) { throw 'Standalone server differs from the embedded installer.' }
+    $ServerSignature = Get-AuthenticodeSignature -LiteralPath $ServerSetup
+    if ($Mode -eq 'Production') {
+        if ($ServerSignature.Status -ne 'Valid') { throw 'Invalid standalone server signature.' }
+        if ($SigningCheck.Method -eq 'AzureArtifactSigning') {
+            Assert-BirdeskAzureSignature -Path $ServerSetup -SignTool $SigningCheck.SignTool
+        }
+    } elseif ($ServerSignature.Status -ne 'NotSigned') { throw 'Unexpected signature on a development server.' }
     $Artifacts += @{file=$Store.file; edition='store'; sha256=$Store.sha256; signed=$Store.signed; data_included=$false}
     Copy-Item -LiteralPath (Join-Path $StoreOut $Store.file) -Destination $Stage
     foreach ($Artifact in $Artifacts) {
@@ -283,6 +296,7 @@ try {
     Compress-Archive -LiteralPath @(Get-ChildItem -LiteralPath $Stage -File | ForEach-Object { $_.FullName }) -DestinationPath $Archive -CompressionLevel Optimal
     [IO.File]::WriteAllText(($Archive + '.sha256'), ((Get-Digest $Archive) + ' *' + [IO.Path]::GetFileName($Archive) + "`n"), [Text.UTF8Encoding]::new($false))
     Write-Output "Three Windows products and corresponding public sources: $Archive"
+    Write-Output "Separate server installer for local distribution: $ServerSetup"
     Write-Output 'No customer database was included. Windows installation and remote-session acceptance are still pending.'
 } finally {
     foreach ($Name in @([Environment]::GetEnvironmentVariables('Process').Keys)) {

@@ -16,6 +16,7 @@ import '../desktop/pages/desktop_setting_page.dart';
 import '../models/platform_model.dart';
 import '../mobile/pages/home_page.dart';
 import 'management_policy.dart';
+import 'manual.dart';
 import 'smartassist_desktop.dart';
 import 'technician_switcher.dart' show kDefaultBirdeskOrigin;
 
@@ -225,8 +226,8 @@ Future<bool> _showDesktopHelp(BuildContext context,
                       'Open SmartAssist from the Windows Start menu. If the service is stopped, choose “Start SmartAssist service”. If the app does not open, rerun setup on this PC.\n\nIf another PC hosts the workspace, choose Configure LAN.',
                     )
                   : tr(
-                      '1. Da rd.bisped.net scarica il setup SmartAssist per Windows.\n2. Eseguilo sul PC che ospita l’archivio e completa la configurazione.\n3. Torna qui e premi Riprova.\n\nSe il negozio usa già un server, scegli Configura LAN per aprire lo stesso archivio.',
-                      '1. Download SmartAssist for Windows from rd.bisped.net.\n2. Run setup on the PC hosting your records and complete the wizard.\n3. Return here and select Retry.\n\nIf the shop already has a server, choose Configure LAN to use the same records.',
+                      '1. Scarica SmartAssist per Windows.\n2. Eseguilo sul PC che ospita l’archivio e completa la configurazione.\n3. Torna qui e premi Riprova.\n\nSe il negozio usa già un server, scegli Configura LAN per aprire lo stesso archivio.',
+                      '1. Download SmartAssist for Windows.\n2. Run setup on the PC hosting your records and complete the wizard.\n3. Return here and select Retry.\n\nIf the shop already has a server, choose Configure LAN to use the same records.',
                     ),
               style: const TextStyle(height: 1.45),
             ),
@@ -274,7 +275,8 @@ Future<void> openBirdeskManagement(BuildContext context) async {
   if (bind.isIncomingOnly() || _openingManagement) return;
   _openingManagement = true;
   try {
-    await _openManagement(context);
+    await ManualTarget.during(
+        () => ManualTopic.bridge, () => _openManagement(context));
   } finally {
     _openingManagement = false;
   }

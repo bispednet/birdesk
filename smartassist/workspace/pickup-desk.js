@@ -198,7 +198,7 @@ window.PickupDesk = (() => {
         const extra=k==='estimate'?'[QUOTE]':k==='appointment'?'[DATE]':'';
         const due=!['estimate','parts','update'].includes(k)?' [DUE]':'';
         return `<div data-event="${k}"${k==='estimate'?'':' hidden'}>
-          <label for="waTpl-${k}" class="field-help">[NOME] [MODEL] [ID_RPR_NO] [SHOP]${due} ${extra?' · '+extra+' '+t('obbligatorio','required'):''}</label>
+          <label for="waTpl-${k}" class="field-help">[NOME] [MODEL] [ID_RPR_NO] [SHOP] [PHONE] [EMAIL] [WEBSITE] [SUPPORT] [TERMS]${due} ${extra?' · '+extra+' '+t('obbligatorio','required'):''}</label>
           <textarea id="waTpl-${k}" aria-label="${events[k]}" rows="3" maxlength="480" data-due="${!!due}" data-required="${extra}" placeholder="${t('Automatico','Automatic')}">${esc(shop.whatsapp_templates[k])}</textarea>
         </div>`;
       }).join('')}
@@ -212,7 +212,7 @@ window.PickupDesk = (() => {
     for(const field of box.querySelectorAll('textarea')) {
       field.oninput=()=>{
         const s=field.value.trim(),required=field.dataset.required;
-        const unknown=s.replace(/\[(?:NOME|MODEL|ID_RPR_NO|SHOP)\]/g,'')
+        const unknown=s.replace(/\[(?:NOME|MODEL|ID_RPR_NO|SHOP|PHONE|EMAIL|WEBSITE|SUPPORT|TERMS)\]/g,'')
           .replaceAll(field.dataset.due==='true'?'[DUE]':'','').replaceAll(required,'');
         field.setCustomValidity(!s?'':required&&!s.includes(required)?t('Inserisci ','Add ')+required:
           /[\[\]]/.test(unknown)?t('Usa solo i campi indicati.','Use only the fields listed.'):'');

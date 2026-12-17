@@ -71,6 +71,8 @@ Operational backups, customer data, TLS certificates, and build caches live stri
 
 ## Documentazione in italiano
 
+- **Guida illustrata** · [Manuale online](https://rd.bisped.net/manuale/) · [PDF italiano RC28](https://rd.bisped.net/manuale/SmartAssist-Birdesk-RC28.pdf?v=cabaee3f48) · [English manual](https://rd.bisped.net/manual/)
+- [Logo, dati del laboratorio e server di teleassistenza dedicato](docs/RETAIL.md) · Sorgenti successivi alla RC28
 - **Banco** · [Manuale SmartAssist](docs/MANUALE.md) · [Epson e Danea](docs/CASSA-EPSON.md) · [Backup e copie USB](docs/BACKUP-SMARTASSIST.md)
 - **Teleassistenza** · [Birdesk su Windows](docs/BIRDESK-WINDOWS.md) · [Rubrica del negozio](docs/RUBRICA-NEGOZIO.md)
 - **Sistemi** · [Installazione](docs/INSTALLAZIONE.md) · [Manutenzione e ripristino](docs/MANUTENZIONE.md) · [Hosting](docs/HOSTING.md) · [Sito download](distribution/bisped-downloads/README.md)

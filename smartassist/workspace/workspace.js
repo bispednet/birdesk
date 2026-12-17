@@ -78,6 +78,7 @@ window.BirdeskWorkspace = (function () {
         !byId('username').value && !byId('password').value && !byId('loginSubmit').disabled ? '' : 'login';
     }
     if (recoveryMustAcknowledge || enrollmentRequired() || byId('confirmMfaForm')) return 'security';
+    if (document.querySelector('[data-logo-dirty]')) return 'options';
     if (handover || !byId('pickupPrompt').hidden || document.querySelector('[data-billing-session]:checked')) return 'busy';
     if (technicianOpen || launching) return 'session';
     if (!lastLaunch && (byId('connectionNote')?.value || byId('remoteId')?.value || selectedCustomer || launchSource)) return 'connection';
@@ -381,7 +382,7 @@ window.BirdeskWorkspace = (function () {
       <button id="technicianHome" type="button" class="btn btn-primary" data-action="technician-home">${en ? 'Open Technician here' : 'Apri Technician qui'} ${icon('arrow',16)}</button>
       <p id="technicianState" role="status" aria-live="polite"></p>
       <button id="technicianCancel" type="button" class="text-button" data-action="technician-return" hidden>${en ? 'Stay in SmartAssist' : 'Resta in SmartAssist'}</button>
-      <a class="text-button" href="https://rd.bisped.net/#downloads" target="_blank" rel="noopener noreferrer">${en ? 'Download Lite for customers ↗' : 'Scarica Lite per il cliente ↗'}</a>
+      <a class="text-button" data-shop-support target="_blank" rel="noopener noreferrer">${en ? 'Download Lite for customers ↗' : 'Scarica Lite per il cliente ↗'}</a>
     </section>`;
   }
 
@@ -423,7 +424,7 @@ window.BirdeskWorkspace = (function () {
     return `<aside class="panel shop-guide">
       <div class="panel-kicker">${icon('monitor', 20)} BIRDESK TECHNICIAN</div>
       <p>${en ? 'Install Technician on this PC. Customers only need Lite. To disconnect, close the session in Technician.' : 'Installa Technician su questo PC. Al cliente basta Lite. Per disconnetterti, chiudi la sessione in Technician.'}</p>
-      <a class="text-button" href="https://rd.bisped.net/#downloads" target="_blank" rel="noopener noreferrer">${en ? 'Go to downloads ↗' : 'Vai ai download ↗'}</a>
+      <a class="text-button" data-shop-support target="_blank" rel="noopener noreferrer">${en ? 'Go to downloads ↗' : 'Vai ai download ↗'}</a>
     </aside>`;
   }
 
@@ -589,11 +590,12 @@ window.BirdeskWorkspace = (function () {
       ? `<div class="remote-top local-support">${launchForm(true, en)}<div class="shop-sidebar">${shopDirectory(en)}${integrated() ? technicianCard(en) : shopGuide(en)}</div></div>`
       : `<div class="remote-top">
         ${launchForm(false, en)}
-        <aside class="overview-card panel"><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><a class="text-button" href="https://rd.bisped.net/" target="_blank" rel="noopener">${en ? 'Customer downloads ↗' : 'Download per i clienti ↗'}</a></aside>
+        <aside class="overview-card panel"><div class="overview-number"><strong id="onlineCount">—</strong><span>${en ? 'devices active recently' : 'postazioni con attività recente'}</span></div><div class="overview-divider"></div><div class="overview-line"><span>${en ? 'Active sessions' : 'Connessioni attive'}</span><strong id="activeCount">—</strong></div><div class="overview-line"><span>${en ? 'Unassigned devices' : 'Postazioni da associare'}</span><strong id="unassignedCount">—</strong></div><div class="overview-line"><span>${en ? 'Hours in view' : 'Ore nella vista corrente'}</span><strong id="currentHours">—</strong></div><a class="text-button" data-shop-support target="_blank" rel="noopener noreferrer">${en ? 'Customer downloads ↗' : 'Download per i clienti ↗'}</a></aside>
       </div>
       <section class="workspace-section"><div class="section-heading"><h2>${en ? 'Your remote sessions' : 'Le tue connessioni'} <span class="muted-count" id="sessionCount">0</span></h2><span class="field-help">${en ? 'Device-verified time · refreshes every 20s' : 'Tempo verificato dal dispositivo · aggiornamento ogni 20 s'}</span></div><div id="sessionCards" class="session-grid">${empty(en ? 'Loading sessions' : 'Caricamento connessioni')}</div></section>
       <section class="workspace-section panel directory"><div class="section-heading"><div><h2>${en ? 'Device Directory' : 'Rubrica dispositivi'}</h2></div><div class="directory-search">${icon('search', 18)}<input id="deviceSearch" type="search" placeholder="${en ? 'ID, alias or customer…' : 'ID, nome o cliente…'}" aria-label="${en ? 'Search device directory' : 'Cerca nella rubrica dispositivi'}"></div></div><div id="newDevicesNotice" class="device-notice" hidden></div><div class="table-responsive"><table><thead><tr><th>${en ? 'Device / ID' : 'Dispositivo / ID'}</th><th>${en ? 'Customer' : 'Cliente'}</th><th>${en ? 'Last seen' : 'Ultima attività'}</th><th>${en ? 'Presence' : 'Presenza'}</th><th class="text-right">${en ? 'Actions' : 'Azioni'}</th></tr></thead><tbody id="devicesBody"><tr><td colspan="5">${en ? 'Loading directory…' : 'Caricamento rubrica…'}</td></tr></tbody></table></div><p class="table-footnote">${en ? 'You can try connecting even if the status is out of date.' : 'Puoi provare a collegarti anche se lo stato non è aggiornato.'}</p></section>`;
     byId('remoteView').querySelector('.remote-top').after(hours);
+    SmartAssistShop.support(meta.shop);
     const input = byId('remoteId');
     input.value = prevRemoteId;
     input.addEventListener('input', () => {
@@ -1151,6 +1153,13 @@ window.BirdeskWorkspace = (function () {
     BirdeskCustomers.init();
     document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => switchView(button.dataset.view)));
     initAccountMenu();
+    const help = byId('helpButton');
+    if (help && !document.documentElement.classList.contains('desktop-app')) {
+      help.hidden = false;
+      // Keep the active field and its chapter when clicking Help with a mouse.
+      help.addEventListener('mousedown', e => { if (!e.button) e.preventDefault(); });
+      help.addEventListener('click', window.SmartAssistHelp.open);
+    }
     byId('optionsButton')?.addEventListener('click', () => openOptionsTab(securityTab));
     byId('logoutButton').addEventListener('click', () => BirdeskAuth.logout());
     byId('refreshWorkspace').addEventListener('click', () => refreshCurrent());
@@ -1810,12 +1819,16 @@ window.BirdeskWorkspace = (function () {
       draft.total = total;
       draft.blocked = Boolean(r.epson_pending || pending?.id === id || r.epson_receipt);
       if (r.epson_receipt) {
+        draft.helpChapter = 'cash-issued';
         draft.manual = (en ? 'Already issued · ' : 'Già emesso · ') + r.epson_receipt;
       } else if (draft.blocked) {
+        draft.helpChapter = 'cash-hold';
         draft.manual = en ? 'Check this receipt in the Epson journal before continuing.' : 'Verifica lo scontrino sul giornale Epson prima di continuare.';
       } else if (['B', 'I'].includes(r.handover_document)) {
+        draft.helpChapter = 'cash-recover';
         draft.manual = en ? 'Document already prepared. Download the existing XML from the ticket row.' : 'Documento già preparato. Puoi scaricare il file XML dalla riga della scheda.';
       } else if (!(total > 0) || paid !== 0) {
+        draft.helpChapter = 'cash-advance';
         draft.manual = en ? 'Check the amount and any deposit at the till. Only the return will be recorded.' : 'Verifica importo ed eventuale acconto in cassa. Verrà registrata solo la riconsegna.';
       }
       const choice = byId('handoverDocument');
@@ -2196,16 +2209,21 @@ window.BirdeskWorkspace = (function () {
   // The API saves the entire shop record. Only submit edits from this form,
   // merging them with current server values for the other tab.
   function bindShopForms(en, stillCurrent) {
+    const brand = SmartAssistShop.bind(meta.shop || {}, en);
     const forms = [byId('inlineShopForm'), byId('shopMessagesForm')].filter(Boolean);
     let saving = false;
     for (const form of forms) form.addEventListener('submit', singleSubmission(async () => {
       if (saving) return;
       const messages = form.id === 'shopMessagesForm';
-      const submitted = Array.from(form.querySelectorAll('input,textarea'), field => [field, field.value]);
+      let edits;
+      try { edits = messages ? {} : brand.changes(); }
+      catch (error) { notify(error.message, 'error'); return; }
+      const submitted = Array.from(form.querySelectorAll('input:not([type=file]),textarea'), field => [field, field.value]);
       const changes = messages ? {
         sms_text: byId('optShopSms').value.trim(),
         whatsapp_templates: window.PickupDesk?.readTemplates()
       } : {
+        ...edits,
         name: byId('optShopName').value.trim(), tagline: byId('optShopTag').value.trim(),
         address: byId('optShopAddr').value.trim(), vat: byId('optShopVat').value.trim(),
         phone: byId('optShopPhone').value.trim(), email: byId('optShopEmail').value.trim()
@@ -2219,11 +2237,13 @@ window.BirdeskWorkspace = (function () {
         if (!stillCurrent()) return;
         if (!response.ok || !shop) throw new Error(en ? 'Shop details unavailable.' : 'Dati del laboratorio non disponibili.');
         const { name, tagline, address, vat, phone, email, sms_text, whatsapp_templates } = shop;
-        await BirdeskAuth.fetch('/smartassist/api/meta', {
+        const saved = await BirdeskAuth.fetch('/smartassist/api/meta', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name, tagline, address, vat, phone, email, sms_text, whatsapp_templates, ...changes })
         });
         if (!stillCurrent()) return;
+        if (!saved.ok) throw new Error(en ? 'Could not save shop details.' : 'Dati del laboratorio non salvati.');
+        if (!messages) brand.saved(edits);
         for (const [field,value] of submitted) field.defaultValue = value;
         await loadMetadata();
         if (stillCurrent()) notify(messages ? (en ? 'Messages saved.' : 'Messaggi salvati.')
@@ -2304,8 +2324,8 @@ window.BirdeskWorkspace = (function () {
                   <div class="form-group">
                     <label for="optThemeSelect">${esc(tr('opt_theme_lbl', 'Tema grafico'))}</label>
                     <select id="optThemeSelect">
-                      <option value="dark" ${curTheme === 'dark' ? 'selected' : ''}>Bisped Dark</option>
-                      <option value="light" ${curTheme === 'light' ? 'selected' : ''}>Bisped Light</option>
+                      <option value="dark" ${curTheme === 'dark' ? 'selected' : ''}>${en ? 'Dark' : 'Scuro'}</option>
+                      <option value="light" ${curTheme === 'light' ? 'selected' : ''}>${en ? 'Light' : 'Chiaro'}</option>
                     </select>
                   </div>
                   <div class="form-group">
@@ -2358,7 +2378,7 @@ window.BirdeskWorkspace = (function () {
                   <div class="form-group full-width">
                     <label for="optShopSms">${en ? 'First pickup notice' : 'Primo avviso di ritiro'}</label>
                     <textarea id="optShopSms" rows="3" aria-describedby="optSmsTokens" placeholder="${en ? 'Automatic' : 'Automatico'}">${esc(normalizeWhatsAppTemplate(shop.sms_text))}</textarea>
-                    <span class="field-help" id="optSmsTokens">[NOME] [ID_RPR_NO] [MODEL] [DUE] [SHOP]</span>
+                    <span class="field-help" id="optSmsTokens">[NOME] [ID_RPR_NO] [MODEL] [DUE] [SHOP] [PHONE] [EMAIL] [WEBSITE] [SUPPORT] [TERMS]</span>
                   </div>
                   ${window.PickupDesk?.templates(shop)||''}
                 </div>
@@ -2391,6 +2411,7 @@ window.BirdeskWorkspace = (function () {
                   <div class="form-group"><label for="optShopVat">${en ? 'VAT / Tax ID' : 'Partita IVA / Codice fiscale'}</label><input id="optShopVat" value="${esc(shop.vat || '')}" maxlength="80"></div>
                   <div class="form-group"><label for="optShopAddr">${en ? 'Full Address' : 'Indirizzo'}</label><input id="optShopAddr" value="${esc(shop.address || '')}" maxlength="240"></div>
                 </div>
+                ${SmartAssistShop.fields(en)}
                 <div style="margin-top:14px"><button type="submit" class="btn btn-primary" id="saveInlineShopBtn">${en ? 'Save shop details' : 'Salva dati laboratorio'}</button></div>
               </form>
             </section>
@@ -2563,7 +2584,7 @@ window.BirdeskWorkspace = (function () {
             <p class="field-help">${esc(tr('opt_srv_desc', 'Controlla l’obbligo del secondo fattore (2FA) e gli endpoint opzionali del VPS Relay P2P.'))}</p>
             <form id="storeOptionsForm" style="margin-top:12px">
               <label class="check-label"><input type="checkbox" id="optRequireMfa" ${info.require_mfa ? 'checked' : ''}>${esc(tr('opt_require_mfa', 'Richiedi 2FA TOTP obbligatoria al login operatori'))}</label>
-              <div class="form-group" style="width:100%"><label for="optVpsRelayServer">${esc(tr('opt_vps_relay', 'Server VPS Relay P2P (opzionale)'))}</label><input id="optVpsRelayServer" value="${esc(info.vps_relay_server || '')}" placeholder="relay.bisped.net:21116" autocomplete="off"></div>
+              <div class="form-group" style="width:100%"><label for="optVpsRelayServer">${esc(tr('opt_vps_relay', 'Server VPS Relay P2P (opzionale)'))}</label><input id="optVpsRelayServer" value="${esc(info.vps_relay_server || '')}" placeholder="relay.example.org:21116" autocomplete="off"></div>
               <div class="form-group" style="width:100%"><label for="optVpsPublicKey">${esc(tr('opt_vps_key', 'Chiave pubblica VPS Relay (opzionale)'))}</label><input id="optVpsPublicKey" value="${esc(info.vps_public_key || '')}" placeholder="id_ed25519..." autocomplete="off"></div>
               <button class="btn btn-primary" type="submit" id="saveStoreOptionsBtn">${esc(tr('opt_srv_save', 'Salva opzioni server'))}</button>
             </form>
@@ -2866,6 +2887,237 @@ window.BirdeskWorkspace = (function () {
     if (id === 'editModal') byId('edPickupInfo')?.replaceChildren();
     modalFocus.get(id)?.focus(); modalFocus.delete(id);
   }
+
+  // The host calls the same entry point as browser F1, including before login.
+  // Only fixed chapter names leave this window. Never send text, record IDs,
+  // document URLs or query strings to the public manual.
+  window.SmartAssistHelp = (() => {
+    const visible = selector => Boolean(document.querySelector(selector)?.getClientRects().length);
+    const at = selectors => Boolean(document.activeElement?.closest(selectors)?.getClientRects().length);
+
+    function intake() {
+      if (at('#wzWarranty,#wzParent,[data-warranty-id]')) return 'lab-warranty';
+      if (at('#wzHistoryBox,#wzExistingAlert,[data-bind-click="9"]')) return 'lab-history';
+      if (at('.device-category-group,#wzBrand,#wzModel,#wzSerial,#wzBrands')) return 'lab-device';
+      if (at('#wzPin,[data-target="wzPin"],#wzAccessories,#accessoryChips')) return 'lab-unlock';
+      if (at('#wzDefect,#defectChips,#wzBackup,#backupChips')) return 'lab-fault';
+      if (at('#wzQuote,#wzAdvance,[type="submit"]')) return 'lab-estimate';
+      if (visible('#wzParent')) return 'lab-warranty';
+      return visible('#wzHistoryBox') && !at('input') ? 'lab-history' : 'lab-intake';
+    }
+
+    function work(dialog) {
+      if (at('[data-opportunity]')) return 'lab-opportunity';
+      if (at('.work-catalog,.work-lines,.work-tools,#edTotal,#edAdvance')) return 'lab-prices';
+      if (at('#flowNotify,#edSaveNotice')) return 'lab-message';
+      if (dialog.querySelector('[data-lab]')) return 'lab-external';
+      if (dialog.querySelector('[data-ordered]')) return 'lab-order';
+      if (dialog.querySelector('[data-outcome]')) return 'lab-outcome';
+      return 'lab-status';
+    }
+
+    function ticket() {
+      if (at('#rwOwner')) return 'lab-owner';
+      if (at('#rwActivity,[data-rw="activity"]')) return 'lab-activity';
+      if (at('.rw-quote')) return 'lab-quote';
+      if (at('[data-rw="opportunity"]')) return 'lab-opportunity';
+      if (at('[data-rw="external"],[data-lab]')) return 'lab-external';
+      if (at('#repairDetailPart')) return 'lab-order';
+      if (at('.rw-piece,.rw-queue')) return 'lab-parts';
+      if (at('[data-rw="parent"],#repairDetailWarranty')) return 'lab-warranty';
+      if (at('#repairDetailRemote')) return 'rd-origin';
+      if (at('#repairDetailPrint')) return 'a4';
+      if (at('#repairDetailWhatsApp')) return 'lab-message';
+      if (at('#repairDetailHandover')) return 'lab-return';
+      if (at('#repairDetailEdit')) return 'lab-edit';
+      if (at('.contact-log')) return 'lab-phone';
+      if (visible('.checkout-pending')) return 'cash-hold';
+      if (visible('.checkout-receipt')) return 'cash-issued';
+      return 'lab-detail';
+    }
+
+    function checkout() {
+      if (handover?.uncertain) return 'cash-hold';
+      if (handover?.helpChapter) return handover.helpChapter;
+      if (at('#handoverWork')) return 'cash-review';
+      const type = byId('handoverDocument')?.value;
+      if (type === 'E') {
+        if (handover?.settings?.pending) return 'cash-hold';
+        if (handover?.needsSetup) return 'cash-read';
+        if (at('#epsonPayment')) return 'cash-payment';
+        if (visible('#epsonPartsAmount')) return 'cash-split';
+        if (visible('#epsonSplit .checkout-lines')) return 'cash-lines';
+        return 'cash-payment';
+      }
+      if (type === 'I' && BirdeskCheckout.autoOpen(handover?.settings)) return 'cash-invoice';
+      return type === 'I' || type === 'B' ? 'cash-xml' : 'cash-review';
+    }
+
+    function modalTopic(dialog) {
+      switch (dialog.id) {
+        case 'wizardModal': return intake();
+        case 'repairDetailModal': return ticket();
+        case 'repairFlowModal': return work(dialog);
+        case 'editModal':
+          if (at('[data-i18n="btn_delete"]')) return 'lab-delete';
+          if (at('#edState')) return byId('edState').value === '900' ? 'lab-cancel' : 'lab-status';
+          return at('#edWork,#edTotal,#edAdvance,#edSaveNotice') ? work(dialog) : 'lab-edit';
+        case 'doubleReceiptModal': return 'a4';
+        case 'waModal':
+          if (at('#waTools')) return 'wa-ai';
+          if (visible('#waConfirm')) return 'lab-confirm';
+          return whatsAppDraft?.reminder ? 'lab-reminders' : 'lab-message';
+        case 'handoverModal': return checkout();
+        case 'custHistoryModal':
+          if (at('[data-warranty-id]')) return 'lab-warranty';
+          return at('[data-action="history-receipt"]') ? 'a4' : 'history';
+        case 'customerEditModal':
+          if (at('[data-use-device],[data-unlink-device]')) return 'rd-links';
+          return at('.customer-device-links') ? 'rd-link' : 'customer-add';
+        case 'remoteCustomerModal':
+          if (customerTarget?.type === 'report') return 'rd-filter';
+          return customerTarget?.type === 'device' ? 'rd-link' : customerTarget?.type === 'launch' ? 'rd-quick' : 'rd-assign';
+        case 'deviceEditModal': return 'rd-managed';
+        case 'billingModal': return 'rd-billing';
+        case 'daneaModal': return 'rd-export';
+        case 'userModal': return byId('userEditId').value ? 'roles' : 'add-user';
+        case 'resetUserPwModal': return 'roles';
+        case 'shopModal': return 'team';
+        default: return 'home';
+      }
+    }
+
+    function options() {
+      switch (securityTab) {
+        case 'general':
+          if (at('#optPrintCredentials')) return 'print-pin';
+          if (at('#optQuickPrint,#optA4Printer,#a4PrinterChoice')) return 'printer';
+          if (at('#checkDesktopUpdate')) return 'updates';
+          return 'workstation';
+        case 'whatsapp': return at('#waSettings') || !visible('#shopMessagesForm') ? 'wa-ai' : 'templates';
+        case 'account': return enrollmentRequired() || recoveryMustAcknowledge || at('#mfaControls,#mfaStatus') ? 'mfa' : 'pass-change';
+        case 'shop': return at('#repairPrices') ? 'prices' : 'team';
+        case 'users': return at('[data-admin-action="new-user"]') ? 'add-user' : 'roles';
+        case 'audit': return 'audit';
+        case 'checkout':
+          if (at('#epsonReview')) return 'cash-journal';
+          if (at('#epsonRestore,#epsonRestoreLabel')) return 'cash-restore';
+          if (at('#handoverTax')) return 'cash-easyfatt';
+          if (at('.checkout-code,#epsonMore')) return 'cash-codes';
+          if (at('#epsonManage')) return 'cash-departments';
+          if (at('#epsonEnforceDepartmentKind')) return 'cash-manual';
+          if (at('#epsonConfig')) return 'cash-read';
+          if (!at('#handoverSettingsForm')) {
+            if (visible('#epsonReviewForm')) return 'cash-journal';
+            if (visible('#epsonRestore')) return 'cash-restore';
+          }
+          return 'cash-defaults';
+        case 'archive':
+          if (at('#backupKey')) return 'key';
+          if (at('#backupCopyArea,#backupVerify,#backupExternalConfirm')) return 'manual-copy';
+          if (at('#backupUsb')) return 'usb';
+          if (at('#backupDrive')) return 'cloud';
+          if (at('#storeExportForm')) return 'archive';
+          if (at('#storeImportForm')) return 'restore';
+          if (at('#storeModeForm')) return 'lan';
+          if (at('#storeOptionsForm')) return 'relay';
+          if (at('#desktopSvcDialogBtn,#desktopSvcRestartBtn')) return 'service';
+          return 'backups';
+        default: return 'option-map';
+      }
+    }
+
+    function remote() {
+      if (at('.technician-panel')) return 'rd-console';
+      if (at('#localTimeRetry,#localTimeStatus')) return 'rd-pair';
+      if (at('[data-admin-action="danea-export"]')) return 'rd-export';
+      if (at('[data-admin-action="download-danea"]')) return 'rd-xml';
+      if (at('[data-action="billing-edit"]')) return 'rd-billing';
+      if (at('[data-action="session-customer"]')) return 'rd-assign';
+      if (at('[data-action="session-stop"]')) return 'rd-close';
+      if (at('[data-action="billing-confirm"],#exportReport,[data-billing-session]')) return 'rd-confirm';
+      if (at('#reportForm')) return 'rd-filter';
+      if (at('#reportContent,#remoteHours')) return 'rd-totals';
+      if (at('#sessionCards')) return isShop() ? 'rd-clocks' : 'rd-record';
+      if (at('[data-use-device],[data-unlink-device]')) return 'rd-links';
+      if (at('.customer-device-links')) return 'rd-link';
+      if (at('#deviceSearch,#shopMatches,#devicesBody')) return isShop() ? 'rd-book' : 'rd-managed';
+      if (launchSource) return 'rd-origin';
+      return isShop() ? 'rd-quick' : 'rd-managed';
+    }
+
+    function topic() {
+      if (at('#desktopUpdate')) return 'updates';
+      if (!byId('authScreen').hidden) {
+        if (visible('#setupForm')) return 'setup';
+        if (visible('#mfaFields')) return 'mfa';
+        return visible('#loginForm') ? 'login' : 'home';
+      }
+      if (visible('#epsonDepartments[open]')) {
+        if (visible('#epsonDepartmentConfirm')) return 'cash-change';
+        return visible('#epsonDepartmentsBody .checkout-warning') ? 'cash-locked' : 'cash-departments';
+      }
+      const dialog = [...document.querySelectorAll('.modal-overlay.active')].at(-1);
+      if (dialog) return modalTopic(dialog);
+      if (at('#accountLogout,#logoutButton')) return 'logout';
+      if (at('#accountSecurity')) return 'pass-change';
+      if (at('#backupNotice')) return 'backups';
+      if (at('[data-action="open-remote"]')) return 'rd-origin';
+      if (at('[data-action="history"]')) return 'history';
+      if (view === 'security') return options();
+      if (view === 'remote') return remote();
+      if (view === 'reports') {
+        if (at('.lab-insights')) return 'insight';
+        if (at('.lab-categories')) return 'categories';
+        return labLevel === 'compare' ? 'compare' : 'report';
+      }
+      if (view === 'customers') {
+        if (at('#newCustomerButton,[data-customer-edit]')) return 'customer-add';
+        if (at('[data-customer-report]')) return 'rd-filter';
+        return at('#custFilters,#custFiltersToggle') ? 'filters' : 'customers';
+      }
+      if (view !== 'repairs') return 'home';
+      if (at('#jobScope,.desk-owner')) return 'lab-owner';
+      if (at('.repair-state')) return document.activeElement.value === '900' ? 'lab-cancel' : 'lab-status';
+      if (at('[data-job="parts"]')) return 'lab-parts';
+      if (at('[data-job="external"]')) return 'lab-external';
+      if (at('[data-job="activity"]')) return 'lab-activity';
+      if (at('[data-job="opportunity"]')) return 'lab-opportunity';
+      if (at('[data-action="handover"]')) return 'lab-return';
+      if (at('[data-action="handover-download"]')) return 'cash-recover';
+      if (at('[data-action="epson-review"]')) return 'cash-hold';
+      if (at('[data-action="whatsapp"],#pickupPrompt')) return 'lab-message';
+      if (at('[data-action="receipt"]')) return 'a4';
+      if (at('[data-action="edit"]')) return 'lab-edit';
+      if (at('[data-action="detail"]')) return 'lab-detail';
+      if (at('#searchInput')) return 'lab-barcode';
+      if (at('[data-repair-alert="reminder"],[data-repair-alert="review"]')) return 'lab-reminders';
+      if (at('[data-repair-alert]')) return 'lab-alerts';
+      if (byId('stateFilter').value.startsWith('pickup-')) return 'lab-overdue';
+      if (at('#filtersSection,#pageSizeSelect,[id^="repairsPrev"],[id^="repairsNext"]')) return 'lab-filters';
+      return 'lab-desk';
+    }
+
+    function open() {
+      const lang = isEn() ? 'en' : 'it', chapter = topic();
+      if (window.__smartassistHelp === true && window.chrome?.webview?.postMessage) {
+        window.chrome.webview.postMessage('smartassist:help:' + lang + ':' + chapter);
+        return;
+      }
+      const manual = lang === 'en' ? 'https://rd.bisped.net/manual/' : 'https://rd.bisped.net/manuale/';
+      window.open(manual + (chapter === 'home' ? '' : '#' + chapter), '_blank', 'noopener,noreferrer');
+    }
+
+    // Capture also works in the native HTML till dialog, which stops bubbling.
+    // WebView2 consumes its native accelerator before it can reach this handler.
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'F1' || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+          event.shiftKey || event.metaKey || technicianOpen || document.hidden) return;
+      event.preventDefault();
+      if (!event.repeat) open();
+    }, true);
+    return Object.freeze({ open });
+  })();
 
   function onKey(e) {
     if (e.key === 'F11' && !e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey &&

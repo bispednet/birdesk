@@ -998,7 +998,8 @@ impl SmartAssist {
         let mut tx = self.pool.begin().await?;
         let r = sqlx::query(
             "SELECT shop_config.*, EXISTS(SELECT 1 FROM sqlite_master
-             WHERE type='table' AND name='shop_whatsapp_templates') AS has_templates
+             WHERE type='table' AND name='shop_whatsapp_templates') AS has_templates,
+             EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='shop_branding') AS has_branding
              FROM shop_config WHERE id=1",
         )
         .fetch_one(&mut *tx)
@@ -1012,8 +1013,7 @@ impl SmartAssist {
         } else {
             Default::default()
         };
-        tx.commit().await?;
-        Ok(ShopConfig {
+        let mut config = ShopConfig {
             name: s(&r, "name"),
             tagline: s(&r, "tagline"),
             address: s(&r, "address"),
@@ -1022,7 +1022,13 @@ impl SmartAssist {
             email: s(&r, "email"),
             sms_text: s(&r, "sms_text"),
             whatsapp_templates: Some(templates),
-        })
+            ..Default::default()
+        };
+        if n(&r, "has_branding") != 0 {
+            config.load_branding(&mut tx).await?;
+        }
+        tx.commit().await?;
+        Ok(config)
     }
     pub async fn save_shop_config(&self, p: &Principal, mut config: ShopConfig) -> Result<()> {
         if !p.is_admin {
@@ -1031,6 +1037,7 @@ impl SmartAssist {
         // Each override has its own Unicode character budget. Keep the
         // previous byte limit on the original shop fields independently.
         let templates = config.take_whatsapp_templates()?;
+        let branding = config.take_branding();
         if serde_json::to_vec(&config)?.len() > 16384 {
             return Err(Error::Validation("Configurazione troppo lunga".into()));
         }
@@ -1063,6 +1070,7 @@ impl SmartAssist {
                     .await?;
             }
         }
+        branding.save_branding(&mut tx).await?;
         self.audit(&mut tx, &p.id, "update", "shop_config", "1")
             .await?;
         tx.commit().await?;
@@ -1532,10 +1540,19 @@ mod tests {
             .execute(db.pool())
             .await
             .unwrap();
+        sqlx::query("DROP TABLE shop_branding")
+            .execute(db.pool())
+            .await
+            .unwrap();
         db.close().await;
         let old = SmartAssist::open_read_only(&path, [25; 32]).await.unwrap();
         let shop = old.shop_config().await.unwrap();
         assert_eq!(shop.name, original.name);
+        assert!(shop.logo_data_url.is_none() && shop.terms_url.is_none());
+        let public = serde_json::to_value(old.public_identity().await.unwrap()).unwrap();
+        assert_eq!(public["name"], original.name);
+        assert_eq!(public["logo_data_url"], "");
+        assert_eq!(public.as_object().unwrap().len(), 6);
         assert_eq!(shop.whatsapp_templates, Some(Default::default()));
         old.close().await;
 

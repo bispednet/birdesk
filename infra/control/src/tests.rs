@@ -54,6 +54,52 @@ pub(crate) fn technician() -> Session {
         mfa_enrollment_required: false,
     }
 }
+#[tokio::test]
+async fn anonymous_portal_settings_publish_shop_name_and_only_opted_in_contacts() {
+    let (_dir, c) = fixture().await;
+    let app = router(c.clone()).layer(middleware::from_fn(security_headers));
+    let read = |path| {
+        app.clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+    };
+    let initial = response_json(read("/birdesk/v1/public/settings").await.unwrap()).await;
+    assert_eq!(initial["company_name"], "Laboratorio");
+    sqlx::query(
+        "UPDATE shop_config SET name='Laboratorio demo',vat='00000000001',
+         phone='private-phone',email='private@example.test',sms_text='private-message'",
+    )
+    .execute(c.smart.pool())
+    .await
+    .unwrap();
+    for path in ["/birdesk/v1/public/settings", "/birdesk/v1/settings"] {
+        let response = read(path).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert!(response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("img-src 'self' data:;"));
+        let mut data = response_json(response).await;
+        // Avoid printing operator-configured values in failing test diagnostics.
+        for (field, key) in [
+            ("support_email", "BIRDESK_SUPPORT_EMAIL"),
+            ("support_phone", "BIRDESK_SUPPORT_PHONE"),
+        ] {
+            let actual = data.as_object_mut().unwrap().remove(field).unwrap();
+            assert!(actual == std::env::var(key).unwrap_or_default().trim());
+        }
+        assert_eq!(
+            data,
+            json!({
+                "brand_name":"birdesk",
+                "company_name":"Laboratorio demo",
+                "native_console_url":"/smartassist/",
+                "public_url":"https://support.example.invalid",
+            })
+        );
+    }
+}
+
 async fn install_session(c: &Control) {
     let s = technician();
     sqlx::query("INSERT INTO tokens(hash,user_id,native_id,expires,mfa) VALUES(?,?,?,?,0)")

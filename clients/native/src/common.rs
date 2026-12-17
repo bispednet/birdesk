@@ -789,6 +789,10 @@ async fn test_nat_type_() -> ResultType<bool> {
 }
 
 pub async fn get_rendezvous_server(ms_timeout: u64) -> (String, Vec<String>, bool) {
+    #[cfg(windows)]
+    if let Some(profile) = crate::birdesk_relay::current() {
+        return (profile.rendezvous_server.clone(), Vec::new(), true);
+    }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let (mut a, mut b) = get_rendezvous_server_(ms_timeout);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1245,7 +1249,7 @@ pub fn get_api_server(api: String, custom: String) -> String {
 
 fn get_api_server_(_api: String, _custom: String) -> String {
     // All account and MFA traffic must pass through the Birdesk HTTPS broker.
-    crate::birdesk_config::API_SERVER.to_owned()
+    crate::birdesk_config::api_server().to_owned()
 }
 
 #[inline]
@@ -2091,6 +2095,10 @@ pub fn decode64<T: AsRef<[u8]>>(input: T) -> Result<Vec<u8>, base64::DecodeError
 }
 
 pub async fn get_key(sync: bool) -> String {
+    #[cfg(windows)]
+    if let Some(profile) = crate::birdesk_relay::current() {
+        return profile.public_key.clone();
+    }
     #[cfg(windows)]
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
         if !lic.key.is_empty() {

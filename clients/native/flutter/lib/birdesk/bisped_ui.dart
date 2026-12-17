@@ -87,7 +87,7 @@ class BispedBrandHeader extends StatelessWidget {
   const BispedBrandHeader({
     super.key,
     required this.editionLabel,
-    this.subtitle = 'BISPED REMOTE DESKTOP',
+    this.subtitle = 'REMOTE DESKTOP',
     this.trailing,
     this.iconSize = 28,
   });

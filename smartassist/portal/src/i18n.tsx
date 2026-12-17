@@ -51,15 +51,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     setApiLang(next);
     document.title =
       next === "en"
-        ? "birdesk — bisped Remote Support"
-        : "birdesk — Assistenza remota bisped";
+        ? "birdesk — Remote support"
+        : "birdesk — Assistenza remota";
     const metaDesc = document.querySelector('meta[name="description"]');
     if (metaDesc) {
       metaDesc.setAttribute(
         "content",
         next === "en"
-          ? "birdesk is bisped's remote support portal. Download the client, request assistance and track your repair or support session."
-          : "birdesk è il punto di accesso all'assistenza remota bisped. Scarica il client, richiedi assistenza e segui il tuo intervento.",
+          ? "Download the client, request assistance and track your repair or support session."
+          : "Scarica il client, richiedi assistenza e segui il tuo intervento.",
       );
     }
     try {

@@ -243,7 +243,20 @@ fn main() -> Result<()> {
         return relay_init(&args);
     }
     if args.get(1).is_some_and(|s| s == "--help" || s == "help") {
-        println!("birdesk 2 • bisped remote desktop + smartassist\n\n  Full monolith:\n    birdesk-server init DATA_DIR https://support.example.it\n    BIRDESK_ENV_FILE=/path/birdesk.env birdesk-server\n    ... birdesk-server import-smartassist SOURCE_DB\n    ... birdesk-server snapshot OUTPUT_DIRECTORY\n    ... birdesk-server proof\n\n  Minimal VPS P2P/Relay only (no accounts, no shop DB):\n    birdesk-server relay-init VPS_DATA_DIR [PUBLIC_HOST_OR_IP]\n    BIRDESK_ENV_FILE=/path/vps.env birdesk-server relay\n");
+        println!(
+            "Birdesk 2 • Remote Desktop + SmartAssist
+
+  Full monolith
+    birdesk-server init DATA_DIR https://support.example.com
+    BIRDESK_ENV_FILE=/path/birdesk.env birdesk-server
+    ... birdesk-server import-smartassist SOURCE_DB
+    ... birdesk-server snapshot OUTPUT_DIRECTORY
+    ... birdesk-server proof
+
+  Minimal VPS P2P/Relay only (no accounts, no shop DB)
+    birdesk-server relay-init VPS_DATA_DIR [PUBLIC_HOST_OR_IP]
+    BIRDESK_ENV_FILE=/path/vps.env birdesk-server relay"
+        );
         return Ok(());
     }
     load_env()?;

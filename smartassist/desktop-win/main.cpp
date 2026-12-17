@@ -42,7 +42,7 @@
 #include "receipt_printer.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.28"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.29"
 #endif
 
 namespace {
@@ -57,6 +57,7 @@ constexpr UINT WM_APP_SERVICE_DONE = WM_APP + 11;
 constexpr UINT WM_APP_BIRDESK_LAUNCH_FAILED = WM_APP + 13;
 constexpr UINT WM_APP_CREDENTIAL_CLEAR_FAILED = WM_APP + 14;
 constexpr UINT WM_APP_PICK_EASYFATT = WM_APP + 15;
+constexpr UINT WM_APP_MANUAL = WM_APP + 16;
 constexpr UINT_PTR kSvcRefreshTimerId = 1;
 
 // The workspace print stylesheet displays only the active A4 receipt.
@@ -67,6 +68,7 @@ constexpr wchar_t kReceiptPrintHandler[] = LR"js(
     window.__smartassistA4 = true;
     window.__smartassistWA = true;
     window.__smartassistOptions = true;
+    window.__smartassistHelp = true;
     function printReceipt() {
         const workspace = document.getElementById('workspace');
         if (workspace && !workspace.hidden &&
@@ -1051,8 +1053,8 @@ void SetWorkspaceFullscreen(bool enter) {
 namespace easyfatt = smartassist::easyfatt;
 bool g_easyfattPickRequested = false;
 
-bool IsActiveWorkspace(ICoreWebView2* sender) {
-    if (!g_accountActive || !IsTrustedSmartAssistOrigin(sender)) return false;
+bool IsWorkspacePage(ICoreWebView2* sender) {
+    if (!IsTrustedSmartAssistOrigin(sender)) return false;
     LPWSTR current = nullptr;
     const bool match = SUCCEEDED(sender->get_Source(&current)) && current &&
         easyfatt::workspace(current, g_cfg.targetUrl);
@@ -1060,6 +1062,11 @@ bool IsActiveWorkspace(ICoreWebView2* sender) {
     return match;
 }
 
+bool IsActiveWorkspace(ICoreWebView2* sender) {
+    return g_accountActive && IsWorkspacePage(sender);
+}
+
+#include "manual_workspace.h"
 #include "receipt_workspace.h"
 #include "draft_workspace.h"
 
@@ -1161,6 +1168,7 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
     }
 
     EventRegistrationToken tok{};
+    manual::bindShortcut();
     g_webview->add_NavigationStarting(
         MakeComCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
             [](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
@@ -1234,6 +1242,11 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
             [onRecovery, onReceipt, draftServices](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR raw = nullptr;
                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                    if (wcsncmp(raw, manual::prefix.data(), manual::prefix.size()) == 0) {
+                        manual::message(sender, args, raw);
+                        CoTaskMemFree(raw);
+                        return S_OK;
+                    }
                     const bool isDraft = wcsncmp(raw, drafts::api::prefix.data(), drafts::api::prefix.size()) == 0;
                     const bool isOptions = wcsncmp(raw, kOptionsPrefix.data(), kOptionsPrefix.size()) == 0;
                     if (isOptions || isDraft || wcsncmp(raw, easyfatt::prefix.data(), easyfatt::prefix.size()) == 0 ||
@@ -1486,6 +1499,8 @@ void BuildMainMenu(HWND hwnd) {
     AppendMenuW(svcMenu, MF_STRING, IDM_SVC_DATADIR, L"Apri &cartella dati");
 
     HMENU helpMenu = CreatePopupMenu();
+    AppendMenuW(helpMenu, MF_STRING, IDM_HELP_MANUAL, L"&Manuale\tF1");
+    AppendMenuW(helpMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(helpMenu, MF_STRING, IDM_HELP_UPDATES, L"&Verifica aggiornamenti...");
     AppendMenuW(helpMenu, MF_STRING, IDM_HELP_ABOUT, L"&Informazioni su SmartAssist");
 
@@ -1561,6 +1576,15 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             if (Docked()) return 0;
             if (g_controller) g_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             return 0;
+        case WM_KEYDOWN:
+            if (wParam == VK_F1 && manual::shortcutEnabled()) {
+                if (!(lParam & (1L << 30))) PostMessageW(hwnd, WM_APP_MANUAL, 0, 0);
+                return 0;
+            }
+            break;
+        case WM_APP_MANUAL:
+            if (!g_waitUntil && !g_technician && !updater::confirming) manual::open();
+            return 0;
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
             mmi->ptMinTrackSize.x = 960;
@@ -1575,7 +1599,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             break;
         case WM_COMMAND: {
             if (updater::confirming) return 0;
-            if ((g_waitUntil || g_technician) && !RestoreWorkspace(LOWORD(wParam) == kSeparateTechnician)) return 0;
+            // Opening documentation must not undock a running Technician.
+            if (LOWORD(wParam) != IDM_HELP_MANUAL && (g_waitUntil || g_technician) &&
+                !RestoreWorkspace(LOWORD(wParam) == kSeparateTechnician)) return 0;
             if (LOWORD(wParam) == kReturnToStore || LOWORD(wParam) == kSeparateTechnician) return 0;
             if (LOWORD(wParam) >= IDM_OPT_GENERAL && LOWORD(wParam) <= IDM_OPT_CHECKOUT) {
                 const auto options = GetSubMenu(WorkspaceMenuBar(), kOptionsIndex);
@@ -1614,10 +1640,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                     if (ConfirmServiceInterruption(hwnd, true)) RunServiceActionAsync(L"Restart");
                     break;
                 case IDM_SVC_DATADIR: ShellExecuteW(hwnd, L"open", g_cfg.dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
+                case IDM_HELP_MANUAL: manual::open(); break;
                 case IDM_HELP_UPDATES: updater::check(true); break;
                 case IDM_HELP_ABOUT: {
                     std::wstring msgText = L"SmartAssist Desktop v" + std::wstring(SMARTASSIST_VERSION_WSTR) +
-                        L"\nGestionale laboratorio e assistenza tecnica Bisped\n\n"
+                        L"\nGestionale laboratorio e assistenza tecnica\n\n"
                         L"Modalit\u00E0: " + g_cfg.storeMode + L"\n"
                         L"Servizio locale: " + g_cfg.serviceName + L"\n"
                         L"Indirizzo: " + g_cfg.targetUrl;

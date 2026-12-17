@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { request, useResource } from "./api";
+import { publicIdentity, readIdentity } from "./identity.mjs";
 import { LangToggle, useI18n, type Lang } from "./i18n";
 import type { Config, List, Release, Ticket } from "./types";
 import {
@@ -11,7 +12,6 @@ import {
   Icon,
   Link,
   Loading,
-  Logo,
   navigate,
   Status,
   ThemeToggle,
@@ -27,11 +27,11 @@ const QUESTIONS: Record<Lang, ReadonlyArray<readonly [string, string]>> = {
     ],
     [
       "Quali dati devo comunicare al tecnico?",
-      "Il client mostra l’ID del tuo dispositivo e la password temporanea di sessione. Comunicali al tecnico Bisped solo quando vuoi iniziare il collegamento. Non inserire mai password di accesso o codici bancari nei moduli web.",
+      "Il client mostra l’ID del tuo dispositivo e la password temporanea di sessione. Comunicali al tecnico solo quando vuoi iniziare il collegamento. Non inserire mai password di accesso o codici bancari nei moduli web.",
     ],
     [
       "Windows mi chiede l’autorizzazione di amministratore: è normale?",
-      "Per installare il servizio o intervenire su programmi che richiedono privilegi elevati, Windows può mostrare una richiesta UAC. Verifica che l’operazione sia stata concordata con il tecnico Bisped e che il programma provenga da questa pagina.",
+      "Per installare il servizio o intervenire su programmi che richiedono privilegi elevati, Windows può mostrare una richiesta UAC. Verifica che l’operazione sia stata concordata con il tecnico e che il programma provenga da questa pagina.",
     ],
     [
       "Posso interrompere o revocare l’accesso?",
@@ -49,11 +49,11 @@ const QUESTIONS: Record<Lang, ReadonlyArray<readonly [string, string]>> = {
     ],
     [
       "What details should I share with the technician?",
-      "The client displays your Device ID and temporary session password. Share them with the Bisped technician only when starting a session. Never type computer or banking passwords into web forms.",
+      "The client displays your Device ID and temporary session password. Share them with your technician only when starting a session. Never type computer or banking passwords into web forms.",
     ],
     [
       "Windows prompts for administrator permission: is that normal?",
-      "When installing the system service or working inside elevated tools, Windows may display a UAC prompt. Confirm that the action was agreed with the Bisped technician and came from this official portal.",
+      "When installing the system service or working inside elevated tools, Windows may display a UAC prompt. Confirm that the action was agreed with your technician and came from this official portal.",
     ],
     [
       "Can I stop or revoke remote access?",
@@ -69,7 +69,16 @@ const QUESTIONS: Record<Lang, ReadonlyArray<readonly [string, string]>> = {
 export function PublicApp({ path }: { path: string }) {
   if (path === "/support/track") path = "/track";
   const { lang } = useI18n();
-  const config = useResource<Config>("/config");
+  const config = useResource<Config>("/public/settings");
+  const [shop, setShop] = useState(() => publicIdentity(null));
+  useEffect(() => {
+    const request = new AbortController();
+    readIdentity(request.signal).then(setShop).catch(() => { /* Keep neutral branding. */ });
+    return () => request.abort();
+  }, []);
+  const identity = shop.logo
+    ? <img className="shop-logo" alt={shop.name || "birdesk"} src={shop.logo} />
+    : <strong className="shop-title">{shop.name || "birdesk"}</strong>;
   const [menu, setMenu] = useState(false);
   const [token, setToken] = useState(() => {
     const hash = window.location.hash.slice(1);
@@ -97,12 +106,12 @@ export function PublicApp({ path }: { path: string }) {
           notFoundTitle: "This page is unavailable",
           notFoundBody: "You can submit a support request or return home.",
           backHome: "Back to home",
-          footerTag1: "People, technology and care.",
-          footerTag2: "Even at a distance.",
           dlClient: "Download client",
           privacy: "Data & privacy",
           letsTalk: "Get in touch",
-          visitSite: "Visit bisped.net",
+          visitSite: "Website",
+          supportSite: "Support and downloads",
+          terms: "Service terms",
           techOnly: "Technician restricted access",
         }
       : {
@@ -117,12 +126,12 @@ export function PublicApp({ path }: { path: string }) {
           notFoundBody:
             "Puoi richiedere assistenza o tornare alla pagina iniziale.",
           backHome: "Torna alla home",
-          footerTag1: "Persone, tecnologia e assistenza.",
-          footerTag2: "Anche a distanza.",
           dlClient: "Scarica il client",
           privacy: "Dati e riservatezza",
           letsTalk: "Parliamone",
-          visitSite: "Visita bisped.net",
+          visitSite: "Sito web",
+          supportSite: "Assistenza e download",
+          terms: "Condizioni di assistenza",
           techOnly: "Accesso riservato ai tecnici",
         };
 
@@ -134,7 +143,7 @@ export function PublicApp({ path }: { path: string }) {
       <header className="site-header">
         <div className="site-nav">
           <Link href="/" className="logo-link">
-            <Logo />
+            {identity}
           </Link>
           <div className="site-nav-actions">
             <LangToggle />
@@ -178,7 +187,7 @@ export function PublicApp({ path }: { path: string }) {
       </header>
       <main id="main">
         {path === "/" ? (
-          <Landing lang={lang} />
+          <Landing lang={lang} shop={shop} />
         ) : path === "/download" ? (
           <Downloads lang={lang} />
         ) : path === "/support" ? (
@@ -192,7 +201,7 @@ export function PublicApp({ path }: { path: string }) {
         ) : path === "/track" ? (
           <Tracking lang={lang} token={token} setToken={setToken} />
         ) : path === "/privacy" ? (
-          <Privacy lang={lang} config={config.data} />
+          <Privacy lang={lang} config={config.data} shop={shop} />
         ) : (
           <div className="page-width narrow public-section">
             <Empty
@@ -212,16 +221,9 @@ export function PublicApp({ path }: { path: string }) {
       <footer className="site-footer">
         <div className="page-width footer-top">
           <div>
-            <img
-              className="bisped-footer"
-              src="/brand/bisped-original.svg"
-              alt="Bisped"
-            />
-            <p>
-              {navCopy.footerTag1}
-              <br />
-              {navCopy.footerTag2}
-            </p>
+            {identity}
+            {shop.logo && shop.name && <p>{shop.name}</p>}
+            {shop.tagline && <p>{shop.tagline}</p>}
           </div>
           <div>
             <h3>birdesk</h3>
@@ -229,8 +231,9 @@ export function PublicApp({ path }: { path: string }) {
             <Link href="/support">{navCopy.support}</Link>
             <Link href="/track">{navCopy.track}</Link>
             <Link href="/privacy">{navCopy.privacy}</Link>
+            {shop.terms && <a href={shop.terms} target="_blank" rel="noopener noreferrer">{navCopy.terms}</a>}
           </div>
-          <div>
+          {(config.data?.support_email || config.data?.support_phone || shop.website || shop.support) && <div>
             <h3>{navCopy.letsTalk}</h3>
             {config.data?.support_email && (
               <a href={`mailto:${config.data.support_email}`}>
@@ -246,15 +249,18 @@ export function PublicApp({ path }: { path: string }) {
                 {config.data.support_phone}
               </a>
             )}
-            <a href="https://bisped.net" target="_blank" rel="noreferrer">
+            {shop.website && <a href={shop.website} target="_blank" rel="noopener noreferrer">
               {navCopy.visitSite}
               <Icon name="external" size={14} />
-            </a>
-          </div>
+            </a>}
+            {shop.support && <a href={shop.support} target="_blank" rel="noopener noreferrer">
+              {navCopy.supportSite}
+              <Icon name="external" size={14} />
+            </a>}
+          </div>}
         </div>
         <div className="page-width footer-bottom">
           <span>© {new Date().getFullYear()} bisped · birdesk</span>
-          <span>bisped remote desktop</span>
           <a href="/smartassist/">{navCopy.techOnly}</a>
         </div>
       </footer>
@@ -262,27 +268,27 @@ export function PublicApp({ path }: { path: string }) {
   );
 }
 
-function Landing({ lang }: { lang: Lang }) {
+function Landing({ lang, shop }: { lang: Lang; shop: ReturnType<typeof publicIdentity> }) {
   const c =
     lang === "en"
       ? {
           heroTitle1: "Your support.",
           heroTitle2: "One click away.",
           heroBody:
-            "Your bisped technician, right on your screen. With birdesk you request assistance and keep track of every step of your intervention.",
+            "Request support and track your technician’s updates.",
           requestBtn: "Request support",
           howBtn: "How it works",
           caption: "Control stays in your hands.",
-          artLabel: "Illustration: your computer and Bisped support",
+          artLabel: "Your computer and remote support",
           yourPc: "Your computer",
           hereNow: "We're here.",
           together: "Let's solve it together.",
-          artFoot: "Bisped Remote Support",
+          artFoot: "Remote support",
           cardTitle: "Real assistance.",
           cardSub: "A technician following your case.",
           r1: "Support right on your computer",
           r2: "Requests and progress updates",
-          r3: "The Bisped team by your side",
+          r3: "Talk to a technician",
           howEyebrow: "START HERE",
           howH1: "Three steps.",
           howH2: "One problem less.",
@@ -295,12 +301,12 @@ function Landing({ lang }: { lang: Lang }) {
           s2B: "The technician tells you whether to launch birdesk Lite on the fly or use the installed client.",
           s2L: "Go to downloads",
           s3T: "Work through it together",
-          s3B: "Approve the connection agreed with Bisped. You can end the remote session at any moment.",
+          s3B: "Approve the connection agreed with your technician. You can end the remote session at any moment.",
           s3L: "Track your request",
           careVisual1: "Close by.",
           careVisual2: "Even remotely.",
           careEyebrow: "ONE REFERENCE POINT",
-          careH1: "Bisped assistance,",
+          careH1: "Technical support,",
           careH2: "at your own pace.",
           careDesc:
             "From your home laptop to your business workstations, start from a clear request and return to every update whenever needed.",
@@ -319,20 +325,20 @@ function Landing({ lang }: { lang: Lang }) {
           heroTitle1: "La tua assistenza.",
           heroTitle2: "A un clic da te.",
           heroBody:
-            "Il tuo tecnico bisped, direttamente sul tuo schermo. Con birdesk richiedi assistenza e ritrovi tutti gli aggiornamenti del tuo intervento.",
+            "Richiedi assistenza e segui gli aggiornamenti del tecnico.",
           requestBtn: "Richiedi assistenza",
           howBtn: "Come funziona",
           caption: "Il controllo resta nelle tue mani.",
-          artLabel: "Illustrazione: il tuo computer e l’assistenza Bisped",
+          artLabel: "Il tuo computer e l’assistenza remota",
           yourPc: "Il tuo computer",
           hereNow: "Ci siamo.",
           together: "Facciamolo insieme.",
-          artFoot: "Assistenza remota Bisped",
+          artFoot: "Assistenza remota",
           cardTitle: "Un aiuto concreto.",
           cardSub: "Una persona che ti segue.",
           r1: "Supporto sul tuo computer",
           r2: "Richieste e aggiornamenti",
-          r3: "Il team Bisped al tuo fianco",
+          r3: "Parla con il tecnico",
           howEyebrow: "PARTIAMO DA QUI",
           howH1: "Tre passi.",
           howH2: "Un problema in meno.",
@@ -345,12 +351,12 @@ function Landing({ lang }: { lang: Lang }) {
           s2B: "Il tecnico ti indica quale client scaricare e se avviarlo o installarlo sul tuo computer.",
           s2L: "Vai ai download",
           s3T: "Ci lavoriamo insieme",
-          s3B: "Autorizza il collegamento concordato con Bisped. Puoi interrompere la sessione in ogni momento.",
+          s3B: "Autorizza il collegamento concordato con il tecnico. Puoi interrompere la sessione in ogni momento.",
           s3L: "Segui il tuo intervento",
           careVisual1: "Vicini.",
           careVisual2: "Anche da lontano.",
           careEyebrow: "UN PUNTO DI RIFERIMENTO",
-          careH1: "L’assistenza Bisped,",
+          careH1: "L’assistenza tecnica,",
           careH2: "con il tuo ritmo.",
           careDesc:
             "Dal computer di casa alle postazioni della tua attività, parti da una richiesta chiara e ritrova il filo dell’intervento quando ti serve.",
@@ -372,7 +378,7 @@ function Landing({ lang }: { lang: Lang }) {
         <div className="hero-copy">
           <span className="eyebrow">
             <span className="red-line" />
-            BISPED REMOTE DESKTOP
+            {shop.name || "birdesk"}
           </span>
           <h1>
             {c.heroTitle1}
@@ -407,7 +413,7 @@ function Landing({ lang }: { lang: Lang }) {
             </div>
             <div className="art-screen-body">
               <div className="art-mark">
-                <img src="/brand/bisped-symbol.svg" alt="" />
+                <Icon name="monitor" size={36} />
               </div>
               <span className="art-word">{c.hereNow}</span>
               <p>{c.together}</p>
@@ -427,10 +433,7 @@ function Landing({ lang }: { lang: Lang }) {
               <span>{c.cardSub}</span>
             </div>
           </div>
-          <div className="art-corner">
-            <span>birdesk</span>
-            <span>BY BISPED</span>
-          </div>
+          <div className="art-corner">birdesk</div>
         </div>
       </section>
       <section className="service-ribbon">
@@ -496,7 +499,7 @@ function Landing({ lang }: { lang: Lang }) {
         <div className="page-width care-layout">
           <div className="care-visual">
             <div className="care-monogram">
-              <img src="/brand/bisped-symbol.svg" alt="" />
+              <Icon name="users" size={48} />
             </div>
             <span>
               {c.careVisual1}
@@ -584,7 +587,7 @@ function PublicHeading({
   );
 }
 
-function Privacy({ lang, config }: { lang: Lang; config: Config | null }) {
+function Privacy({ lang, config, shop }: { lang: Lang; config: Config | null; shop: ReturnType<typeof publicIdentity> }) {
   const c =
     lang === "en"
       ? {
@@ -592,7 +595,7 @@ function Privacy({ lang, config }: { lang: Lang; config: Config | null }) {
           title: "Data & privacy.",
           lead: "How birdesk processes support requests, stores customer records, and protects remote access.",
           s1T: "Your support request details",
-          s1P1: "The request form collects name, contact details, subject and problem description, plus an optional birdesk Device ID so the bisped team can prepare your assistance.",
+          s1P1: "The request form collects name, contact details, subject and problem description, plus an optional birdesk Device ID so a technician can prepare for your session.",
           s1P2: "Never enter OS passwords, banking codes or credentials in web forms. Remote connections are initiated only after your confirmation inside the desktop client.",
           s2T: "Your tracking code",
           s2P: "The personal tracking code issued after submission grants access to replies and updates. Store it safely. Internal technician notes remain hidden from the public tracking page.",
@@ -601,18 +604,18 @@ function Privacy({ lang, config }: { lang: Lang; config: Config | null }) {
           s4T: "Cookies and restricted access",
           s4P1: "This portal uses an HttpOnly session cookie for authenticated operators. TOTP adds a second factor and is mandatory where required by the server policy.",
           s4P2: "birdesk includes no advertising trackers, profiling cookies or third-party analytics.",
-          asideEyebrow: "OFFICIAL BISPED NOTICE",
-          asideTitle: "Legal information & controller",
+          asideEyebrow: "CONTACTS",
+          asideTitle: "Privacy questions",
           asideBody:
-            "Visit Bisped’s legal page for the full privacy policy, data controller details, retention rules and rights requests.",
-          asideBtn: "Bisped Legal Area",
+            "Ask the workshop for its privacy notice, data retention periods and how to exercise your rights.",
+          asideBtn: "Service terms",
         }
       : {
           eyebrow: "TRASPARENZA",
           title: "Dati e riservatezza.",
           lead: "Come birdesk gestisce le richieste, conserva i dati clienti e protegge l’accesso remoto.",
           s1T: "Le informazioni della tua richiesta",
-          s1P1: "Il modulo raccoglie nome, recapiti, oggetto e descrizione del problema. Puoi aggiungere l’ID birdesk del dispositivo così il team bisped prepara l’intervento.",
+          s1P1: "Il modulo raccoglie nome, recapiti, oggetto e descrizione del problema. Puoi aggiungere l’ID birdesk del dispositivo così il tecnico prepara l’intervento.",
           s1P2: "Non inserire password, codici bancari o altre credenziali nei moduli web. Il collegamento remoto avviene nel client secondo le autorizzazioni concordate con il tecnico.",
           s2T: "Il codice della conversazione",
           s2P: "Il codice ricevuto all’apertura permette di consultare gli aggiornamenti e rispondere. Conservalo in un luogo riservato. Le note interne del team non sono visibili nella pagina pubblica.",
@@ -621,11 +624,11 @@ function Privacy({ lang, config }: { lang: Lang; config: Config | null }) {
           s4T: "Cookie e accesso all’area riservata",
           s4P1: "Questo portale usa cookie di sessione HttpOnly per gli operatori autenticati. TOTP aggiunge un secondo fattore ed è obbligatorio quando richiesto dalla policy del server.",
           s4P2: "Il portale birdesk non include tracker pubblicitari, analytics esterni o cookie di profilazione.",
-          asideEyebrow: "INFORMAZIONI UFFICIALI BISPED",
-          asideTitle: "Informativa e riferimenti aziendali",
+          asideEyebrow: "CONTATTI",
+          asideTitle: "Informativa sulla privacy",
           asideBody:
-            "Consulta l’area legale di Bisped per l’informativa ufficiale, i riferimenti del titolare, la conservazione dei dati e l’esercizio dei diritti.",
-          asideBtn: "Area legale Bisped",
+            "Puoi chiedere al laboratorio l’informativa sulla privacy, i tempi di conservazione dei dati e come esercitare i tuoi diritti.",
+          asideBtn: "Condizioni di assistenza",
         };
 
   return (
@@ -661,14 +664,14 @@ function Privacy({ lang, config }: { lang: Lang; config: Config | null }) {
         <span className="eyebrow">{c.asideEyebrow}</span>
         <h2>{c.asideTitle}</h2>
         <p>{c.asideBody}</p>
-        <a
-          href="https://bisped.net/legal"
+        {shop.terms && <a
+          href={shop.terms}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="button primary"
         >
           {c.asideBtn} <Icon name="external" size={16} />
-        </a>
+        </a>}
         {config?.support_email && (
           <a className="privacy-contact" href={`mailto:${config.support_email}`}>
             <Icon name="mail" size={17} /> {config.support_email}
@@ -696,9 +699,9 @@ function Downloads({ lang }: { lang: Lang }) {
   const c =
     lang === "en"
       ? {
-          eyebrow: "YOUR CONNECTION WITH BISPED",
+          eyebrow: "BIRDESK",
           title: "Download birdesk.",
-          lead: "Official Bisped packages verified via SHA-256. Choose Lite for instant help or Technician for lab operations and SmartAssist.",
+          lead: "Choose Lite for instant help or Technician for lab operations and SmartAssist.",
           loading: "Checking available downloads…",
           published: "Published build",
           version: "Version",
@@ -722,9 +725,9 @@ function Downloads({ lang }: { lang: Lang }) {
           g3B: "Encrypted peer-to-peer connections when the network allows, with a relay fallback. Relay operators can see connection metadata; the shop chooses where its SmartAssist records are hosted.",
         }
       : {
-          eyebrow: "IL TUO COLLEGAMENTO CON BISPED",
+          eyebrow: "BIRDESK",
           title: "Scarica birdesk.",
-          lead: "Pacchetti ufficiali bisped verificati tramite SHA-256. Scegli birdesk Lite per assistenza immediata o Technician per laboratorio e SmartAssist.",
+          lead: "Scegli birdesk Lite per assistenza immediata o Technician per laboratorio e SmartAssist.",
           loading: "Verifica dei download disponibili…",
           published: "Versione pubblicata",
           version: "Versione",
@@ -900,7 +903,7 @@ function Support({
           leadCreated:
             "Save your tracking code to read updates and reply to the technician.",
           leadForm:
-            "Tell us what happened. A Bisped technician will review your case and get back to you.",
+            "Tell us what happened. A technician will review your case and get back to you.",
           yourReq: "YOUR REQUEST",
           codeDesc:
             "The personal code below unlocks your conversation page. Store it safely.",
@@ -925,13 +928,13 @@ function Support({
           descP:
             "When did it start? Is there an error message? Which device are you using?",
           consent:
-            "I authorize Bisped to use these details to manage and reply to my support request. Remote access still requires my separate confirmation.",
+            "I authorize the workshop to use these details to manage and reply to my support request. Remote access still requires my separate confirmation.",
           privacyLink: "How we protect your data",
           reqNote: "* Required fields",
           sending: "Sending…",
           sendBtn: "Submit request",
-          asideT1: "Behind birdesk",
-          asideT2: "is Bisped.",
+          asideT1: "Tell us",
+          asideT2: "what happened.",
           asideDesc:
             "A clear request helps the technician understand the problem and prepare the intervention.",
           beforeSend: "Before sending",
@@ -947,7 +950,7 @@ function Support({
           leadCreated:
             "Conserva il tuo codice per leggere gli aggiornamenti e rispondere al tecnico.",
           leadForm:
-            "Raccontaci il problema. Un tecnico Bisped potrà prendere in carico la tua richiesta e contattarti.",
+            "Raccontaci il problema. Un tecnico potrà prendere in carico la tua richiesta e contattarti.",
           yourReq: "LA TUA RICHIESTA",
           codeDesc:
             "Il codice qui sotto permette di accedere alla conversazione. Tienilo in un posto sicuro.",
@@ -972,13 +975,13 @@ function Support({
           descP:
             "Da quando succede? Compare un messaggio di errore? Quale dispositivo stai usando?",
           consent:
-            "Autorizzo Bisped a usare questi dati per gestire e rispondere alla mia richiesta. L’accesso remoto al computer richiede una successiva autorizzazione.",
+            "Autorizzo il laboratorio a usare questi dati per gestire e rispondere alla mia richiesta. L’accesso remoto al computer richiede una successiva autorizzazione.",
           privacyLink: "Come usiamo i tuoi dati",
           reqNote: "* Campi obbligatori",
           sending: "Invio in corso…",
           sendBtn: "Invia richiesta",
-          asideT1: "Dietro birdesk",
-          asideT2: "c’è Bisped.",
+          asideT1: "Descrivi",
+          asideT2: "il problema.",
           asideDesc:
             "La richiesta aiuta il tecnico a capire il problema e a preparare l’intervento.",
           beforeSend: "Prima di inviare",
@@ -1204,7 +1207,7 @@ function Tracking({
       ? {
           eyebrow: "STAY IN TOUCH",
           title: "Your request.",
-          lead: "Enter the tracking code received after submission to view updates and message Bisped.",
+          lead: "Enter the tracking code received after submission to view updates and reply to your technician.",
           codeL: "Access code",
           codeH: "Your personal tracking code, separate from the ticket number.",
           codeP: "Paste your code",
@@ -1222,7 +1225,7 @@ function Tracking({
       : {
           eyebrow: "RESTIAMO IN CONTATTO",
           title: "La tua richiesta.",
-          lead: "Inserisci il codice ricevuto all’apertura per leggere gli aggiornamenti e rispondere a Bisped.",
+          lead: "Inserisci il codice ricevuto all’apertura per leggere gli aggiornamenti e rispondere al tecnico.",
           codeL: "Codice di accesso",
           codeH: "È il codice personale, diverso dal numero della richiesta.",
           codeP: "Incolla il tuo codice",

@@ -10,6 +10,8 @@ import 'package:flutter_hbb/birdesk/birdesk_i18n.dart';
 import 'package:flutter_hbb/birdesk/birdesk_updater.dart';
 import 'package:flutter_hbb/birdesk/management_page.dart';
 import 'package:flutter_hbb/birdesk/management_policy.dart';
+import 'package:flutter_hbb/birdesk/manual.dart';
+import 'package:flutter_hbb/birdesk/relay_settings.dart';
 import 'package:flutter_hbb/birdesk/unattended_access_panel.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
@@ -90,6 +92,24 @@ class DesktopSettingPage extends StatefulWidget {
   ];
 
   DesktopSettingPage({Key? key, required this.initialTabkey}) : super(key: key);
+
+  static ManualTopic get manualTopic {
+    final selected =
+        Get.isRegistered<Rx<SettingsTabKey>>(tag: _kSettingPageTabKeyTag)
+        ? Get.find<Rx<SettingsTabKey>>(tag: _kSettingPageTabKeyTag).value
+        : SettingsTabKey.general;
+    return topicFor(selected);
+  }
+
+  static ManualTopic topicFor(SettingsTabKey selected) => switch (selected) {
+        SettingsTabKey.general => ManualTopic.general,
+        SettingsTabKey.safety => ManualTopic.setup,
+        SettingsTabKey.network => ManualTopic.network,
+        SettingsTabKey.display => ManualTopic.display,
+        SettingsTabKey.account => ManualTopic.sync,
+        SettingsTabKey.printer => ManualTopic.printer,
+        SettingsTabKey.about => ManualTopic.update,
+      };
 
   @override
   State<DesktopSettingPage> createState() =>
@@ -431,7 +451,7 @@ class _GeneralState extends State<_General> {
     return ListView(
       controller: scrollController,
       children: [
-        if (!isWeb) service(),
+        if (!isWeb) ManualTarget(ManualTopic.recover, child: service()),
         theme(),
         _Card(title: 'Language', children: [language()]),
         if (!isWeb) hwcodec(),
@@ -439,7 +459,8 @@ class _GeneralState extends State<_General> {
         if (!isWeb) record(context),
         if (!isWeb) WaylandCard(),
         other(),
-        if (!bind.isIncomingOnly()) keyboardShortcuts(),
+        if (!bind.isIncomingOnly())
+          ManualTarget(ManualTopic.keyboard, child: keyboardShortcuts()),
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);
   }
@@ -1054,8 +1075,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
             preventMouseKeyBuilder(
               block: locked,
               child: Column(children: [
-                permissions(context),
-                password(context),
+                ManualTarget(ManualTopic.permissions, child: permissions(context)),
+                ManualTarget(ManualTopic.password, child: password(context)),
                 _Card(
                   title: BirdeskI18n.tr(
                     'Accesso non presidiato',
@@ -2044,10 +2065,10 @@ class _DisplayState extends State<_Display> {
   Widget build(BuildContext context) {
     final scrollController = ScrollController();
     return ListView(controller: scrollController, children: [
-      viewStyle(context),
-      scrollStyle(context),
-      imageQuality(context),
-      codec(context),
+      ManualTarget(ManualTopic.scale, child: viewStyle(context)),
+      ManualTarget(ManualTopic.scale, child: scrollStyle(context)),
+      ManualTarget(ManualTopic.quality, child: imageQuality(context)),
+      ManualTarget(ManualTopic.quality, child: codec(context)),
       if (isDesktop) trackpadSpeed(context),
       if (!isWeb) privacyModeImpl(context),
       other(context),
@@ -2456,7 +2477,7 @@ class _AccountState extends State<_Account> {
       controller: scrollController,
       children: [
         _languageAndThemeCard(context),
-        _smartAssistCard(context),
+        ManualTarget(ManualTopic.bridge, child: _smartAssistCard(context)),
         if (!relayOnly)
           _Card(title: 'Account', children: [accountAction(), useInfo()])
         else ...[
@@ -2469,6 +2490,7 @@ class _AccountState extends State<_Account> {
               ),
             ],
           ),
+        ],
           _Card(
             title: BirdeskI18n.tr(
               'Server di teleassistenza',
@@ -2482,8 +2504,8 @@ class _AccountState extends State<_Account> {
                   children: [
                     Text(
                       BirdeskI18n.tr(
-                        'Le sessioni passano dal relay cifrato Bisped. Accedi sopra per sincronizzare la rubrica.',
-                        'Sessions route through the encrypted Bisped relay. Sign in above to sync your address book.',
+                        'Usa lo stesso profilo su Lite e Technician. L’archivio SmartAssist si configura a parte.',
+                        'Use the same profile on Lite and Technician. Configure the SmartAssist store separately.',
                       ),
                       style: TextStyle(
                         fontSize: 12.5,
@@ -2507,12 +2529,14 @@ class _AccountState extends State<_Account> {
                             fontFamily: 'monospace', fontSize: 12),
                       ),
                     ),
+                    RelaySettings(
+                      managed: bind.mainGetCommonSync(key: 'birdesk-relay-fingerprint').isNotEmpty,
+                    ),
                   ],
                 ),
               ),
             ],
           ),
-        ],
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);
   }
@@ -3051,7 +3075,7 @@ class _AboutState extends State<_About> {
                   ).marginSymmetric(vertical: 4.0)),
               InkWell(
                   onTap: () {
-                    launchUrlString('https://bisped.net');
+                    launchUrlString('https://rd.bisped.net/');
                   },
                   child: Text(
                     translate('Website'),

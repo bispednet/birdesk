@@ -1,4 +1,4 @@
-//! Bisped deployment values are supplied at build time, never downloaded from public discovery.
+//! Signed build defaults, or one explicitly approved machine-wide ID/relay pair.
 use hbb_common::config;
 
 pub const API_SERVER: &str = match option_env!("BIRDESK_API_URL") {
@@ -14,19 +14,50 @@ pub const TRANSPORT: &str = match option_env!("BIRDESK_TRANSPORT") {
     None => "native",
 };
 
+pub fn api_server() -> &'static str {
+    #[cfg(windows)]
+    if crate::birdesk_relay::current().is_some() {
+        // A standalone relay has no management API. The local SmartAssist
+        // archive and its accounting connection remain independent.
+        return "";
+    }
+    API_SERVER
+}
+
+pub fn endpoints() -> (&'static str, &'static str, &'static str, &'static str) {
+    #[cfg(windows)]
+    if let Some(profile) = crate::birdesk_relay::current() {
+        return (
+            &profile.rendezvous_server,
+            &profile.relay_server,
+            &profile.public_key,
+            "native",
+        );
+    }
+    (RENDEZVOUS_SERVER, RELAY_SERVER, PUBLIC_KEY, TRANSPORT)
+}
+
 pub fn apply() {
+    #[cfg(windows)]
+    if let Some(profile) = crate::birdesk_relay::current() {
+        config::set_birdesk_peer_scope(&profile.fingerprint());
+    }
     *config::APP_NAME.write().unwrap() = "birdesk".to_owned();
+    let (id, relay, key, transport) = endpoints();
     let mut settings = config::OVERWRITE_SETTINGS.write().unwrap();
     for (name, value) in [
-        ("custom-rendezvous-server", RENDEZVOUS_SERVER),
-        ("relay-server", RELAY_SERVER),
-        ("api-server", API_SERVER),
-        ("key", PUBLIC_KEY),
+        ("custom-rendezvous-server", id),
+        ("relay-server", relay),
+        ("api-server", api_server()),
+        ("key", key),
         ("direct-server", "N"),
         ("enable-lan-discovery", "N"),
         ("allow-auto-update", "N"),
         ("allow-insecure-tls-fallback", "N"),
-        ("allow-websocket", if TRANSPORT == "wss" { "Y" } else { "N" }),
+        (
+            "allow-websocket",
+            if transport == "wss" { "Y" } else { "N" },
+        ),
     ] {
         settings.insert(name.to_owned(), value.to_owned());
     }

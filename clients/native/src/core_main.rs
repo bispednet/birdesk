@@ -43,11 +43,26 @@ fn finish_macos_update(result: hbb_common::ResultType<()>) -> Option<CoreMainAct
 /// If it returns [`Some`], the action determines whether to start the UI or report failure.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<CoreMainAction> {
+    #[cfg(windows)]
+    if crate::birdesk_relay::handle_command() {
+        return None;
+    }
+    #[cfg(windows)]
+    if crate::birdesk_relay::invalid() {
+        // Never start the service or register on a different network if the
+        // administrator's machine profile can no longer be read.
+        if std::env::args_os().len() == 1 {
+            crate::birdesk_relay::offer_repair();
+        }
+        return Some(CoreMainAction::ExitFailure(hbb_common::anyhow::anyhow!(
+            "Birdesk relay profile unavailable"
+        )));
+    }
     crate::birdesk_config::apply();
     if !crate::common::global_init() {
         return None;
     }
-    // birdesk uses its compiled deployment config, not an external vendor custom.txt.
+    // Machine policy and signed build defaults take precedence over custom.txt.
     #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {
         // return None to terminate the process

@@ -11,6 +11,8 @@ import 'account_panel.dart';
 import 'birdesk_i18n.dart';
 import 'birdesk_updater.dart';
 import 'bisped_ui.dart';
+import 'manual.dart';
+import 'relay_settings.dart';
 import 'technician_switcher.dart';
 import 'unattended_access_panel.dart';
 
@@ -145,7 +147,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
     final relayInfo = bind.mainGetCommonSync(key: 'birdesk-relay-server');
     var section = initialSection;
 
-    await showDialog<void>(
+    await showManualDialog<void>(
+      topic: () => ManualTopic.liteOption(section),
       context: context,
       builder: (dlgCtx) => StatefulBuilder(
         builder: (dlgCtx, setDlgState) {
@@ -367,6 +370,9 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                         ),
                       ),
                     ),
+                    RelaySettings(
+                      managed: bind.mainGetCommonSync(key: 'birdesk-relay-fingerprint').isNotEmpty,
+                    ),
                   ],
                 );
             }
@@ -530,8 +536,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
           const SizedBox(height: 3),
           Text(
             BirdeskI18n.tr(
-              'Comunica questi dati al tecnico Bisped.',
-              'Share these details with your Bisped technician.',
+              'Comunica questi dati al tecnico che hai contattato.',
+              'Share these details with the technician you contacted.',
             ),
             style: TextStyle(fontSize: 11.5, color: p.muted, height: 1.3),
           ),
@@ -680,8 +686,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
               const SizedBox(height: 6),
               Text(
                 BirdeskI18n.tr(
-                  'Condividi ID e password solo durante una sessione concordata con un tecnico Bisped.',
-                  'Share your Device ID and temporary password only with your Bisped technician.',
+                  'Condividi ID e password solo per una sessione che hai richiesto.',
+                  'Only share your ID and temporary password for a session you requested.',
                 ),
                 style: TextStyle(fontSize: 12, color: p.muted, height: 1.4),
               ),
@@ -699,8 +705,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                 p,
                 '2',
                 BirdeskI18n.tr(
-                  'Comunica le credenziali al tuo tecnico Bisped.',
-                  'Send the temporary credentials to your Bisped technician.',
+                  'Comunica i dati al tecnico che hai contattato.',
+                  'Give the temporary details to the technician you contacted.',
                 ),
               ),
               const SizedBox(height: 8),
@@ -729,8 +735,8 @@ class _BirdeskLitePageState extends State<BirdeskLitePage>
                           ? () => _copyText(
                                 'birdesk · ID: $id\nPassword: $_password',
                                 BirdeskI18n.tr(
-                                  'ID e password copiati. Inviali solo al tecnico Bisped.',
-                                  'ID & password copied. Share them with Bisped support only.',
+                                  'ID e password copiati. Inviali solo al tecnico che hai contattato.',
+                                  'ID and password copied. Share them only with the technician you contacted.',
                                 ),
                               )
                           : null,

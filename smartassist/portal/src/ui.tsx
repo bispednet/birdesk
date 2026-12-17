@@ -154,32 +154,6 @@ export function Link({
   );
 }
 
-export function Logo({ compact = false }: { compact?: boolean }) {
-  if (compact) {
-    return (
-      <img
-        className="brand-symbol"
-        src="/brand/bisped-symbol.svg"
-        alt="Bisped"
-      />
-    );
-  }
-  return (
-    <span className="logo-pair">
-      <img
-        className="brand-wordmark logo-for-light"
-        src="/brand/birdesk-wordmark.svg"
-        alt="birdesk — bisped remote desktop"
-      />
-      <img
-        className="brand-wordmark logo-for-dark"
-        src="/brand/birdesk-wordmark-dark.svg"
-        alt="birdesk — bisped remote desktop"
-      />
-    </span>
-  );
-}
-
 export function getInitialTheme(): "dark" | "light" {
   const attr = document.documentElement.dataset.theme;
   if (attr === "light" || attr === "dark") return attr;

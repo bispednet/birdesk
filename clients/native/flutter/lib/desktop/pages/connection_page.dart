@@ -16,6 +16,7 @@ import 'package:flutter_hbb/models/peer_model.dart';
 
 import '../../birdesk/birdesk_i18n.dart';
 import '../../birdesk/bisped_ui.dart';
+import '../../birdesk/manual.dart';
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../common/widgets/peer_tab_page.dart';
@@ -333,7 +334,10 @@ class _ConnectionPageState extends State<ConnectionPage>
             children: [
               Row(
                 children: [
-                  Flexible(child: _buildRemoteIDTextField(context)),
+                  Flexible(
+                    child: ManualTarget(ManualTopic.connect,
+                        child: _buildRemoteIDTextField(context)),
+                  ),
                 ],
               ).marginOnly(top: 16, right: 16),
               const SizedBox(height: 12),

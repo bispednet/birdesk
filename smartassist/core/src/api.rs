@@ -45,6 +45,7 @@ pub fn private_router(app: Arc<SmartAssist>) -> Router {
 /// rate limit and no-store/referrer-policy headers; never expose private_router publicly.
 pub fn public_router(app: Arc<SmartAssist>) -> Router {
     Router::new()
+        .route("/identity", get(public_identity))
         .route("/track", get(track_query).post(track_body))
         .route("/track/{code}", get(track_path))
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -425,6 +426,16 @@ async fn save_meta(
 ) -> Result<Json<Value>> {
     a.save_shop_config(&p, input).await?;
     Ok(Json(json!({"updated":true})))
+}
+async fn public_identity(State(a): App) -> Result<Response> {
+    Ok((
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        Json(a.public_identity().await?),
+    )
+        .into_response())
 }
 async fn track_body(State(a): App, Json(q): Json<Track>) -> Result<Response> {
     tracking_response(a.public_tracking(&q.code, q.phone.as_deref()).await)

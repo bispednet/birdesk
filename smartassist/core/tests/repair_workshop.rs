@@ -71,6 +71,123 @@ async fn get(db: &Arc<SmartAssist>, path: &str) -> Value {
     request(db, false, "GET", path, Value::Null, 200).await
 }
 
+fn logo_png(width: u32, height: u32, noise: bool) -> Vec<u8> {
+    let mut pixels = vec![0; (width * height * 4) as usize];
+    if noise {
+        use rand::{RngCore, SeedableRng};
+        rand::rngs::StdRng::seed_from_u64(100).fill_bytes(&mut pixels);
+    }
+    let mut bytes = vec![];
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    bytes
+}
+
+fn logo_url(bytes: &[u8]) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    format!("data:image/png;base64,{}", STANDARD.encode(bytes))
+}
+
+#[tokio::test]
+async fn branding_meta_legacy_clients_preserve_values_and_explicit_empty_clears() {
+    let (dir, db, _, _) = fixture().await;
+    let header = get(&db, "/meta").await["shop"].clone();
+    assert_eq!(header["name"], "Laboratorio");
+    assert_eq!(header["tagline"], "");
+    let mut edited = header.clone();
+    let fields = json!({
+        "logo_data_url":logo_url(&logo_png(128, 128, true)),
+        "terms_url":"https://demo.example/termini",
+        "support_url":"https://demo.example/help?a=1&b=2#download",
+        "website_url":"https://demo.example",
+        "pickup_notice":"é".repeat(500),
+    });
+    assert!(fields["logo_data_url"].as_str().unwrap().len() > 16384);
+    for (name, value) in fields.as_object().unwrap() {
+        assert!(header.get(name).is_none());
+        edited[name] = value.clone();
+    }
+    edited["whatsapp_templates"] =
+        json!({"parts":"[SHOP] [PHONE] [EMAIL] [WEBSITE] [SUPPORT] [TERMS]"});
+    request(&db, false, "POST", "/meta", edited.clone(), 403).await;
+    assert_eq!(get(&db, "/meta").await["shop"], header);
+    request(&db, true, "POST", "/meta", edited.clone(), 200).await;
+    assert_eq!(get(&db, "/meta").await["shop"], edited);
+    // Both an older application and an explicitly null field leave branding intact.
+    let mut old = header.clone();
+    old["name"] = json!("Demo");
+    old.as_object_mut().unwrap().remove("whatsapp_templates");
+    old["logo_data_url"] = Value::Null;
+    request(&db, true, "POST", "/meta", old.clone(), 200).await;
+    edited["name"] = json!("Demo");
+    assert_eq!(get(&db, "/meta").await["shop"], edited);
+    old["logo_data_url"] = json!("");
+    old["terms_url"] = json!("");
+    request(&db, true, "POST", "/meta", old.clone(), 200).await;
+    edited["logo_data_url"] = json!("");
+    edited["terms_url"] = json!("");
+    db.close().await;
+    let db = Arc::new(
+        SmartAssist::open(dir.path().join("demo.db"), [17; 32])
+            .await
+            .unwrap(),
+    );
+    assert_eq!(get(&db, "/meta").await["shop"], edited);
+    for name in fields.as_object().unwrap().keys() {
+        old[name] = json!("");
+        edited[name] = json!("");
+    }
+    request(&db, true, "POST", "/meta", old, 200).await;
+    assert_eq!(get(&db, "/meta").await["shop"], edited);
+}
+
+#[tokio::test]
+async fn branding_validates_actual_png_size_and_contents_and_rolls_back_invalid_changes() {
+    let (_dir, db, _, _) = fixture().await;
+    let good = logo_png(640, 320, false);
+    let mut current = get(&db, "/meta").await["shop"].clone();
+    current["logo_data_url"] = json!(logo_url(&good));
+    current["website_url"] = json!(format!("https://demo.example/{}", "a".repeat(2048 - 21)));
+    request(&db, true, "POST", "/meta", current.clone(), 200).await;
+    let mut corrupt = good.clone();
+    corrupt[29] ^= 0x80;
+    let mut extra = good.clone();
+    extra.extend_from_slice(b"trailing");
+    for invalid in [
+        json!({"logo_data_url":"data:image/svg+xml;base64,PHN2Zy8+"}),
+        json!({"logo_data_url":logo_url(b"<svg/>")}),
+        json!({"logo_data_url":"data:image/png;base64,notvalid!"}),
+        json!({"logo_data_url":logo_url(&good[..good.len()-12])}),
+        json!({"logo_data_url":logo_url(&corrupt)}),
+        json!({"logo_data_url":logo_url(&extra)}),
+        json!({"logo_data_url":logo_url(&logo_png(641,1,false))}),
+        json!({"logo_data_url":logo_url(&logo_png(1,321,false))}),
+        json!({"logo_data_url":logo_url(&logo_png(200,200,true))}),
+        json!({"website_url":"http://demo.example"}),
+        json!({"website_url":"https:///demo.example"}),
+        json!({"support_url":"https://@demo.example"}),
+        json!({"website_url":"https://demo.example@other.example"}),
+        json!({"support_url":"https://demo.example\\path"}),
+        json!({"terms_url":"https://demo.example /test"}),
+        json!({"terms_url":"https://demo.example/\r\nnext"}),
+        json!({"terms_url":"javascript:void(0)"}),
+        json!({"terms_url":format!("https://demo.example/{}", "a".repeat(2049-21))}),
+        json!({"pickup_notice":"x".repeat(501)}),
+        json!({"pickup_notice":"NUL\u{0}"}),
+        json!({"address":"x".repeat(16384)}),
+    ] {
+        let mut bad = json!({"name":"Rollback", "whatsapp_templates":{"parts":"Changed"}});
+        bad.as_object_mut()
+            .unwrap()
+            .extend(invalid.as_object().unwrap().clone());
+        request(&db, true, "POST", "/meta", bad, 400).await;
+        assert_eq!(get(&db, "/meta").await["shop"], current);
+    }
+}
+
 #[tokio::test]
 async fn workshop_options_are_independent_admin_only_and_audited_once_per_change() {
     let (dir, db, _, _) = fixture().await;

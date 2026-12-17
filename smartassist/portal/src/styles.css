@@ -729,7 +729,14 @@ html[data-theme="light"] .badge.amber {
 }
 .logo-link {
   display: block;
+  min-width: 0;
+  max-width: min(230px, 42vw);
 }
+.shop-logo { display:block; width:min(155px,100%); height:49px; object-fit:contain; padding:4px; background:white; border-radius:6px; }
+.shop-title { display:block; font-size:clamp(16px,2vw,22px); line-height:1.25; overflow-wrap:anywhere; }
+.logo-link .shop-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.footer-top>div { min-width:0; overflow-wrap:anywhere; }
+.hero-copy .eyebrow { overflow-wrap:anywhere; }
 .site-nav nav {
   display: flex;
   align-items: center;
@@ -949,22 +956,10 @@ html[data-theme="light"] .badge.amber {
   position: absolute;
   left: 23px;
   bottom: 19px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.art-corner > span:first-child {
   font-size: 0.75rem;
   font-weight: 700;
   color: var(--c-acc);
   letter-spacing: -0.04em;
-}
-.art-corner > span:last-child {
-  font-size: 0.5rem;
-  letter-spacing: 0.12em;
-  color: var(--muted);
-  border-left: 1px solid var(--c-border);
-  padding-left: 9px;
 }
 .service-ribbon {
   background: var(--c-bg2);
@@ -1189,11 +1184,6 @@ html[data-theme="light"] .badge.amber {
   grid-template-columns: 1.5fr 1fr 1fr;
   gap: 65px;
   padding-bottom: 42px;
-}
-.bisped-footer {
-  width: 200px;
-  height: auto;
-  margin-bottom: 21px;
 }
 .footer-top p {
   font-size: 0.875rem;
@@ -3494,11 +3484,6 @@ td a:hover {
   .art-corner {
     left: 16px;
     bottom: 13px;
-  }
-  .art-corner > span:last-child {
-    display: none;
-  }
-  .art-corner > span:first-child {
     font-size: 0.625rem;
   }
   .ring-two {
@@ -3637,10 +3622,6 @@ td a:hover {
   .footer-top > div:first-child {
     grid-column: 1/-1;
     grid-row: auto;
-  }
-  .bisped-footer {
-    width: 200px;
-    margin-bottom: 16px;
   }
   .footer-top p {
     font-size: 0.8125rem;

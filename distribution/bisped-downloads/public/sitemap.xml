@@ -65,4 +65,14 @@
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
+  <url>
+    <loc>https://rd.bisped.net/manuale/</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/manuale/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/manual/"/>
+  </url>
+  <url>
+    <loc>https://rd.bisped.net/manual/</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://rd.bisped.net/manuale/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rd.bisped.net/manual/"/>
+  </url>
 </urlset>

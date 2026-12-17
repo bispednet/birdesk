@@ -106,14 +106,20 @@ REQUIRED = {
     "infra/control/src/auth.rs",
     "infra/control/src/events.rs",
     "smartassist/core/src/lib.rs",
+    "smartassist/core/src/branding.rs",
+    "smartassist/desktop-win/manual_workspace.h",
     "smartassist/core/src/migration.rs",
     "smartassist/core/schema/easyfatt-xml.xsd",
     "smartassist/workspace/index.html",
     "smartassist/workspace/workspace.js",
+    "smartassist/workspace/shop-brand.js",
     "smartassist/portal/dist/index.html",
     "smartassist/portal/package-lock.json",
     "clients/native/Cargo.toml",
     "clients/native/src/main.rs",
+    "clients/native/src/birdesk_relay.rs",
+    "clients/native/flutter/lib/birdesk/relay_settings.dart",
+    "clients/native/flutter/lib/birdesk/manual.dart",
     "clients/native/src/birdesk_events.rs",
     "clients/native/libs/hbb_common/src/lib.rs",
     "infra/relay-engine/Cargo.toml",
@@ -137,6 +143,7 @@ REQUIRED.update({
     "infra/deploy/windows/native-common.ps1", "infra/deploy/windows/open-workspace.ps1",
     "infra/deploy/windows/README.md", "infra/deploy/native/README.md",
     "distribution/bisped-downloads/README.md",
+    "docs/RETAIL.md",
 })
 REQUIRED.update(PUBLIC_TEST_CERTS)
 
@@ -151,8 +158,12 @@ def excluded(relative: Path, directory=False):
     if directory:
         return False
     lower = n.casefold()
+    # A relay export contains deployment-specific hosts and a public identity.
+    # Keep copies out of source bundles even outside the runtime directory.
     if (lower in {"automatic-backup-epoch", "google-drive-desktop.json"}
-        or lower.endswith((".sealed", ".bsa"))
+        or lower.endswith((".sealed", ".bsa", ".birdesk.json", ".public-key.sha256.txt"))
+        or (lower.startswith("birdesk-server.birdesk") and lower.endswith(".json"))
+        or (lower.startswith("birdesk-server.public-key.sha256") and lower.endswith(".txt"))
         or (lower.startswith("client_secret_") and lower.endswith(".json"))
         or (lower.startswith(("smartassist-chiave-ripristino", "passphrase-archivio")) and lower.endswith(".txt"))):
         return True

@@ -117,12 +117,12 @@ function Stop-OwnedService {
     $Control.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(70))
 }
 
-function Wait-ApplicationReady {
+function Wait-ApplicationReady($RelayConfig) {
     $Deadline = [DateTime]::UtcNow.AddSeconds(60)
     do {
         try {
             if ($Profile -eq 'relay') {
-                foreach ($Port in @(21116, 21117)) {
+                foreach ($Port in @($RelayConfig.RendezvousPort, $RelayConfig.RelayPort)) {
                     $Client = [Net.Sockets.TcpClient]::new()
                     try {
                         if (-not $Client.ConnectAsync('127.0.0.1', $Port).Wait(2000) -or -not $Client.Connected) { throw 'Relay listener not ready.' }
@@ -213,6 +213,11 @@ try {
     if ($RequireStandalone) {
         Assert-BirdeskStandaloneStart $Action $Profile $StoreMode $PublicUrl $DataDir
     }
+    $RelayConfig = $null
+    if ($Profile -eq 'relay' -and $Action -in @('Start','Restart')) {
+        # A conflicting directory must not stop or start a service on another identity.
+        $RelayConfig = Get-BirdeskRelayConfig $DataDir
+    }
     switch ($Action) {
         'Status' {
             $Existing = Get-OwnedService
@@ -234,7 +239,7 @@ try {
             Start-Service -Name $ServiceName
             $Control = Get-Service -Name $ServiceName
             $Control.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(60))
-            Wait-ApplicationReady
+            Wait-ApplicationReady $RelayConfig
             Write-Output 'Windows service is running. Complete the HTTPS/firewall and application acceptance checks in README.md.'
         }
         'Restart' {
@@ -248,7 +253,7 @@ try {
             Start-Service -Name $ServiceName
             $Control = Get-Service -Name $ServiceName
             $Control.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(60))
-            Wait-ApplicationReady
+            Wait-ApplicationReady $RelayConfig
             Write-Output 'Windows service restarted cleanly.'
         }
         'Configure' {
@@ -285,7 +290,7 @@ try {
                 } elseif ($Profile -eq 'monolith') {
                     $PublicUrl = Assert-BirdeskPublicOrigin $Preserved['BIRDESK_PUBLIC_URL']
                 } else {
-                    $RelayHost = Assert-BirdeskRelayHost $Preserved['BIRDESK_RELAY_HOST']
+                    $RelayHost = (Get-BirdeskRelayConfig $DataDir).HostName
                 }
                 Protect-BirdeskDirectory $DataDir
             } else {
@@ -342,6 +347,9 @@ try {
                     throw "Initialization/import failed. Service remains stopped. Protected diagnostic directory: $Staging. $($_.Exception.Message)"
                 }
             }
+            if ($Profile -eq 'relay') {
+                Export-BirdeskRelayProfile -DataDir $DataDir -AppDir $AppDir
+            }
             $Xml = New-BirdeskServiceXml $ServiceName $Profile $AppDir $DataDir
             $Xml.Save($ServiceXml)
             if ($null -eq $Existing) { Invoke-BirdeskProcess $Wrapper @('install') }
@@ -352,8 +360,11 @@ try {
             if ($Profile -eq 'store') {
                 Remove-Item -LiteralPath (Join-Path $AppDir 'FIRST-ACCESS.txt') -Force -ErrorAction SilentlyContinue
                 Write-Output 'SmartAssist configured cleanly; launch SmartAssist.exe to complete shop setup.'
+            } elseif ($Profile -eq 'relay') {
+                Remove-Item -LiteralPath (Join-Path $AppDir 'FIRST-ACCESS.txt') -Force -ErrorAction SilentlyContinue
+                Write-Output 'Relay configured. The service remains stopped. Public profile: Birdesk-Server.birdesk.json.'
             } else {
-                $Credentials = if ($Profile -eq 'monolith') { Join-Path $DataDir 'birdesk.env' } else { Join-Path $DataDir 'id_ed25519.pub' }
+                $Credentials = Join-Path $DataDir 'birdesk.env'
                 $Instructions = "Configurazione completata / Configuration completed.`r`nService: $ServiceName`r`nData: $DataDir`r`nURL: $LaunchUrl`r`nFirst administrator credentials (open as administrator): $Credentials`r`nChange the initial password and enroll MFA. Keep keys/configuration with backups.`r`nHTTPS ingress and firewall configuration are required before LAN/Internet use; see README.md.`r`nThe service has not been started by this configuration command.`r`n"
                 [IO.File]::WriteAllText((Join-Path $AppDir 'FIRST-ACCESS.txt'), $Instructions, $Utf8)
                 Write-Output "Configuration complete; service stopped. Read $(Join-Path $AppDir 'FIRST-ACCESS.txt')."

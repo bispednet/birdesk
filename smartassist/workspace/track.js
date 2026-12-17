@@ -151,6 +151,7 @@ window.addEventListener('birdesk:langchange', () => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
+  window.SmartAssistShop?.publicIdentity(document.getElementById('trackIdentity'));
   document.getElementById('trackingForm').addEventListener('submit', lookupTracking);
   document.getElementById('clearTracking').addEventListener('click', () => {
     lookupVersion++; activeLookup?.controller.abort(); activeLookup = null; lastTrackedData = null;

@@ -11,6 +11,206 @@ use sqlx::{sqlite::SqliteConnectOptions, sqlite::SqlitePoolOptions};
 use tempfile::tempdir;
 use tower::ServiceExt;
 
+const DEMO_LOGO: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+#[tokio::test]
+async fn anonymous_identity_lists_only_the_six_sign_in_fields_and_enforces_csp() {
+    let dir = tempdir().unwrap();
+    let state = build_state(StoreConfig::for_dir(
+        dir.path().to_path_buf(),
+        StoreMode::Standalone,
+        "127.0.0.1:8095".into(),
+        "http://127.0.0.1:8095".into(),
+        [67; 32],
+    ))
+    .await
+    .unwrap();
+    let core = state.smart.read().await.core.clone();
+    let app = build_router(state);
+    let request = |method, path| {
+        app.clone().oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let path = "/smartassist/api/identity";
+    let neutral = json!({
+        "name":"Laboratorio", "tagline":"", "logo_data_url":"",
+        "website_url":"", "terms_url":"", "support_url":""
+    });
+    assert_eq!(
+        body_json(request("GET", path).await.unwrap()).await,
+        neutral
+    );
+    let public = json!({
+        "name":"Demo", "tagline":"Test", "logo_data_url":DEMO_LOGO,
+        "website_url":"https://demo.example", "terms_url":"https://demo.example/terms",
+        "support_url":"https://demo.example/help"
+    });
+    let mut shop = public.clone();
+    shop.as_object_mut().unwrap().extend(
+        json!({
+            "address":"Hidden", "vat":"00000000001", "phone":"00000", "email":"demo@example.test",
+            "sms_text":"Hidden", "pickup_notice":"Hidden", "whatsapp_templates":{"parts":"Hidden"}
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    core.save_shop_config(
+        &smartassist_core::Principal {
+            id: "admin-demo".into(),
+            name: "Test".into(),
+            is_admin: true,
+        },
+        serde_json::from_value(shop).unwrap(),
+    )
+    .await
+    .unwrap();
+    let resp = request("GET", path).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(resp.headers()[header::REFERRER_POLICY], "no-referrer");
+    assert!(!resp.headers().contains_key(header::SET_COOKIE));
+    assert_eq!(body_json(resp).await, public);
+    let page = request("GET", "/smartassist/").await.unwrap();
+    assert!(page.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap()
+        .contains("img-src 'self' data:;"));
+    assert_eq!(
+        request("POST", path).await.unwrap().status(),
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    assert_eq!(
+        request("GET", "/smartassist/api/meta")
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    // Unknown or invalid legacy values cannot become active public links or image data.
+    sqlx::query("UPDATE shop_branding SET logo_data_url='invalid', website_url='file:///demo'")
+        .execute(core.pool())
+        .await
+        .unwrap();
+    let mut expected = public;
+    expected["logo_data_url"] = json!("");
+    expected["website_url"] = json!("");
+    assert_eq!(
+        body_json(request("GET", path).await.unwrap()).await,
+        expected
+    );
+}
+
+#[tokio::test]
+async fn branding_archive_keeps_explicit_values_and_only_inherits_legacy_for_same_vat() {
+    use smartassist_core::{Principal, ShopConfig};
+    use smartassist_store::archive::{export_bsa_bytes, import_bsa_bytes};
+
+    let src_dir = tempdir().unwrap();
+    let dest_dir = tempdir().unwrap();
+    let config = |dir: &tempfile::TempDir, key| {
+        StoreConfig::for_dir(
+            dir.path().to_path_buf(),
+            StoreMode::Standalone,
+            "127.0.0.1:8095".into(),
+            "http://127.0.0.1:8095".into(),
+            [key; 32],
+        )
+    };
+    let src = build_state(config(&src_dir, 65)).await.unwrap();
+    let dest = build_state(config(&dest_dir, 66)).await.unwrap();
+    let admin = Principal {
+        id: "manager-demo".into(),
+        name: "Test".into(),
+        is_admin: true,
+    };
+    let phrase = "synthetic archive";
+    let logo = DEMO_LOGO;
+    let mut shop = ShopConfig {
+        name: "Demo".into(),
+        vat: "IT00000000001".into(),
+        logo_data_url: Some(logo.to_string()),
+        website_url: Some("https://demo.example".to_string()),
+        terms_url: Some("https://demo.example/terms".to_string()),
+        support_url: Some("https://demo.example/download".to_string()),
+        pickup_notice: Some("Demo\nritiro".to_string()),
+        ..Default::default()
+    };
+    let source = src.smart.read().await.core.clone();
+    source.save_shop_config(&admin, shop.clone()).await.unwrap();
+    let archive = export_bsa_bytes(&src, phrase).await.unwrap();
+    import_bsa_bytes(&dest, phrase, &archive, false, &admin.id)
+        .await
+        .unwrap();
+    let read = || async { dest.smart.read().await.core.shop_config().await.unwrap() };
+    let restored = read().await;
+    assert_eq!(restored.logo_data_url, shop.logo_data_url);
+    assert_eq!(restored.website_url, shop.website_url);
+    assert_eq!(restored.terms_url, shop.terms_url);
+    assert_eq!(restored.support_url, shop.support_url);
+    assert_eq!(restored.pickup_notice, shop.pickup_notice);
+
+    // A restore must reject malformed data before the live archive is switched.
+    sqlx::query("UPDATE shop_branding SET logo_data_url='invalid'")
+        .execute(source.pool())
+        .await
+        .unwrap();
+    let invalid = export_bsa_bytes(&src, phrase).await.unwrap();
+    assert!(import_bsa_bytes(&dest, phrase, &invalid, false, &admin.id)
+        .await
+        .is_err());
+    assert_eq!(read().await.logo_data_url, shop.logo_data_url);
+    shop.logo_data_url = Some(String::new());
+    source.save_shop_config(&admin, shop.clone()).await.unwrap();
+    let empty = export_bsa_bytes(&src, phrase).await.unwrap();
+    import_bsa_bytes(&dest, phrase, &empty, false, &admin.id)
+        .await
+        .unwrap();
+    assert_eq!(read().await.logo_data_url.as_deref(), Some(""));
+
+    // Simulate older .bsa files, one from the same workshop and one from another.
+    sqlx::query("DROP TABLE shop_branding")
+        .execute(source.pool())
+        .await
+        .unwrap();
+    for (vat, expected) in [
+        ("00000000001", Some(logo)),
+        ("IT00000000002", None),
+        ("", None),
+    ] {
+        shop.logo_data_url = Some(logo.to_string());
+        if vat.is_empty() {
+            shop.vat.clear();
+        }
+        dest.smart
+            .read()
+            .await
+            .core
+            .save_shop_config(&admin, shop.clone())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE shop_config SET vat=?,name='Legacy'")
+            .bind(vat)
+            .execute(source.pool())
+            .await
+            .unwrap();
+        let legacy = export_bsa_bytes(&src, phrase).await.unwrap();
+        import_bsa_bytes(&dest, phrase, &legacy, false, &admin.id)
+            .await
+            .unwrap();
+        let imported = read().await;
+        assert_eq!(imported.name, "Legacy");
+        assert_eq!(imported.logo_data_url.as_deref(), expected);
+        assert_eq!(imported.terms_url.is_some(), expected.is_some());
+        assert_eq!(imported.pickup_notice.is_some(), expected.is_some());
+    }
+}
+
 async fn body_bytes(resp: axum::response::Response) -> Vec<u8> {
     resp.into_body()
         .collect()

@@ -55,6 +55,23 @@ function Sign-OwnFile([string]$Path) {
     Invoke-BirdeskSignFile $Path $Signer
 }
 
+# Store-only releases keep the server in a separate local directory, outside
+# the public three-product catalogue and outside the installed Store runtime.
+function Save-BirdeskStandaloneServer([string]$Staging, [string]$Output, $Artifact, [string]$Version, [string]$Mode) {
+    $Folder = Join-Path $Staging 'standalone-server'
+    $Source = Join-Path $Staging $Artifact.file
+    if ($Artifact.product -cne 'server' -or $Artifact.data_included -ne $false -or
+        $Artifact.signed -ne ($Mode -eq 'Production') -or
+        (Get-Hash $Source) -cne $Artifact.sha256) { throw 'Unexpected standalone server installer.' }
+    $null = New-Item -ItemType Directory -Path $Folder
+    [IO.File]::Move($Source, (Join-Path $Folder $Artifact.file))
+    $Utf8 = [Text.UTF8Encoding]::new($false)
+    [IO.File]::WriteAllText((Join-Path $Folder 'SHA256SUMS'), ($Artifact.sha256 + ' *' + $Artifact.file + "`n"), $Utf8)
+    $Record = @{source_version = $Version; artifacts = @($Artifact)}
+    [IO.File]::WriteAllText((Join-Path $Folder "artifacts-$Version-Server-$Mode.json"), ($Record | ConvertTo-Json -Depth 10), $Utf8)
+    [IO.Directory]::Move($Folder, (Join-Path $Output 'server'))
+}
+
 function Set-PackagedServiceHash([string]$ScriptPath, [string]$OriginalHash, [string]$PackagedHash) {
     # Pin the *exact* timestamped wrapper in this copy of the installer script.
     # Never change the upstream hash in source or accept a hash from an installed manifest.
@@ -246,13 +263,17 @@ try {
         exit 0
     }
     if ($Problems.Count) { throw ($Problems -join "`n") }
-    $Products = if ($Product -eq 'All') { @('store','server') } else { @($Product.ToLowerInvariant()) }
+    # Finish and verify BirdeskServer before embedding that exact installer.
+    $Products = if ($Product -eq 'Server') { @('server') } else { @('server','store') }
     $Suffix = if ($Mode -eq 'Development') { '-UNSIGNED-DEVELOPMENT' } else { '' }
     if ($DevelopmentLabel) { $Suffix = "-$DevelopmentLabel$Suffix" }
     $null = [IO.Directory]::CreateDirectory($Output)
     $OutputLock = [IO.File]::Open((Join-Path $Output '.package.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     $RecordPath = Join-Path $Output "artifacts-$Version-$Product-$Mode.json"
     if (Test-Path -LiteralPath $RecordPath) { throw 'Artifact record already exists; choose a fresh -Output directory.' }
+    if ($Product -eq 'Store' -and (Test-Path -LiteralPath (Join-Path $Output 'server'))) {
+        throw 'Separate server output already exists; choose a fresh -Output directory.'
+    }
     foreach ($Item in $Products) {
         $Name = if ($Item -eq 'store') { 'SmartAssist' } else { 'BirdeskServer' }
         foreach ($Path in @((Join-Path $Output "$Name-Setup-$Version-windows-x64$Suffix.exe"), (Join-Path $Output "runtime-$Item-$Version-windows-x64$Suffix"))) {
@@ -428,14 +449,31 @@ try {
         $Manifest.database_initialization = 'first-start'
         [IO.File]::WriteAllText((Join-Path $Payload 'runtime-manifest.json'), ($Manifest | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
         $InstallerSource = Join-Path $Repo "infra/deploy/windows/$Item.iss"
-        Invoke-Checked $Inno @("/DPayloadDir=$Payload", "/DSourceVersion=$Version", "/DWindowsVersion=$WindowsVersion", "/DOutputPath=$Staging", "/DBuildSuffix=$Suffix", $InstallerSource)
+        $InstallerArgs = @("/DPayloadDir=$Payload", "/DSourceVersion=$Version", "/DWindowsVersion=$WindowsVersion", "/DOutputPath=$Staging", "/DBuildSuffix=$Suffix")
+        if ($Item -eq 'store') {
+            $Server = $Artifacts[0]
+            $ServerSetup = Join-Path $Staging $Server.file
+            if ($Server.product -cne 'server' -or $Server.signed -ne ($Mode -eq 'Production') -or
+                (Get-Hash $ServerSetup) -cne $Server.sha256) { throw 'Invalid server installer before embedding.' }
+            $InstallerArgs += @("/DServerSetup=$ServerSetup", "/DServerHash=$($Server.sha256)")
+        }
+        Invoke-Checked $Inno ($InstallerArgs + $InstallerSource)
         $ProductName = if ($Item -eq 'store') { 'SmartAssist' } else { 'BirdeskServer' }
         $SetupName = "$ProductName-Setup-$Version-windows-x64$Suffix.exe"
         $Setup = Join-Path $Staging $SetupName
         if (-not (Test-Path -LiteralPath $Setup)) { throw 'Inno Setup did not produce the expected installer.' }
         Assert-BirdeskWindowsVersion $Setup $Version
         Sign-OwnFile $Setup
-        $Artifacts += @{file = $SetupName; sha256 = (Get-Hash $Setup); product = $Item; signed = ($Mode -eq 'Production'); data_included = $false; database_initialization = 'first-start'; windows_acceptance = 'pending'; production_released = $false}
+        $Artifact = @{file = $SetupName; sha256 = (Get-Hash $Setup); product = $Item; signed = ($Mode -eq 'Production'); data_included = $false; database_initialization = 'first-start'; windows_acceptance = 'pending'; production_released = $false}
+        if ($Item -eq 'store') {
+            if ((Get-Hash $ServerSetup) -cne $Server.sha256) { throw 'Server installer changed during packaging.' }
+            $Artifact.optional_server_sha256 = $Server.sha256
+        }
+        $Artifacts += $Artifact
+    }
+    if ($Product -eq 'Store') {
+        Save-BirdeskStandaloneServer $Staging $Output $Artifacts[0] $Version $Mode
+        $Artifacts = @($Artifacts[1])
     }
     $StagedRecord = Join-Path $Staging 'artifacts.json'
     [IO.File]::WriteAllText($StagedRecord, (@{source_version = $Version; artifacts = $Artifacts; dependencies = $BuildDependencies} | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))

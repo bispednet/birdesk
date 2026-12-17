@@ -22,6 +22,8 @@ pub use self::rendezvous_mediator::*;
 /// cbindgen:ignore
 pub mod common;
 pub mod birdesk_config;
+#[cfg(windows)]
+mod birdesk_relay;
 pub mod birdesk_policy;
 pub mod birdesk_events;
 #[cfg(all(windows, not(feature = "birdesk-lite")))]

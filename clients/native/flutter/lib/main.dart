@@ -1,5 +1,6 @@
 import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'birdesk/lite_page.dart';
+import 'birdesk/manual.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -536,6 +537,15 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                   if ((isDesktop && desktopType == DesktopType.main) ||
                       isWebDesktop) {
                     child = keyListenerBuilder(context, child);
+                  }
+                  // Embedded Technician still uses this main window. Remote
+                  // sessions have their own engine and keep their original F1.
+                  if (isDesktop) {
+                    child = ManualShortcut(
+                      window: desktopType,
+                      onOpen: () => DesktopTabPage.manualTopic().open(),
+                      child: child,
+                    );
                   }
                   if (isLinux) {
                     return buildVirtualWindowFrame(context, child);

@@ -1,6 +1,16 @@
 # SmartAssist per il negozio
 
-Questa guida include le novità della RC28 in sviluppo. Sulle versioni precedenti alcuni comandi possono mancare.
+[Manuale illustrato](https://rd.bisped.net/manuale/) · [PDF italiano RC28](https://rd.bisped.net/manuale/SmartAssist-Birdesk-RC28.pdf?v=cabaee3f48) · [English manual](https://rd.bisped.net/manual/)
+
+## Aprire la guida mentre lavori
+
+Per personalizzare l’insegna, il logo delle ricevute e i collegamenti del negozio, consulta la [configurazione per il laboratorio](RETAIL.md#personalizzare-lintestazione) nei sorgenti successivi alla RC28.
+
+Nelle versioni successive alla RC28 premi **F1** oppure scegli **Aiuto → Manuale** nell’app Windows. Se usi SmartAssist nel browser, trovi **Aiuto** accanto a **Esci**. La guida si apre sulla funzione in uso, nella lingua del gestionale. La scheda su cui stavi lavorando rimane aperta.
+
+Per esempio, durante la riconsegna seleziona il campo del pagamento Epson e premi **F1** per leggere [come indicare il pagamento](https://rd.bisped.net/manuale/#cash-payment). Per consultare un altro argomento usa **Cerca** nel manuale.
+
+Se usi ancora la RC28, apri **Manuale** su [rd.bisped.net](https://rd.bisped.net/manuale/). Per lavorare senza rete, scarica prima il **PDF** dalla barra della guida.
 
 Per una nuova installazione scegli **SmartAssist** nella [pagina dei download per Windows](https://rd.bisped.net/#downloads). Include Birdesk Technician. Se l’archivio esiste già, [aggiorna il PC che lo ospita](#aggiornare-smartassist-sul-pc-del-negozio) oppure [collega la nuova postazione in rete](#scegliere-la-postazione).
 
@@ -337,7 +347,7 @@ Questa barra appartiene all’app **SmartAssist Desktop**. Chi lavora nel browse
 | **Gestionale** | **Interventi**, **Clienti**, **Teleassistenza**, **Report laboratorio**. |
 | **Opzioni** | Apre le [sezioni consentite al tuo account](#opzioni). |
 | **Servizio** | **Stato e Gestione Servizio**, **Riavvia servizio SmartAssist**, **Apri cartella dati**. La finestra di gestione mostra stato, modalità, indirizzo e cartella. Permette di aggiornare lo stato, avviare, fermare o riavviare il servizio. |
-| **Aiuto** | **Informazioni su SmartAssist** mostra la versione. **Verifica aggiornamenti** cerca una versione firmata e permette di scaricarla direttamente dal gestionale. |
+| **Aiuto** | **Manuale** apre la guida contestuale. **Informazioni su SmartAssist** mostra la versione. **Verifica aggiornamenti** cerca una versione firmata e permette di scaricarla direttamente dal gestionale. |
 
 Arrestare o riavviare il servizio SmartAssist interrompe il lavoro di tutte le postazioni LAN. Prima di confermare, avvisa i colleghi e fai salvare le schede aperte. Windows può chiedere l’autorizzazione. I collegamenti remoti usano il servizio separato di Birdesk.
 

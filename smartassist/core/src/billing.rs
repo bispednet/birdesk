@@ -253,7 +253,9 @@ impl SmartAssist {
         let id = uuid::Uuid::new_v4().to_string();
         let created_at = now();
         let shop = self.shop_config().await?;
-        let mut xml=String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EasyfattDocuments AppVersion=\"2\" Creator=\"birdesk bisped remote desktop\" CreatorUrl=\"https://bisped.net\"><Company>");
+        let mut xml = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EasyfattDocuments AppVersion=\"2\" Creator=\"SmartAssist\"><Company>",
+        );
         tag(&mut xml, "Name", &shop.name);
         tag(&mut xml, "Address", &shop.address);
         tag(&mut xml, "VatCode", &shop.vat);

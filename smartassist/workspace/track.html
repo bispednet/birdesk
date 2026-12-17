@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
-  <title>Tracciamento Riparazione - birdesk · bisped</title>
+  <title>Tracciamento Riparazione - SmartAssist</title>
   <link rel="stylesheet" href="/smartassist/style.css">
   <link rel="icon" type="image/svg+xml" href="/smartassist/assets/smartassist-icon.svg">
   <link rel="apple-touch-icon" href="/smartassist/assets/smartassist-icon-192.png">
@@ -17,11 +17,11 @@
 <body>
 
   <header class="navbar track-navbar">
-    <div class="brand">
+    <div class="brand" id="trackIdentity">
       <img src="/smartassist/assets/smartassist-icon.svg" width="40" height="40" alt="SmartAssist">
       <div class="brand-info">
-        <h1 data-i18n="trk_head">Portale Tracciamento Riparazioni</h1>
-        <p>birdesk · bisped Online Tracking</p>
+        <h1 data-i18n="trk_head">Stato riparazione</h1>
+        <p data-shop-name>SmartAssist</p>
       </div>
     </div>
     <div class="workspace-account">
@@ -40,7 +40,7 @@
   <div class="track-container">
     <div class="track-card">
       <div style="text-align: center; margin-bottom: 2rem;">
-        <h2 data-i18n="trk_title" style="font-size: 1.4rem; font-weight: 800; margin-bottom: 0.5rem;">Verifica lo Stato del Tuo Dispositivo</h2>
+        <h2 data-i18n="trk_title" style="font-size: 1.4rem; font-weight: 800; margin-bottom: 0.5rem;">Verifica lo stato del dispositivo</h2>
         <p data-i18n="trk_lead" style="color: var(--text-secondary); font-size: 0.9rem;">
           Inserisci il codice completo che trovi sotto il codice a barre della ricevuta.
         </p>
@@ -121,6 +121,7 @@
     </div>
   </div>
 
+  <script src="/smartassist/shop-brand.js" defer></script>
   <script src="/smartassist/track.js" defer></script>
 </body>
 </html>

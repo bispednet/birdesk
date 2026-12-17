@@ -26,6 +26,36 @@ dagli operatori. Non impostare variabili `BIRDESK_*` a livello macchina: avrebbe
 precedenza sulla configurazione privata, quindi il gestore rifiuta configurazione
 e avvio quando le rileva.
 
+### Server di teleassistenza facoltativo
+
+Per continuare a usare i server già configurati lascia la casella deselezionata.
+
+1. **Stesso PC**. Alla fine di una nuova installazione interattiva di SmartAssist
+   seleziona **Configura anche il server di teleassistenza su questo PC**.
+   Si apre un secondo setup limitato al relay. La scelta non appare durante
+   gli aggiornamenti, in modalità silenziosa o se esistono un server o dati conservati.
+2. **Server dedicato**. Apri **BirdeskServer-Setup** direttamente sul server e
+   lascia selezionato **Solo teleassistenza (ID e relay)**. Non serve installare
+   SmartAssist, creare un account o trasferire l'archivio del negozio.
+3. Indica il DNS o IPv4 raggiungibile dai client, senza protocollo o porta.
+   Il setup non apre il firewall. Il nuovo servizio ha avvio manuale anche al
+   riavvio di Windows. Una volta verificata la rete puoi scegliere **Avvia il
+   servizio adesso** o avviarlo in seguito dal gestore amministrativo.
+4. Seleziona **Mostra il profilo per Lite e Technician** alla fine del setup
+   o nel menu Start di Birdesk Server. Copia soltanto il file pubblico
+   **Birdesk-Server.birdesk.json** dalla cartella del programma sui PC autorizzati.
+   Contiene i due indirizzi e la chiave pubblica. Distribuiscilo tramite un
+   canale verificato e conserva la directory privata del relay sul server.
+5. Apri **Birdesk-Server.public-key.sha256.txt** sul server. Contiene l'impronta
+   SHA-256 dei 32 byte della chiave pubblica decodificata. Comunicala separatamente
+   all'operatore. Prima di importare il profilo verifica che i 64 caratteri
+   coincidano con quelli mostrati da Birdesk. In caso di differenze annulla.
+
+Aggiorna o rimuovi il server con la sua voce separata in Windows. Un aggiornamento
+di SmartAssist lascia intatto Birdesk Server. La disinstallazione del server
+conserva l'identità in ProgramData e rimuove il profilo pubblico e l'impronta
+da Program Files.
+
 ### Prima installazione
 
 Il setup SmartAssist della suite Windows dalla rc.10 comprende Birdesk Technician.
@@ -66,13 +96,13 @@ Prima di aggiornare chiudere entrambi i programmi dopo aver concluso le sessioni
    Aprire il collegamento sulla macchina
    che ospita i dati. Al primo accesso seguire la procedura guidata per creare
    l'amministratore e configurare il negozio. Su un PC condiviso lasciare
-   disattivato l'accesso automatico. Per il server Birdesk consultare invece
+   disattivato l'accesso automatico. Solo per il server completo consultare
    `FIRST-ACCESS.txt`. Completare il secondo fattore se richiesto e conservare
    separatamente i codici di recupero.
 6. Il servizio viene registrato solo dopo preparazione/importazione riuscita. La
    casella finale consente di avviarlo. Per LAN/server e inizialmente deselezionata:
-   completare prima HTTPS e firewall. Il servizio ha avvio automatico ritardato;
-   una volta installato potra partire al riavvio del computer. L'avvio dal gestore
+   completare prima i controlli di rete. SmartAssist e il server completo hanno
+   avvio automatico ritardato. Il nuovo relay ha avvio manuale. L'avvio dal gestore
    verifica anche `/readyz` o le porte locali relay; se fallisce, ferma il servizio
    e mostra un errore.
 
@@ -164,6 +194,9 @@ Usare una Developer PowerShell x64 di VS2022 aperta come utente standard.
 `-Product` accetta `All`, `Store`, `Server`; `-Jobs` limita la parallelizzazione.
 L'output predefinito e `dist\windows`, con setup, runtime verificabili e manifest
 SHA-256. Le build Development portano il suffisso `UNSIGNED-DEVELOPMENT`.
+Con **-Product Store** la build crea prima il setup server e ne incorpora una
+copia identica, vincolata al suo SHA-256. La cartella **server** dell'output
+contiene il setup separato e le impronte. I download coordinati rimangono tre.
 Production accetta Azure Artifact Signing, certificato Windows o PFX. Vedi
 [BUILD.md](../../../docs/BUILD.md). I compilatori non ricevono le variabili
 di firma. La build verifica sempre l’hash ufficiale di WinSW prima di copiarlo.
@@ -187,14 +220,33 @@ and LAN profiles; the server supports monolith or relay. Native x64 only. Progra
 use fixed Program Files directories; private persistent data uses the ProgramData
 locations in the table above. No development tools are required on the shop PC.
 
-The interactive setup optionally imports the separate private data ZIP **before
+For remote support on the same PC, select **Set up the remote support server
+on this PC too** at the end of a new interactive SmartAssist installation.
+This option is off by default and unavailable during upgrades, silent setup
+or when server data is present. For a dedicated host, run **BirdeskServer-Setup**
+separately. Keep **Remote support only (ID and relay)** selected. Enter the DNS
+name or IPv4 address that clients can reach, without a scheme or port.
+
+The relay needs no shop archive or operator account. It starts manually.
+Choose **Start the service now** only after reviewing network access. Use
+**Show the profile for Lite and Technician** on the last page or in Start.
+Distribute only **Birdesk-Server.birdesk.json** from the program directory
+to authorised PCs through a trusted channel. Keep the private server identity
+in ProgramData. Open **Birdesk-Server.public-key.sha256.txt** on the server.
+This SHA-256 fingerprint covers the 32 decoded public key bytes. Communicate it
+separately and check all 64 characters against the Birdesk import prompt.
+Cancel on any mismatch. Update and uninstall Birdesk Server separately from
+SmartAssist. Uninstall removes the profile and fingerprint from Program Files
+and retains the server identity in ProgramData.
+
+The interactive workspace setup optionally imports the separate private data ZIP **before
 first initialization/start**, validates its exact members, size and SHA-256, runs
 the Rust migration and verifies row counts. Existing databases/keys are never
 overwritten. Failed preparation stays private and cannot become the service data
 directory. For SmartAssist, start the service and open SmartAssist.exe on
 the host. The Windows application uses WebView2. Complete the first-run wizard
 to set up the shop and administrator. Leave automatic sign-in off on shared PCs.
-For Birdesk Server follow FIRST-ACCESS.txt. Complete MFA if prompted.
+For the full server follow FIRST-ACCESS.txt. Complete MFA if prompted.
 
 The coordinated Windows Store setup includes Birdesk Technician from rc.10.
 Open Remote Support for the console, then return to SmartAssist or detach the
@@ -206,7 +258,7 @@ on loopback8095; monolith HTTP on loopback8090. Configure native HTTPS ingress
 before LAN/Internet use, keep native identity21114 private, proxy WebSocket routes
 as described above and block internal API routes. Remote transport uses
 TCP21115–21117 and UDP21116. Installer Start checks readiness, not full remote-client
-acceptance. The registered service uses delayed automatic startup at reboot.
+acceptance. Only Store and the full server use delayed automatic startup by default.
 
 Run the documented `manage-native.ps1` commands in elevated PowerShell. Upgrades
 stop the service and preserve data; uninstallation preserves all ProgramData.

@@ -17,7 +17,7 @@ function checkWindowsMenus() {
     FILE_NEW_INTAKE: 'openWizard', FILE_PRINT: 'smartassist-print-receipt', FILE_RELOAD: 'Reload(',
     FILE_LOGOUT: 'window.BirdeskAuth.logout()', FILE_EXIT: 'WM_CLOSE',
     SVC_MANAGER: 'ShowServiceDialog', SVC_RESTART: 'Restart',
-    SVC_DATADIR: 'dataDir', HELP_UPDATES: 'updater::check(true)', HELP_ABOUT: 'MessageBoxW',
+    SVC_DATADIR: 'dataDir', HELP_MANUAL: 'manual::open()', HELP_UPDATES: 'updater::check(true)', HELP_ABOUT: 'MessageBoxW',
   };
   for (const name of views) actions['VIEW_' + name.toUpperCase()] = "switchView('" + name + "')";
   for (const name of tabs) actions['OPT_' + name.toUpperCase()] = "openOptionsTab('" + name + "')";
@@ -90,7 +90,12 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       window.chrome ??= {};
       window.chrome.webview = new EventTarget();
       window.a4Jobs = [];
+      window.helpRequests = [];
       window.chrome.webview.postMessage = raw => {
+        if (typeof raw === 'string' && raw.startsWith('smartassist:help:')) {
+          window.helpRequests.push(raw);
+          return;
+        }
         if (typeof raw === 'string' && raw.startsWith('smartassist-wa:')) {
           const [,action,id] = raw.split(':');
           assert.equal(action, 'status');
@@ -311,6 +316,10 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       assert.equal(await field('optQuickPrint').isChecked(), false);
       await field('optQuickPrint').check();
       await field('optA4Printer').waitFor();
+      assert.equal(await field('helpButton').isVisible(), false);
+      await field('optA4Printer').focus();
+      await page.keyboard.press('F1');
+      assert.deepEqual(await page.evaluate(() => window.helpRequests), ['smartassist:help:it:printer']);
       assert.equal(await field('optA4Printer').inputValue(), '');
       await field('optA4Printer').selectOption('Lab: A4 & copie');
       await page.reload();

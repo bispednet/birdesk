@@ -93,6 +93,28 @@ class DownloadHTTPTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_illustrated_manual_matches_static_html(self) -> None:
+        for folder, lang in (("manuale", "it"), ("manual", "en")):
+            status, _, page = self.request(folder + "/")
+            self.assertEqual(status, 200)
+            self.assertEqual(page, (MODULE / "public" / folder / "index.html").read_bytes())
+            self.assertIn(f'<html lang="{lang}">'.encode(), page)
+            for topic in ("team", "lab-status", "cash-payment", "rd-lite", "rd-link", "backups"):
+                self.assertIn(f'<article id="{topic}"'.encode(), page)
+                self.assertIn(f'/{topic}-{lang}.webp'.encode(), page)
+            self.assertEqual(page.count(b"<article "), page.count(b"<figure>"))
+
+    def test_italian_manual_download(self) -> None:
+        pdf = "manuale/SmartAssist-Birdesk-RC28.pdf?v=cabaee3f48"
+        for home, folder in (("?lang=it", "manuale"), ("?lang=en", "manual")):
+            self.assertIn(f'href="{pdf}" type="application/pdf" download'.encode(), self.request(home)[2])
+            self.assertIn(f'href="../{pdf}" type="application/pdf" download'.encode(), self.request(folder + "/")[2])
+        status, headers, body = self.request(pdf)
+        self.assertEqual(status, 200)
+        self.assertIn("application/pdf", headers["Content-Type"])
+        self.assertEqual(pdf.split("?v=")[1], hashlib.sha256(body).hexdigest()[:10])
+        self.assertTrue(body.startswith(b"%PDF-") and body.rstrip().endswith(b"%%EOF"))
+
     def test_listing_italian_and_english_local_only(self) -> None:
         status, headers, body = self.request()
         self.assertEqual(status, 200)
@@ -107,8 +129,8 @@ class DownloadHTTPTests(unittest.TestCase):
         self.assertIn('id="downloads"', text)
         self.assertIn('id="prodotto"', text)
         self.assertIn('solo al tecnico che hai contattato', text)
-        self.assertIn("docs/BIRDESK-WINDOWS.md", text)
-        self.assertIn("docs/MANUALE.md", text)
+        self.assertIn('href="manuale/#rd-lite"', text)
+        self.assertIn('href="manuale/">Manuale</a>', text)
         self.assertIn("birdesk-wordmark.svg", text)
         self.assertIn("birdesk-wordmark-dark.svg", text)
         self.assertIn("theme-btn theme-to-dark", text)
@@ -136,6 +158,8 @@ class DownloadHTTPTests(unittest.TestCase):
         _, _, english = self.request("index.php?lang=en")
         self.assertIn(b'<html lang="en">', english)
         self.assertIn(b"Download Birdesk Lite", english)
+        self.assertIn(b'href="manual/#rd-lite"', english)
+        self.assertIn(b'href="manual/">Manual</a>', english)
         self.assertEqual(english.count(b"VAT ID IT01560250498"), 1)
         self.assertIn(b"only with the technician you contacted", english)
         _, _, css_body = self.request("assets/styles.css")

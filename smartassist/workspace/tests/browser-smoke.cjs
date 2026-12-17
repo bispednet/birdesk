@@ -189,6 +189,7 @@ const server = http.createServer(async(req,res)=>{
   }
   if(p==='/birdesk/v1/track')return json(res,ticket(1));
   if(p==='/birdesk/v1/track/comments')return json(res,{ok:true});
+  if(p==='/smartassist/api/identity' && req.method==='GET')return json(res,{name:''});
   if(p.startsWith('/birdesk/')||p.startsWith('/smartassist/api/'))return json(res,{error:'fixture_route_missing'},404);
   let file;
   if(p.startsWith('/smartassist/assets/')){
@@ -825,6 +826,8 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
   await require('./customer-devices-browser.cjs')({context,base,check});
   await require('./access-browser.cjs')({context,base,check});
   await require('./options-browser.cjs')({context,base,check});
+  await require('./help-browser.cjs')({context,base,check});
+  await require('./shop-brand-browser.cjs')({context,base,check});
   await require('./backups-browser.cjs')({context,base,check});
   await check('duplicate intake submits create exactly one ticket and preserve drafts on language changes',async()=>{
    await page.locator('[data-bind-click="0"]').click();await page.locator('#wzName').fill('Browser fixture');await page.locator('#wzMobile').fill('00000000');
@@ -939,7 +942,9 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
    assert.ok(await page.locator('#accountLogout').isVisible());
    await page.locator('#accountSecurity').click();
    assert.ok(await page.locator('#enrollMfa').isVisible());
-   assert.ok(await page.locator('[data-view="repairs"]').isDisabled());assert.equal(requests.slice(before).filter(r=>r.path.startsWith('/smartassist/api/')||r.path.startsWith('/birdesk/v2/')).length,0);
+   assert.ok(await page.locator('[data-view="repairs"]').isDisabled());
+   const calls=requests.slice(before).filter(r=>r.path.startsWith('/smartassist/api/')||r.path.startsWith('/birdesk/v2/'));
+   assert.ok(calls.every(r=>r.path==='/smartassist/api/identity' && r.method==='GET' && !r.query));
    await page.locator('#enrollMfa').click();await page.locator('#confirmMfaCode').fill('123456');await page.locator('#confirmMfaForm button').click();await page.locator('#mfaDone').waitFor();assert.equal(await page.locator('.recovery-codes code').count(),8);await page.locator('#mfaDone').click();session='';
   });
   await check('repair tracking uses POST, prevents duplicate lookups, and supports clearing private details',async()=>{

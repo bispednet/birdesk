@@ -61,6 +61,7 @@ function suspendSmartAssist() {
   repairAlertCounts = {};
   document.getElementById('stateFilter').value = '';
   allRepairs = []; currentRepair = null; meta = { shop: {}, states: [], suggestions: {} };
+  SmartAssistShop.render({});
   renderRepairAlerts();
   resetRepairsPagination();
 }
@@ -96,10 +97,7 @@ async function initializeSmartAssist() {
     window.addEventListener('birdesk:langchange', () => {
       if (!BirdeskAuth.authenticated || BirdeskAuth.capabilities?.mfa_enrollment_required) return;
       populateRepairStates();
-      if (meta.shop?.name) {
-        document.getElementById('shopTaglineHeader').textContent =
-          meta.shop.tagline || saTr('shop_tagline_default', 'Laboratorio Assistenza e Riparazioni');
-      }
+      SmartAssistShop.render(meta.shop || {});
       setCustomerType(currentCustomerType);
       renderRepairsTable(allRepairs);
       renderRepairsPagination(allRepairs.length);
@@ -150,13 +148,7 @@ async function loadMetadata() {
     if (typeof meta.multi_technician === 'boolean') legacyAssignment = false;
     renderRepairScope();
 
-    if (meta.shop && meta.shop.name) {
-      document.getElementById('shopNameHeader').textContent = meta.shop.name;
-      document.getElementById('shopTaglineHeader').textContent = meta.shop.tagline || saTr('shop_tagline_default', 'Laboratorio Assistenza e Riparazioni');
-      document.title = meta.shop.name + ' — SmartAssist';
-    } else {
-      document.title = 'SmartAssist — Gestionale';
-    }
+    SmartAssistShop.render(meta.shop || {});
 
     populateRepairStates();
     if (wasTeam !== multiTechnician() || JSON.stringify(previous) !== JSON.stringify(meta.operators)) {
@@ -1172,7 +1164,8 @@ async function openDoubleReceipt(repairId, previewOnly = false) {
     const unlock = !hideCredentials && r.pin ? escapeHtml(r.pin) :
       (r.pin_present || r.pin) ? (en ? 'See ticket for PIN' : 'Consulta il PIN in scheda') :
         (en ? 'No PIN recorded' : 'Nessun PIN registrato');
-    const logo = '<img class="doc-logo" src="/smartassist/assets/bisped-original.svg" alt="BISP&amp;D" width="439" height="97">';
+    const brand = SmartAssistShop.receipt(shop,en);
+    const logo = brand.image;
     const ticket = `${en ? 'Ticket' : 'Scheda'} #${escapeHtml(String(r.number))}/${escapeHtml(String(r.year))}`;
     const date = escapeHtml(String(r.created_at || '').slice(0, 10).replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1'));
     const type = r.customer_type === 'Azienda' ? (en ? 'Business' : 'Azienda') : (en ? 'Private' : 'Privato');
@@ -1180,10 +1173,6 @@ async function openDoubleReceipt(repairId, previewOnly = false) {
     const barcode = generateBarcodeSVG(code);
     const money = n => BirdeskCore.money(Math.round(Number(n || 0) * 100));
     const due = Math.round(Number(r.total_amount || 0) * 100) - Math.round(Number(r.advance_amount || 0) * 100);
-    const terms = en
-      ? '<strong>120 days</strong> after the ready-for-collection notice and following a final reminder on day 90, the workshop will begin the procedures permitted by law for the disposal of <strong>unrepaired and uncollected</strong> items. Disposal requires the owner’s authorisation or another legal basis. Agreed charges remain payable. Terms at'
-      : 'Trascorsi <strong>120 giorni</strong> dalla comunicazione di disponibilità al ritiro, previo ultimo sollecito al 90° giorno, il laboratorio avvierà le procedure consentite dalla legge per la dismissione dei beni <strong>non riparati e non ritirati</strong>. Smaltimento solo con autorizzazione del proprietario o altro titolo di legge. Restano dovuti i corrispettivi pattuiti. Condizioni su';
-    const termsLink = 'bisped.net/ritiro';
     const ticketHeader = `<div class="doc-number">
       <div class="doc-ticket">${ticket}</div>
       <div class="doc-date">${en ? 'Checked in' : 'Accettato il'} ${date} · ${type}</div>
@@ -1200,10 +1189,10 @@ async function openDoubleReceipt(repairId, previewOnly = false) {
     </div>`;
     document.getElementById('doubleReceiptContent').innerHTML = `
       <section class="receipt-half receipt-lab">
-        <div class="doc-header">
+        <div class="doc-header${logo ? '' : ' doc-text-only'}">
           ${logo}
           <div class="doc-head-left">
-            <div class="doc-title">${en ? 'Workshop' : 'Laboratorio'}</div>
+            <div class="doc-title">${text(shop.name || 'SmartAssist')}</div>
             <div class="doc-subtitle">${en ? 'Bench sheet · Keep with the device' : 'Scheda tecnica da allegare all’apparato'}</div>
           </div>
           ${ticketHeader}
@@ -1244,15 +1233,16 @@ async function openDoubleReceipt(repairId, previewOnly = false) {
       </section>
       <div class="cut-line" aria-hidden="true"><span>✂ ${en ? 'Customer copy' : 'Copia cliente'}</span></div>
       <section class="receipt-half receipt-customer">
-        <div class="doc-header">
+        <div class="doc-header${logo ? '' : ' doc-text-only'}">
           ${logo}
           <div class="doc-head-left">
-            <div class="doc-shop">${text(shop.name || 'BISP&D', true)}</div>
+            <div class="doc-shop">${text(shop.name || 'SmartAssist', true)}</div>
             ${shop.address ? `<div class="doc-single">${text(shop.address, true)}</div>` : ''}
             <div class="doc-single">${[
               shop.vat && `${en ? 'VAT' : 'P. IVA'} ${text(shop.vat, true)}`,
               shop.phone && `${en ? 'Phone' : 'Tel.'} ${text(shop.phone, true)}`
             ].filter(Boolean).join(' · ')}</div>
+            <div class="doc-single">${[shop.email, brand.site].filter(Boolean).map(v=>text(v,true)).join(' · ')}</div>
           </div>
           <div class="doc-customer-ticket">
             <div class="doc-label">${en ? 'Intake receipt' : 'Ricevuta di accettazione'}</div>
@@ -1276,7 +1266,7 @@ async function openDoubleReceipt(repairId, previewOnly = false) {
           ${device(true)}
         </div>
         ${issue(true)}
-        <div class="doc-terms">${terms} <a href="https://${termsLink}" target="_blank" rel="noopener noreferrer">${termsLink}</a></div>
+        <div class="doc-terms">${brand.notice}</div>
       </section>`;
     if (window.SmartAssistPrint) window.SmartAssistPrint.show(previewOnly);
     else openModal('doubleReceiptModal');
@@ -1857,6 +1847,7 @@ async function openWhatsAppModal(repairId, expectReady = false, preview = false)
       MODEL: r.model || saDeviceName(r),
       DUE: Math.max(0, (r.total_amount || 0) - (r.advance_amount || 0))
         .toLocaleString(en ? 'en-GB' : 'it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }),
+      ...SmartAssistShop.links(meta.shop),
       SHOP: (meta.shop.name || '').trim()
     };
     const pickupTemplate = en

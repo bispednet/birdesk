@@ -1,5 +1,12 @@
 # Changelog della distribuzione birdesk
 
+## Birdesk e SmartAssist 2.0.0-rc.29 — 2026-12-17
+
+- **Aiuto** e **F1** aprono il manuale alla sezione relativa alla schermata in uso.
+- In **Opzioni → Laboratorio** puoi personalizzare logo, sito, assistenza, condizioni e avviso di ritiro. L’intestazione segue il laboratorio anche sul portale e sulle ricevute A4.
+- Il server di teleassistenza è facoltativo. Puoi installarlo al termine della prima configurazione di SmartAssist oppure separatamente su un PC dedicato. [Configurazione e profilo dei client](docs/RETAIL.md).
+- Lite e Technician accettano un profilo di rete gestito dall’amministratore. Preferiti e computer recenti restano separati per rete. Al cambio di rete verifica gli ID associati ai clienti in SmartAssist.
+
 ## Birdesk e SmartAssist 2.0.0-rc.28 — 2026-12-17
 
 - **Opzioni** separa le preferenze personali da quelle del negozio. In **Laboratorio** l’amministratore può attivare o disattivare **Gestione multi-tecnico**. Finché non sceglie, SmartAssist la attiva con almeno due utenti abilitati.

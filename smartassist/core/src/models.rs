@@ -18,6 +18,18 @@ pub struct ShopConfig {
     pub phone: String,
     pub email: String,
     pub sms_text: String,
+    // Omitted fields and null leave each setting untouched. An empty string
+    // explicitly clears it, even on a shop with historical branding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo_data_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub website_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub support_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terms_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pickup_notice: Option<String>,
     // Omission means a legacy client did not edit the event templates.
     // An explicitly empty map restores all built-in messages.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,7 +73,8 @@ fn validate_template(event: &str, body: &str) -> crate::Result<()> {
     while let Some((prefix, placeholder)) = rest.split_once('[') {
         let (token, tail) = placeholder.split_once(']').ok_or_else(invalid)?;
         let allowed = match token {
-            "NOME" | "SHOP" | "MODEL" | "ID_RPR_NO" => true,
+            "NOME" | "SHOP" | "MODEL" | "ID_RPR_NO" | "PHONE" | "EMAIL" | "WEBSITE" | "SUPPORT"
+            | "TERMS" => true,
             "QUOTE" => event == "estimate",
             "DATE" => event == "appointment",
             "DUE" => !matches!(event, "estimate" | "parts" | "update"),
@@ -105,7 +118,9 @@ mod shop_template_tests {
                 "appointment" => "[DATE]",
                 _ => "",
             };
-            let base = format!("[NOME] [SHOP] [MODEL] [ID_RPR_NO] {required}");
+            let base = format!(
+                "[NOME] [SHOP] [MODEL] [ID_RPR_NO] [PHONE] [EMAIL] [WEBSITE] [SUPPORT] [TERMS] {required}"
+            );
             assert!(validate_template(event, &base).is_ok());
             assert!(validate_template(event, "  \n").is_ok());
             for (token, allowed) in [

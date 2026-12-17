@@ -5,6 +5,7 @@ const RUNTIME_FILES: &[&str] = &[
     "index.html",
     "track.html",
     "app.js",
+    "shop-brand.js",
     "receipt-print.js",
     "auth.js",
     "backups.js",

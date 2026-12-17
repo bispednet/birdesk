@@ -472,6 +472,10 @@ impl Client {
         }
 
         let other_server = interface.get_lch().read().unwrap().other_server.clone();
+        #[cfg(windows)]
+        if other_server.is_some() && crate::birdesk_relay::current().is_some() {
+            bail!("Use a numeric ID on the configured Birdesk network");
+        }
         let (peer, other_server, key, token) = if let Some((a, b, c)) = other_server.as_ref() {
             (a.as_ref(), b.as_ref(), c.as_ref(), "")
         } else {

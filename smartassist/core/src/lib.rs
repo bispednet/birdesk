@@ -3,6 +3,7 @@
 mod alerts;
 mod api;
 mod billing;
+mod branding;
 mod checkout;
 mod crypto;
 mod epson;

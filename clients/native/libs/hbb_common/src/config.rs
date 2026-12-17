@@ -1802,6 +1802,20 @@ impl Config {
 }
 
 const PEERS: &str = "peers";
+
+// Two independent rendezvous servers can issue the same numeric ID.
+// Load saved peers only within the active deployment. The original, unscoped
+// directory is left intact for clients using their packaged network.
+static BIRDESK_PEER_SCOPE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn set_birdesk_peer_scope(fingerprint: &str) {
+    assert!(fingerprint.len() == 64 && fingerprint.bytes().all(|c| c.is_ascii_hexdigit()));
+    let _ = BIRDESK_PEER_SCOPE.set(format!("peers-{fingerprint}"));
+}
+
+fn peer_folder() -> &'static str {
+    BIRDESK_PEER_SCOPE.get().map(String::as_str).unwrap_or(PEERS)
+}
 static PEER_CONFIG_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 impl PeerConfig {
@@ -1910,11 +1924,11 @@ impl PeerConfig {
             } else {
                 id.to_string()
             };
-            path = [PEERS, id_encoded.as_str()].iter().collect();
+            path = [peer_folder(), id_encoded.as_str()].iter().collect();
         } else {
             log::warn!("Regex create failed: {:?}", forbidden_paths.err());
             // fallback for failing to create this regex.
-            path = [PEERS, id.replace(":", "_").as_str()].iter().collect();
+            path = [peer_folder(), id.replace(":", "_").as_str()].iter().collect();
         }
         Config::with_extension(Config::path(path))
     }
@@ -1928,7 +1942,7 @@ impl PeerConfig {
     pub fn get_vec_id_modified_time_path(
         id_filters: &Option<Vec<String>>,
     ) -> Vec<(String, SystemTime, PathBuf)> {
-        if let Ok(peers) = Config::path(PEERS).read_dir() {
+        if let Ok(peers) = Config::path(peer_folder()).read_dir() {
             let mut vec_id_modified_time_path = peers
                 .into_iter()
                 .filter_map(|res| match res {
@@ -2264,6 +2278,12 @@ serde_field_bool!(
 );
 
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
+struct RelayHistory {
+    remote_id: String,
+    fav: Vec<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize, Clone)]
 pub struct LocalConfig {
     #[serde(default, deserialize_with = "deserialize_string")]
     remote_id: String, // latest used one
@@ -2273,11 +2293,30 @@ pub struct LocalConfig {
     size: Size,
     #[serde(default, deserialize_with = "deserialize_vec_string")]
     pub fav: Vec<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    relay_history: HashMap<String, RelayHistory>,
     #[serde(default, deserialize_with = "deserialize_hashmap_string_string")]
     options: HashMap<String, String>,
     // Various data for flutter ui
     #[serde(default, deserialize_with = "deserialize_hashmap_string_string")]
     ui_flutter: HashMap<String, String>,
+}
+
+#[test]
+fn birdesk_favourites_and_last_id_stay_with_their_network() {
+    let mut c: LocalConfig = toml::from_str("remote_id = '112233'\nfav = ['223344']").unwrap();
+    let a = "peers-a".to_owned();
+    let b = "peers-b".to_owned();
+    assert_eq!(c.peer_history(Some(&a)), ("", &[] as &[String]));
+    let (last, favourites) = c.peer_history_mut(Some(&a));
+    *last = "445566".into();
+    favourites.push("556677".into());
+    let c: LocalConfig = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+    assert_eq!(c.peer_history(Some(&b)), ("", &[] as &[String]));
+    assert_eq!(c.peer_history(Some(&a)).0, "445566");
+    assert_eq!(c.peer_history(Some(&a)).1, ["556677"]);
+    assert_eq!(c.peer_history(None).0, "112233");
+    assert_eq!(c.peer_history(None).1, ["223344"]);
 }
 
 impl LocalConfig {
@@ -2313,30 +2352,53 @@ impl LocalConfig {
         config.store();
     }
 
+    fn peer_history(&self, scope: Option<&String>) -> (&str, &[String]) {
+        match scope {
+            None => (&self.remote_id, &self.fav),
+            Some(key) => match self.relay_history.get(key) {
+                Some(saved) => (&saved.remote_id, &saved.fav),
+                None => ("", &[]),
+            },
+        }
+    }
+
+    fn peer_history_mut(&mut self, scope: Option<&String>) -> (&mut String, &mut Vec<String>) {
+        if let Some(key) = scope {
+            let saved = self.relay_history.entry(key.clone()).or_default();
+            (&mut saved.remote_id, &mut saved.fav)
+        } else {
+            (&mut self.remote_id, &mut self.fav)
+        }
+    }
+
     pub fn set_remote_id(remote_id: &str) {
         let mut config = LOCAL_CONFIG.write().unwrap();
-        if remote_id == config.remote_id {
+        let (last, _) = config.peer_history_mut(BIRDESK_PEER_SCOPE.get());
+        if remote_id == *last {
             return;
         }
-        config.remote_id = remote_id.into();
+        *last = remote_id.into();
         config.store();
     }
 
     pub fn get_remote_id() -> String {
-        LOCAL_CONFIG.read().unwrap().remote_id.clone()
+        let config = LOCAL_CONFIG.read().unwrap();
+        config.peer_history(BIRDESK_PEER_SCOPE.get()).0.to_owned()
     }
 
     pub fn set_fav(fav: Vec<String>) {
         let mut lock = LOCAL_CONFIG.write().unwrap();
-        if lock.fav == fav {
+        let (_, current) = lock.peer_history_mut(BIRDESK_PEER_SCOPE.get());
+        if *current == fav {
             return;
         }
-        lock.fav = fav;
+        *current = fav;
         lock.store();
     }
 
     pub fn get_fav() -> Vec<String> {
-        LOCAL_CONFIG.read().unwrap().fav.clone()
+        let config = LOCAL_CONFIG.read().unwrap();
+        config.peer_history(BIRDESK_PEER_SCOPE.get()).1.to_vec()
     }
 
     pub fn get_option(k: &str) -> String {

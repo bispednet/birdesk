@@ -73,7 +73,7 @@ impl SessionEvents {
         technician_name: String,
         connection_id: i32,
     ) -> Option<Self> {
-        if crate::birdesk_config::API_SERVER.is_empty() {
+        if crate::birdesk_config::api_server().is_empty() {
             return None;
         }
         let device_id = Config::get_id();
@@ -147,7 +147,7 @@ impl Drop for SessionEvents {
 async fn post(client: &reqwest::Client, event: &DeviceEvent) {
     let url = format!(
         "{}/birdesk/v2/device-events",
-        crate::birdesk_config::API_SERVER
+        crate::birdesk_config::api_server()
     );
     // Same signed event ID on retry: the server's deduplication makes retries idempotent.
     for attempt in 0..3 {

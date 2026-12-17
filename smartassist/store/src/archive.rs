@@ -153,16 +153,6 @@ pub async fn import_bsa_bytes(
     let repairs_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM repairs")
         .fetch_one(prepared.core.pool())
         .await?;
-    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-        .execute(prepared.core.pool())
-        .await?;
-    prepared.core.close().await;
-    std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&incoming_path)?
-        .sync_all()?;
-
     let prepared_users = if replace_users {
         let bytes = opened
             .auth_db
@@ -195,6 +185,20 @@ pub async fn import_bsa_bytes(
         .await?,
         "Prima del ripristino riapri Configura reparti e verifica la modifica in sospeso."
     );
+    prepared
+        .core
+        .prepare_restored_branding(&smart_guard.core)
+        .await?;
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(prepared.core.pool())
+        .await?;
+    prepared.core.close().await;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&incoming_path)?
+        .sync_all()?;
+
     let backup_dir = cfg.data_dir.join("backups");
     tokio::fs::create_dir_all(&backup_dir).await?;
     let journal = RecoveryJournal {

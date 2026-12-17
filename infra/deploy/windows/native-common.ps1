@@ -39,11 +39,19 @@ function Assert-BirdeskPublicOrigin([string]$Value) {
 }
 
 function Assert-BirdeskRelayHost([string]$Value) {
-    if (-not $Value -or $Value.Length -gt 253 -or $Value -match '[\s/:\\"<>%]' -or
-        [Uri]::CheckHostName($Value) -notin @([UriHostNameType]::Dns, [UriHostNameType]::IPv4)) {
+    $Kind = [Uri]::CheckHostName($Value)
+    # Keep exported profiles compatible with clients/native/birdesk_build_policy.rs.
+    if (-not $Value -or $Value.Length -gt 253 -or
+        $Value -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\z' -or
+        $Kind -notin @([UriHostNameType]::Dns, [UriHostNameType]::IPv4) -or
+        $Value -match '(?:^|\.)(?:rustdesk\.com|hopto\.org|example\.(?:com|net|org))$|\.(?:invalid|example|test)$' -or
+        ($Kind -eq [UriHostNameType]::IPv4 -and
+            ([Net.IPAddress]::Parse($Value).ToString() -cne $Value -or
+             $Value -match '^(?:0\.0\.0\.0$|22[4-9]\.|23[0-9]\.|255\.255\.255\.255$)')) -or
+        ($Kind -eq [UriHostNameType]::Dns -and $Value -match '^[0-9.]+$')) {
         throw 'Relay host must be a DNS name or IPv4 address, without protocol, path or port.'
     }
-    return $Value
+    return $Value.ToLowerInvariant()
 }
 
 function Assert-BirdeskNoReparsePath([string]$Path) {
@@ -63,17 +71,80 @@ function Assert-BirdeskNoReparsePath([string]$Path) {
     return $Full
 }
 
-function Read-BirdeskEnvironment([string]$Path) {
+function Read-BirdeskEnvironment([string]$Path, [switch]$NativeValues) {
     $Values = @{}
     foreach ($Line in [IO.File]::ReadAllLines($Path)) {
         if (-not $Line.Trim() -or $Line.TrimStart().StartsWith('#')) { continue }
+        if ($NativeValues) { $Line = $Line.Trim() }
         $Parts = $Line.Split([char[]]@('='), 2)
         if ($Parts.Count -ne 2 -or $Parts[0] -cnotmatch '^[A-Z][A-Z0-9_]*$' -or $Values.ContainsKey($Parts[0])) {
             throw 'Invalid or duplicate configuration field. Configuration was not evaluated as code.'
         }
-        $Values[$Parts[0]] = $Parts[1].Trim().Trim('"')
+        # infra/server/src/main.rs::load_env trims the line and quotes,
+        # but a space immediately after '=' is part of the actual value.
+        $Values[$Parts[0]] = if ($NativeValues) { $Parts[1].Trim('"') } else { $Parts[1].Trim().Trim('"') }
     }
     return $Values
+}
+
+function Write-BirdeskPublicFile([string]$Path, [string]$Text) {
+    $Temp = Join-Path ([IO.Path]::GetDirectoryName($Path)) ([Guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [IO.File]::WriteAllText($Temp, $Text, [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($Temp, $Path, [NullString]::Value) }
+        else { [IO.File]::Move($Temp, $Path) }
+    } finally {
+        if ([IO.File]::Exists($Temp)) { [IO.File]::Delete($Temp) }
+    }
+}
+
+# The native server takes its working directory and both TCP ports from
+# vps.env. Use the same values for profile export and startup verification.
+function Get-BirdeskRelayConfig([string]$DataDir) {
+    $Config = Read-BirdeskEnvironment (Assert-BirdeskNoReparsePath (Join-Path $DataDir 'vps.env')) -NativeValues
+    if (-not [string]::Equals([string]$Config['BIRDESK_DATA_DIR'], $DataDir, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Relay data directory does not match the preserved installation. Review vps.env before continuing.'
+    }
+    $RelayHost = Assert-BirdeskRelayHost $Config['BIRDESK_RELAY_HOST']
+    if ($Config['BIRDESK_ENV'] -cne 'relay-only' -or $Config['BIRDESK_RELAY_ONLY'] -cne '1' -or
+        $Config['BIRDESK_RENDEZVOUS_PORT'] -cnotmatch '\A[1-9][0-9]{3,4}\z') {
+        throw 'A complete native relay-only configuration is required.'
+    }
+    $Port = [int]$Config['BIRDESK_RENDEZVOUS_PORT']
+    if ($Port -lt 1026 -or $Port -gt 65530) { throw 'Invalid rendezvous port.' }
+    return [PSCustomObject]@{HostName = $RelayHost; RendezvousPort = $Port; RelayPort = ($Port + 1)}
+}
+
+# Export only the five public client fields. Never copy an environment file,
+# read the private identity, or serialize an installation or service record.
+function Export-BirdeskRelayProfile([string]$DataDir, [string]$AppDir) {
+    $Relay = Get-BirdeskRelayConfig $DataDir
+    $KeyPath = Assert-BirdeskNoReparsePath (Join-Path $DataDir 'id_ed25519.pub')
+    if ((Get-Item -LiteralPath $KeyPath).Length -gt 64) { throw 'Invalid relay public key.' }
+    $PublicKey = [IO.File]::ReadAllText($KeyPath).Trim()
+    if ($PublicKey -cnotmatch '\A[A-Za-z0-9+/]{43}=\z' -or
+        [Convert]::ToBase64String([Convert]::FromBase64String($PublicKey)) -cne $PublicKey -or
+        $PublicKey -ceq [Convert]::ToBase64String([byte[]]::new(32))) {
+        throw 'Expected a canonical 32-byte relay public key.'
+    }
+    # The upstream public demo key is rejected by the client even when well-formed.
+    $Hash = [Security.Cryptography.SHA256]::Create()
+    try { $Fingerprint = [BitConverter]::ToString($Hash.ComputeHash([Convert]::FromBase64String($PublicKey))).Replace('-', '') }
+    finally { $Hash.Dispose() }
+    if ($Fingerprint -ceq 'DD30E3A68F6C23A081769B2BD1A9755CC7B0A0AA82FB5DE86DF3A180417D66C3') {
+        throw 'A server-specific public key is required.'
+    }
+    $Client = [ordered]@{
+        schema = 1
+        rendezvous_server = "$($Relay.HostName):$($Relay.RendezvousPort)"
+        relay_server = "$($Relay.HostName):$($Relay.RelayPort)"
+        public_key = $PublicKey
+        transport = 'native'
+    }
+    $Path = Assert-BirdeskNoReparsePath (Join-Path $AppDir 'Birdesk-Server.birdesk.json')
+    $FingerprintPath = Assert-BirdeskNoReparsePath (Join-Path $AppDir 'Birdesk-Server.public-key.sha256.txt')
+    Write-BirdeskPublicFile $FingerprintPath $Fingerprint.ToLowerInvariant()
+    Write-BirdeskPublicFile $Path ($Client | ConvertTo-Json -Compress)
 }
 
 function Assert-BirdeskStandaloneStart([string]$Action, [string]$Profile, [string]$StoreMode, [string]$PublicUrl, [string]$DataDir) {
@@ -195,12 +266,12 @@ function New-BirdeskServiceXml([string]$ServiceName, [string]$Profile, [string]$
         executable = (Join-Path $AppDir $(if ($Profile -eq 'store') { 'smartassist-store.exe' } else { 'birdesk-server.exe' }))
         arguments = $(if ($Profile -eq 'store') { 'run "' + $DataDir.TrimEnd('\') + '"' } elseif ($Profile -eq 'relay') { 'relay' } else { '' })
         workingdirectory = $DataDir
-        startmode = 'Automatic'
-        delayedAutoStart = 'true'
+        startmode = $(if ($Profile -eq 'relay') { 'Manual' } else { 'Automatic' })
         stoptimeout = '45sec'
         stopparentprocessfirst = 'true'
         logpath = (Join-Path $DataDir 'logs')
     }
+    if ($Profile -ne 'relay') { $Values.delayedAutoStart = 'true' }
     foreach ($Key in $Values.Keys) {
         $Element = $Document.CreateElement($Key)
         $Element.InnerText = $Values[$Key]

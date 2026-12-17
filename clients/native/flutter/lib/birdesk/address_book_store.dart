@@ -194,9 +194,30 @@ MergedAddressBook mergeAddressBookData(
   return MergedAddressBook(groupMap.values.toList(), contactMap.values.toList());
 }
 
+// A numeric peer ID only identifies a PC within its own relay network.
+// The public address-book service is not partitioned by self-hosted networks.
+class BirdeskDirectoryScope {
+  BirdeskDirectoryScope(this.fingerprint) {
+    if (fingerprint.isNotEmpty &&
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(fingerprint)) {
+      throw const FormatException('Invalid Birdesk network identifier');
+    }
+  }
+
+  final String fingerprint;
+  bool get localOnly => fingerprint.isNotEmpty;
+
+  Directory directory(Directory root) => localOnly
+      ? Directory(p_path.join(root.path, 'relay', fingerprint))
+      : root;
+}
+
 class BirdeskAddressBookStore extends ChangeNotifier {
   BirdeskAddressBookStore._();
   static final BirdeskAddressBookStore instance = BirdeskAddressBookStore._();
+  late final _scope = BirdeskDirectoryScope(
+      bind.mainGetCommonSync(key: 'birdesk-relay-fingerprint'));
+  bool get localOnly => _scope.localOnly;
 
   static const _cbQueryOnlines = 'callback_query_onlines';
   static const _handlerName = 'birdesk_address_book';
@@ -254,7 +275,7 @@ class BirdeskAddressBookStore extends ChangeNotifier {
   }
 
   Future<Directory> _dataDir() async {
-    final dir = await getApplicationSupportDirectory();
+    final dir = _scope.directory(await getApplicationSupportDirectory());
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
@@ -279,7 +300,7 @@ class BirdeskAddressBookStore extends ChangeNotifier {
         }
       }
       final accFile = File(p_path.join(dir.path, 'birdesk-account.json'));
-      if (await accFile.exists()) {
+      if (!localOnly && await accFile.exists()) {
         final rawAcc = jsonDecode(await accFile.readAsString());
         if (rawAcc is Map<String, dynamic>) {
           final parsed = BirdeskAccount.fromJson(rawAcc);
@@ -470,6 +491,7 @@ class BirdeskAddressBookStore extends ChangeNotifier {
     bool register = false,
     String displayName = '',
   }) async {
+    if (localOnly) return;
     final action = register ? 'register' : 'login';
     final uri = Uri.parse('$kDefaultBirdeskOrigin/api/account.php?action=$action');
     final resp = await http
@@ -504,6 +526,7 @@ class BirdeskAddressBookStore extends ChangeNotifier {
   }
 
   Future<void> loginWithGoogleBrowser() async {
+    if (localOnly) return;
     await cancelGoogleLogin();
     final rng = Random.secure();
     final nonce = List<int>.generate(16, (_) => rng.nextInt(256))
@@ -591,6 +614,7 @@ class BirdeskAddressBookStore extends ChangeNotifier {
   }
 
   Future<void> syncNow() async {
+    if (localOnly) return;
     final acc = _account;
     if (acc == null || acc.token.isEmpty || _syncing) return;
     _syncing = true;

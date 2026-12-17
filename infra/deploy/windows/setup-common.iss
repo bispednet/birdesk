@@ -15,6 +15,14 @@
 #ifndef BuildSuffix
   #define BuildSuffix "-UNSIGNED-DEVELOPMENT"
 #endif
+#if ProductKind == "store"
+  #ifndef ServerSetup
+    #error Build the separate server installer before SmartAssist
+  #endif
+  #ifndef ServerHash
+    #error Missing verified server installer digest
+  #endif
+#endif
 
 [Setup]
 AppId={{{#ProductGuid}}
@@ -63,8 +71,18 @@ italian.Network=Server di rete LAN (piu postazioni): condividi il gestionale in 
 english.Network=LAN network server (multi-workstation): share workspace across the shop
 italian.Monolith=Server completo: assistenza remota, account e gestionale
 english.Monolith=Full server: remote support, accounts and workspace
-italian.Relay=Solo rendezvous/relay: trasporto remoto senza gestionale
-english.Relay=Rendezvous/relay only: remote transport without workspace
+italian.Relay=Solo teleassistenza (ID e relay), senza gestionale
+english.Relay=Remote support only (ID and relay), without a workspace
+italian.ServerExists=Birdesk Server presente o dati conservati. Usa il setup separato di Birdesk Server per aggiornare o reinstallare.
+english.ServerExists=Birdesk Server or retained data found. Use the separate Birdesk Server setup to update or reinstall.
+italian.InstallRelay=Configura anche il server di teleassistenza su questo PC (facoltativo)
+english.InstallRelay=Set up the remote support server on this PC too (optional)
+italian.ServerInvalid=Impossibile verificare il setup separato di Birdesk Server.
+english.ServerInvalid=Could not verify the separate Birdesk Server installer.
+italian.ShowProfile=Mostra il profilo per Lite e Technician
+english.ShowProfile=Show the profile for Lite and Technician
+italian.RelayReady=Server installato e fermo. Distribuisci solo Birdesk-Server.birdesk.json ai PC autorizzati. Per avviare il servizio seleziona la casella qui sotto.
+english.RelayReady=The remote support server is installed and stopped. Share only Birdesk-Server.birdesk.json with authorised PCs. To start the service now, select the box below.
 italian.OriginTitle=Indirizzo pubblico HTTPS
 english.OriginTitle=Public HTTPS address
 italian.OriginDescription=DNS, certificati e proxy HTTPS devono essere configurati sul server.
@@ -77,8 +95,8 @@ italian.RelayTitle=Indirizzo del relay
 english.RelayTitle=Relay address
 italian.RelayDescription=Hostname DNS o indirizzo IPv4 raggiungibile dai client.
 english.RelayDescription=DNS hostname or IPv4 address reachable by clients.
-italian.RelayHint=Indicare un hostname senza protocollo, porta o percorso. Aprire solo le porte documentate in README.md.
-english.RelayHint=Enter a hostname without protocol, port or path. Open only the ports documented in README.md.
+italian.RelayHint=Inserisci il nome o IPv4 senza protocollo, porta o percorso. Il setup crea il profilo per i client. Il servizio resta fermo e il firewall invariato.
+english.RelayHint=Enter the name or IPv4 without protocol, port or path. Setup creates the client profile. The service stays stopped and firewall settings remain unchanged.
 italian.RelayLabel=Hostname o IPv4:
 english.RelayLabel=Hostname or IPv4:
 italian.ImportTitle=Importazione dati SmartAssist
@@ -93,8 +111,8 @@ italian.FrameworkMissing=Installare .NET Framework 4.8 e gli aggiornamenti di si
 english.FrameworkMissing=Install .NET Framework 4.8 and Windows security updates before continuing.
 italian.InvalidOrigin=Inserire un'origine HTTPS senza percorso, credenziali, query o frammento.
 english.InvalidOrigin=Enter an HTTPS origin without path, credentials, query or fragment.
-italian.InvalidHost=Inserire un hostname DNS o un indirizzo IPv4, senza protocollo o porta.
-english.InvalidHost=Enter a DNS hostname or IPv4 address, without protocol or port.
+italian.InvalidHost=Indica il nome DNS o IPv4 del server senza protocollo o porta. I domini di esempio non sono validi.
+english.InvalidHost=Enter your server's DNS name or IPv4 address without a scheme or port. Example domains are not supported.
 italian.InvalidImport=Selezionare un file ZIP esistente. Per importare dati serve una nuova installazione.
 english.InvalidImport=Select an existing ZIP file. Import requires a new installation.
 italian.StopFailed=Impossibile fermare il servizio esistente. Nessun aggiornamento e stato avviato; controllare il servizio e riprovare.
@@ -107,8 +125,8 @@ italian.FixedDirectory=Usare la directory fissa Program Files di questo prodotto
 english.FixedDirectory=Use this product's fixed Program Files directory. Custom application paths are not supported.
 italian.FirstAccess=Apri le istruzioni per credenziali e primo accesso
 english.FirstAccess=Open credentials and first-access instructions
-italian.StartService=Avvia il servizio dopo configurazione e importazione
-english.StartService=Start the service after configuration and import
+italian.StartService=Avvia il servizio adesso
+english.StartService=Start the service now
 #if ProductKind == "store"
 italian.StartExistingOnly=STARTSTORE=1 richiede una postazione singola SmartAssist gia configurata. Verificare installazione e modalita prima di aggiornare.
 english.StartExistingOnly=STARTSTORE=1 requires an existing standalone SmartAssist installation. Check the installation and mode before updating.
@@ -136,6 +154,10 @@ italian.ReadManual=Manuale locale e manutenzione
 english.ReadManual=Local manual and maintenance
 
 [Files]
+#if ProductKind == "store"
+; Outside the Store runtime. Extract only when explicitly selected on Finish.
+Source: "{#ServerSetup}"; DestName: "BirdeskServer-Setup.exe"; Flags: dontcopy
+#endif
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -145,16 +167,19 @@ Name: "{group}\{cm:ReadManual}"; Filename: "{app}\README.md"
 Name: "{autodesktop}\SmartAssist"; Filename: "{app}\SmartAssist.exe"; WorkingDir: "{app}"; IconFilename: "{app}\SmartAssist.exe"
 #else
 Name: "{group}\{#ProductName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\smartassist.ico"; Check: HasWorkspace
-Name: "{group}\{cm:FirstAccess}"; Filename: "{app}\FIRST-ACCESS.txt"
+Name: "{group}\{cm:FirstAccess}"; Filename: "{app}\FIRST-ACCESS.txt"; Check: HasWorkspace
+Name: "{group}\{cm:ShowProfile}"; Filename: "{win}\explorer.exe"; Parameters: "/select,""{app}\Birdesk-Server.birdesk.json"""; Check: IsRelay
 Name: "{group}\{cm:ReadManual}"; Filename: "{app}\README.md"
 #endif
 
 [Run]
 #if ProductKind == "store"
+Filename: "{tmp}\BirdeskServer-Setup.exe"; Parameters: "/RELAYONLY=1 /LANG={language}"; Description: "{cm:InstallRelay}"; Flags: postinstall skipifsilent runascurrentuser waituntilterminated unchecked; Check: CanOfferRelay; BeforeInstall: PrepareRelaySetup
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated unchecked; Check: CanStartNetworkOrServer
 Filename: "{app}\SmartAssist.exe"; Description: "{cm:OpenWorkspace}"; Flags: postinstall skipifsilent nowait runasoriginaluser; Check: CanOpenWorkspace
 #else
-Filename: "{sys}\notepad.exe"; Parameters: """{app}\FIRST-ACCESS.txt"""; Description: "{cm:FirstAccess}"; Flags: postinstall skipifsilent runasoriginaluser; Check: ConfigurationSucceeded
+Filename: "{sys}\notepad.exe"; Parameters: """{app}\FIRST-ACCESS.txt"""; Description: "{cm:FirstAccess}"; Flags: postinstall skipifsilent runasoriginaluser; Check: CanOpenWorkspace
+Filename: "{win}\explorer.exe"; Parameters: "/select,""{app}\Birdesk-Server.birdesk.json"""; Description: "{cm:ShowProfile}"; Flags: postinstall skipifsilent runasoriginaluser nowait unchecked; Check: CanShowProfile
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{code:GetStartParameters}"; Description: "{cm:StartService}"; Flags: postinstall skipifsilent 64bit runascurrentuser runhidden waituntilterminated unchecked; Check: CanStartNetworkOrServer
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File ""{app}\open-workspace.ps1"""; Description: "{cm:OpenWorkspace}"; Flags: postinstall skipifsilent 64bit runasoriginaluser unchecked; Check: CanOpenWorkspace
 #endif
@@ -164,6 +189,10 @@ Type: files; Name: "{app}\BirdeskService.xml"
 Type: files; Name: "{app}\installation.json"
 Type: files; Name: "{app}\launch.json"
 Type: files; Name: "{app}\FIRST-ACCESS.txt"
+#if ProductKind == "server"
+Type: files; Name: "{app}\Birdesk-Server.birdesk.json"
+Type: files; Name: "{app}\Birdesk-Server.public-key.sha256.txt"
+#endif
 ; Persistent ProgramData directories are deliberately never deleted.
 
 [Code]
@@ -219,10 +248,44 @@ begin
   Result := GetProfile('') <> 'relay';
 end;
 
-function ConfigurationSucceeded: Boolean;
+function ServerExists: Boolean;
 begin
-  Result := Configured;
+  Result := FileExists(ExpandConstant('{autopf}\Birdesk\Server\installation.json')) or
+    FileExists(ExpandConstant('{autopf}\Birdesk\Server\manage-native.ps1')) or
+    RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\BirdeskServer') or
+    DirExists(ExpandConstant('{commonappdata}\Birdesk\relay')) or
+    DirExists(ExpandConstant('{commonappdata}\Birdesk\monolith'));
 end;
+
+#if ProductKind == "store"
+function CanOfferRelay: Boolean;
+begin
+  Result := Configured and not WizardSilent and not InteractiveUpgrade and not ServerExists;
+end;
+
+procedure PrepareRelaySetup;
+begin
+  if not CanOfferRelay then RaiseException(CustomMessage('ServerExists'));
+  ExtractTemporaryFile('BirdeskServer-Setup.exe');
+  if Lowercase(GetSHA256OfFile(ExpandConstant('{tmp}\BirdeskServer-Setup.exe'))) <> '{#ServerHash}' then
+    RaiseException(CustomMessage('ServerInvalid'));
+end;
+#else
+function RelayOnly: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAYONLY|0}') = '1';
+end;
+
+function IsRelay: Boolean;
+begin
+  Result := GetProfile('') = 'relay';
+end;
+
+function CanShowProfile: Boolean;
+begin
+  Result := Configured and IsRelay and FileExists(ExpandConstant('{app}\Birdesk-Server.birdesk.json'));
+end;
+#endif
 
 function CanStartNetworkOrServer: Boolean;
 begin
@@ -270,6 +333,12 @@ var Release: Cardinal;
 begin
   Result := RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', Release) and (Release >= 528040);
   if not Result then MsgBox(CustomMessage('FrameworkMissing'), mbError, MB_OK);
+#if ProductKind == "server"
+  if RelayOnly and (WizardSilent or ServerExists) then begin
+    Result := False;
+    if not WizardSilent then MsgBox(CustomMessage('ServerExists'), mbError, MB_OK);
+  end;
+#endif
 end;
 
 function GetFixedAppDir: String;
@@ -363,6 +432,12 @@ begin
   end else if (CurPageID = wpFinished) and InteractiveUpgrade and not StoreWasRunning then
     WizardForm.FinishedLabel.Caption := CustomMessage('StoreKeptOff');
 end;
+#else
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and Configured and IsRelay then
+    WizardForm.FinishedLabel.Caption := CustomMessage('RelayReady');
+end;
 #endif
 
 procedure InitializeWizard;
@@ -389,11 +464,15 @@ begin
   end;
 #else
   if not FileExists(GetFixedAppDir + '\installation.json') then begin
-    if FileExists(ExpandConstant('{commonappdata}\Birdesk\relay\installation-ready.json')) and
-      not FileExists(ExpandConstant('{commonappdata}\Birdesk\monolith\installation-ready.json')) then begin
+    if not FileExists(ExpandConstant('{commonappdata}\Birdesk\monolith\installation-ready.json')) then
       ModePage.SelectedValueIndex := 1;
+    if FileExists(ExpandConstant('{commonappdata}\Birdesk\relay\installation-ready.json')) or
+       FileExists(ExpandConstant('{commonappdata}\Birdesk\monolith\installation-ready.json')) then
       ModePage.CheckListBox.Enabled := False;
-    end;
+  end;
+  if RelayOnly then begin
+    ModePage.SelectedValueIndex := 1;
+    ModePage.CheckListBox.Enabled := False;
   end;
 #endif
   OriginPage := CreateInputQueryPage(ModePage.ID, CustomMessage('OriginTitle'), CustomMessage('OriginDescription'), CustomMessage('OriginHint'));
@@ -407,9 +486,59 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
+#if ProductKind == "server"
+  if PageID = ModePage.ID then Result := RelayOnly;
+#endif
   if PageID = OriginPage.ID then Result := IsStandalone or (GetProfile('') = 'relay') or DataExists;
   if PageID = RelayPage.ID then Result := (GetProfile('') <> 'relay') or DataExists;
   if PageID = ImportPage.ID then Result := (GetProfile('') = 'relay') or DataExists;
+end;
+
+function HostSuffix(Value, Suffix: String): Boolean;
+begin
+  Result := (Length(Value) >= Length(Suffix)) and
+    (Copy(Value, Length(Value) - Length(Suffix) + 1, Length(Suffix)) = Suffix);
+end;
+
+function ValidRelayHost(Value: String): Boolean;
+var
+  I, Parts, Octet: Integer;
+  Segment, Dotted: String;
+  Numeric, ValidIPv4: Boolean;
+begin
+  Result := False;
+  if (Length(Value) = 0) or (Length(Value) > 253) then Exit;
+  Value := Lowercase(Value);
+  Dotted := '.' + Value;
+  if HostSuffix(Dotted, '.rustdesk.com') or HostSuffix(Dotted, '.hopto.org') or
+     HostSuffix(Dotted, '.example.com') or HostSuffix(Dotted, '.example.net') or
+     HostSuffix(Dotted, '.example.org') or HostSuffix(Value, '.test') or
+     HostSuffix(Value, '.example') or HostSuffix(Value, '.invalid') then Exit;
+  Numeric := True;
+  ValidIPv4 := (Value <> '0.0.0.0') and (Value <> '255.255.255.255');
+  Parts := 0;
+  Segment := '';
+  Value := Value + '.';
+  for I := 1 to Length(Value) do begin
+    if Value[I] = '.' then begin
+      if (Length(Segment) = 0) or (Length(Segment) > 63) then Exit;
+      if (Segment[1] = '-') or (Segment[Length(Segment)] = '-') then Exit;
+      Parts := Parts + 1;
+      if Numeric then begin
+        Octet := StrToIntDef(Segment, -1);
+        if (Octet < 0) or (Octet > 255) or (IntToStr(Octet) <> Segment) or
+           ((Parts = 1) and (Octet >= 224) and (Octet <= 239)) then ValidIPv4 := False;
+      end;
+      Segment := '';
+    end else begin
+      if Pos(Value[I], '0123456789') = 0 then begin
+        if Pos(Value[I], 'abcdefghijklmnopqrstuvwxyz-') = 0 then Exit;
+        Numeric := False;
+      end;
+      Segment := Segment + Value[I];
+    end;
+  end;
+  Result := not Numeric or ((Parts = 4) and ValidIPv4);
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -427,8 +556,7 @@ begin
   end;
   if CurPageID = RelayPage.ID then begin
     Value := Trim(RelayPage.Values[0]);
-    Result := (Length(Value) > 0) and (Pos(':', Value) = 0) and (Pos('/', Value) = 0) and
-      (Pos('\', Value) = 0) and (Pos(' ', Value) = 0) and (Pos('"', Value) = 0) and (Pos('%', Value) = 0);
+    Result := ValidRelayHost(Value);
     if not Result then MsgBox(CustomMessage('InvalidHost'), mbError, MB_OK);
   end;
   if (CurPageID = ImportPage.ID) and (ImportPage.Values[0] <> '') then begin
@@ -448,6 +576,13 @@ begin
     Result := CustomMessage('FixedDirectory');
     Exit;
   end;
+#if ProductKind == "server"
+  { A nested install must never stop, migrate or update an existing server. }
+  if RelayOnly and (WizardSilent or not IsRelay or ServerExists) then begin
+    Result := CustomMessage('ServerExists');
+    Exit;
+  end;
+#endif
 #if ProductKind == "store"
   { Refuse an ineligible unattended upgrade before stopping the old service. }
   StartExistingStore := WizardSilent and (ExpandConstant('{param:STARTSTORE|0}') = '1');
@@ -528,9 +663,12 @@ begin
 #if ProductKind == "store"
     if IsStandalone then Parameters := Parameters + ' -StoreMode standalone' else Parameters := Parameters + ' -StoreMode network';
 #endif
-    if OriginPage.Values[0] <> '' then Parameters := Parameters + ' -PublicUrl ' + QuoteArgument(OriginPage.Values[0]);
-    if RelayPage.Values[0] <> '' then Parameters := Parameters + ' -RelayHost ' + QuoteArgument(RelayPage.Values[0]);
-    if ImportPage.Values[0] <> '' then Parameters := Parameters + ' -ImportZip ' + QuoteArgument(ImportPage.Values[0]);
+    { Going Back from another mode can leave stale values in hidden fields. }
+    if HasWorkspace then begin
+      if (not IsStandalone) and (OriginPage.Values[0] <> '') then Parameters := Parameters + ' -PublicUrl ' + QuoteArgument(OriginPage.Values[0]);
+      if ImportPage.Values[0] <> '' then Parameters := Parameters + ' -ImportZip ' + QuoteArgument(ImportPage.Values[0]);
+    end else if RelayPage.Values[0] <> '' then
+      Parameters := Parameters + ' -RelayHost ' + QuoteArgument(Trim(RelayPage.Values[0]));
     if not ExecPowerShell64(Parameters, ExpandConstant('{app}'), ResultCode) or (ResultCode <> 0) then
       RaiseException(CustomMessage('ConfigureFailed'));
 #if ProductKind == "store"

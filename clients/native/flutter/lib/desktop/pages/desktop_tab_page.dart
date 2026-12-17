@@ -2,6 +2,7 @@ import '../../birdesk/address_book_page.dart';
 import '../../birdesk/birdesk_i18n.dart';
 import '../../birdesk/bisped_ui.dart';
 import '../../birdesk/management_page.dart';
+import '../../birdesk/manual.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -23,6 +24,27 @@ class DesktopTabPage extends StatefulWidget {
 
   @override
   State<DesktopTabPage> createState() => _DesktopTabPageState();
+
+  static bool get _isLite =>
+      bind.mainGetCommonSync(key: 'birdesk-edition') == 'lite';
+
+  static ManualTopic manualTopic() => ManualTarget.resolve(() {
+        if (Get.isRegistered<DesktopTabController>()) {
+          final state = Get.find<DesktopTabController>().state.value;
+          if (state.selected >= 0 && state.selected < state.tabs.length) {
+            switch (state.selectedTabInfo.key) {
+              case _kTabLabelBirdeskAddressBook:
+                return ManualTopic.contacts;
+              case kTabLabelSettingPage:
+                return DesktopSettingPage.manualTopic;
+            }
+          }
+        }
+        if (_isLite) return ManualTopic.lite;
+        final peers = gFFI.peerTabModel;
+        return ManualTopic.workstation(peers.currentTab,
+            hasPeers: peers.currentTabCachedPeers.isNotEmpty);
+      });
 
   static void onAddAddressBook() {
     try {
@@ -199,6 +221,12 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
                         ),
                       ),
                     ),
+                  BirdeskHelpMenu(
+                    lite: DesktopTabPage._isLite,
+                    current: DesktopTabPage.manualTopic,
+                    english: BirdeskI18n.isEnglish,
+                    onOpen: (topic) => topic.open(),
+                  ),
                   const Padding(
                     padding: EdgeInsets.only(right: 6),
                     child: BispedLangToggleButton(showLabel: true),

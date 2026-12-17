@@ -2,6 +2,7 @@ import '../../birdesk/birdesk_i18n.dart';
 import '../../birdesk/birdesk_updater.dart';
 import '../../birdesk/bisped_ui.dart';
 import '../../birdesk/lite_page.dart';
+import '../../birdesk/manual.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
@@ -842,6 +843,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     }
 
     rustDeskWinManager.setMethodHandler((call, fromWindowId) async {
+      if (call.method == ManualTopic.sessionHelpCommand) {
+        return ManualTopic.toolbar.launch();
+      }
       if (!isChattyMethod(call.method)) {
         debugPrint(
           "[Main] call ${call.method} from window $fromWindowId");

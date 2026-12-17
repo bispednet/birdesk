@@ -32,10 +32,21 @@ pub struct TicketQuery {
     status: String,
 }
 
-pub async fn settings(State(c): State<Arc<Control>>) -> Json<Value> {
-    Json(
-        json!({"brand_name":"birdesk","company_name":"bisped","support_email":std::env::var("BIRDESK_SUPPORT_EMAIL").unwrap_or_else(|_|"negozio@bisped.net".into()),"support_phone":std::env::var("BIRDESK_SUPPORT_PHONE").unwrap_or_else(|_|"+39 0565 31136".into()),"native_console_url":"/smartassist/","public_url":c.config.public_url}),
-    )
+pub async fn settings(State(c): State<Arc<Control>>) -> ApiResult<Json<Value>> {
+    // Keep this small endpoint independent of the logo and internal shop fields.
+    // Only the contact details explicitly configured for the portal are public.
+    let name: String = sqlx::query_scalar("SELECT COALESCE(name,'') FROM shop_config WHERE id=1")
+        .fetch_one(c.smart.pool())
+        .await?;
+    let contact = |key| std::env::var(key).unwrap_or_default().trim().to_owned();
+    Ok(Json(json!({
+        "brand_name": "birdesk",
+        "company_name": name,
+        "support_email": contact("BIRDESK_SUPPORT_EMAIL"),
+        "support_phone": contact("BIRDESK_SUPPORT_PHONE"),
+        "native_console_url": "/smartassist/",
+        "public_url": c.config.public_url,
+    })))
 }
 // Catalogue metadata is small and signed; large binaries are hashed as streams.
 // A bounded verifier/cache prevents anonymous catalogue refreshes from allocating

@@ -15,8 +15,9 @@ function appEnv(handler){
  const d=dom(),calls=[];
  const context={...d,document:d.document,BirdeskCore:C,BirdeskWorkspace:{openModal:id=>calls.push({modal:id}),closeModal:id=>calls.push({close:id}),switchView(){}},BirdeskAuth:{fetch:async(url,options={})=>{calls.push({url,...options});const data=handler?handler(url,options):url.endsWith('/stats')?{}:url.includes('?q=')?[]:{id:'QA-R1',number:1,year:2026,customer_name:'Cliente QA',mobile:'0000000000',device_category:'Computer',total_amount:100,advance_amount:10,quote_amount:100};return{ok:true,json:async()=>data};}},console:{warn(){},error(){}},alert:message=>calls.push({alert:message}),confirm:()=>true,setTimeout,clearTimeout,Option:function(text,value){return{text,value};}};
  context.URLSearchParams=URLSearchParams;
+ Object.assign(context,{URL,TextEncoder,atob});
  context.window=context;context.window.open=(url,target,features)=>calls.push({windowUrl:url,target,features});
- vm.createContext(context);vm.runInContext(source('app.js'),context);return{context,calls,...d};
+ vm.createContext(context);vm.runInContext(source('shop-brand.js'),context);vm.runInContext(source('app.js'),context);return{context,calls,...d};
 }
 function fill(env,fields){for(const [id,value] of Object.entries(fields))env.node(id).value=value;}
 const formEvent=()=>({preventDefault(){this.prevented=true;}});
@@ -66,6 +67,7 @@ test('print credentials are visible by default and the dedicated field stays on 
 test('only the workshop keeps a customer signature and each copy has the complete compact barcode',async()=>{
  for(const [lang,code] of [['it','Q7HU2TR89VJSVVT'],['en','T0000QA0000123P']]){
    const env=appEnv(()=>({customer_name:'Cliente Demo',tracking_code:code,number:5,year:2026}));
+   vm.runInContext("meta.shop={vat:'IT01560250498'}",env.context);
    env.context.BirdeskI18n={get:()=>lang};
    await env.context.openDoubleReceipt('R1');
    const [lab,customer]=env.node('doubleReceiptContent').innerHTML.split('class="cut-line"');
@@ -389,14 +391,15 @@ test('customer pages ignore stale responses and recover when the last page disap
  assert.equal(node('custNextTop').disabled,true);
 });
 
-test('bisped theme toggle and dual logos exist across workspace, auth and track without storage in auth.js',()=>{
+test('theme toggle and neutral branding exist across workspace, auth and track without storage in auth.js',()=>{
  const html=source('index.html'),trackHtml=source('track.html'),auth=source('auth.js'),theme=source('theme.js');
  assert.ok(html.includes('/smartassist/theme.js'));
  assert.ok(trackHtml.includes('/smartassist/theme.js'));
  assert.ok(html.includes('data-theme-toggle'));
  assert.ok(trackHtml.includes('data-theme-toggle'));
  assert.ok(auth.includes('data-theme-toggle'));
- assert.ok(auth.includes('logo-for-dark')&&auth.includes('logo-for-light'));
+ assert.ok(auth.includes('/smartassist/assets/smartassist-icon.svg') && html.includes('id="shopBrand"'));
+ assert.doesNotMatch(auth+html+trackHtml,/bisped|birdesk-wordmark/i);
  assert.match(theme,/bisped-theme/);
  assert.doesNotMatch(auth.replace(/\/\*[\s\S]*?\*\//g,''),/localStorage|sessionStorage/);
 });

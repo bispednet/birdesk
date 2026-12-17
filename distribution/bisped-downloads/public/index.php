@@ -47,7 +47,7 @@ $versionLabel = static fn(stdClass $r): string =>
 $versions = array_unique(array_map($versionLabel, $releases));
 $commonVersion = count($versions) === 1;
 $download = $t('Scarica', 'Download');
-$manual = 'https://github.com/bispednet/birdesk/blob/main/docs/';
+$manual = $english ? 'manual/' : 'manuale/';
 $mirrors = GitHubMirror::links($config['storage_dir'], $releases);
 $local = static fn(stdClass $release): string =>
     'download.php?id=' . rawurlencode($release->id) . ($english ? '&lang=en' : '');
@@ -96,6 +96,7 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
   <main class="shell">
     <?= Http::renderTopbar('./', $lang, [
         ['href' => '#come-funziona', 'label' => $t('Come funziona', 'How it works')],
+        ['href' => $manual, 'label' => $t('Manuale', 'Manual')],
         ['href' => '#downloads', 'label' => $t('Download', 'Downloads'), 'class' => 'nav-download'],
     ]) ?>
 
@@ -201,8 +202,9 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
 
     <footer class="site-footer">
       <div class="footer-links">
-        <a href="<?= $manual ?>BIRDESK-WINDOWS.md" hreflang="it"><?= $t('Guida Birdesk', 'Birdesk guide (IT)') ?></a>
-        <a href="<?= $manual ?>MANUALE.md" hreflang="it"><?= $t('Manuale SmartAssist', 'SmartAssist manual (IT)') ?></a>
+        <a href="<?= $manual ?>#rd-lite"><?= $t('Guida Birdesk', 'Birdesk guide') ?></a>
+        <a href="<?= $manual ?>"><?= $t('Manuale SmartAssist', 'SmartAssist manual') ?></a>
+        <a href="manuale/SmartAssist-Birdesk-RC28.pdf?v=cabaee3f48" type="application/pdf" download hreflang="it"><?= $t('Manuale PDF', 'PDF manual (Italian)') ?></a>
         <a href="https://github.com/bispednet/birdesk/releases"><?= $t('Versioni precedenti', 'Past releases') ?></a>
         <a href="https://github.com/bispednet/birdesk">GitHub</a>
         <a href="terms.php?lang=<?= $lang ?>"><?= $t('Termini d’uso', 'Terms of use') ?></a>

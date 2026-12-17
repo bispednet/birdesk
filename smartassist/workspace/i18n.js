@@ -11,8 +11,8 @@
 
   const STRINGS = {
     it: {
-      page_title: 'birdesk · Area tecnici bisped',
-      track_page_title: 'Tracciamento Riparazione - birdesk · bisped',
+      page_title: 'SmartAssist · Area tecnici',
+      track_page_title: 'Tracciamento Riparazione - SmartAssist',
       skip_to_content: 'Vai al contenuto',
       brand_area: 'AREA TECNICI',
       lang_toggle_label: 'EN',
@@ -35,6 +35,7 @@
       nav_account_security: 'Account e sicurezza',
       nav_account_logout: 'Esci dall’account',
       nav_logout_hint: 'Disattiva l’accesso automatico su questo PC.',
+      nav_help: 'Aiuto',
       nav_logout: 'Esci',
       connecting_store: 'Connessione al gestionale…',
       shop_tagline_default: 'Laboratorio',
@@ -408,7 +409,7 @@
       tk_reply_lbl: 'Aggiungi un aggiornamento',
       tk_reply_ph: 'Descrivi l’attività o il prossimo passaggio…',
       tk_internal: 'Nota interna · visibile solo ai tecnici',
-      tk_hint_internal: 'Le note interne restano riservate ai tecnici Bisped.',
+      tk_hint_internal: 'Le note interne restano riservate ai tecnici.',
       tk_hint_public: 'Questo aggiornamento sarà visibile al cliente nel portale della richiesta.',
       tk_btn_internal: 'Salva aggiornamento',
       tk_btn_public: 'Pubblica risposta al cliente',
@@ -458,13 +459,13 @@
       adm_modal_edit: 'Modifica account tecnico',
       adm_pw_init: 'Password iniziale (almeno 10 caratteri)',
       adm_acc_status: 'Stato account',
-      adm_role_help: 'I tecnici Bisped accedono alle anagrafiche e ai propri interventi. Gli amministratori gestiscono gli account e la fatturazione.',
+      adm_role_help: 'I tecnici accedono alle anagrafiche e ai propri interventi. Gli amministratori gestiscono gli account e la fatturazione.',
       adm_save_user: 'Salva account',
       adm_user_saved: 'Account tecnico salvato.',
 
       // Public Track Page
-      trk_head: 'Portale Tracciamento Riparazioni',
-      trk_title: 'Verifica lo Stato del Tuo Dispositivo',
+      trk_head: 'Stato riparazione',
+      trk_title: 'Verifica lo stato del dispositivo',
       trk_lead: 'Inserisci il codice completo che trovi sotto il codice a barre della ricevuta.',
       trk_ph: 'Codice di tracciamento',
       trk_btn: 'Verifica',
@@ -501,8 +502,8 @@
     },
 
     en: {
-      page_title: 'birdesk · bisped Technician Workspace',
-      track_page_title: 'Repair Tracking - birdesk · bisped',
+      page_title: 'SmartAssist Technician Workspace',
+      track_page_title: 'Repair Tracking - SmartAssist',
       skip_to_content: 'Skip to content',
       brand_area: 'TECHNICIAN WORKSPACE',
       lang_toggle_label: 'IT',
@@ -525,6 +526,7 @@
       nav_account_security: 'Account and security',
       nav_account_logout: 'Sign out',
       nav_logout_hint: 'Turns off automatic sign-in on this PC.',
+      nav_help: 'Help',
       nav_logout: 'Sign out',
       connecting_store: 'Connecting to store…',
       shop_tagline_default: 'Workshop',
@@ -945,8 +947,8 @@
       adm_save_user: 'Save account',
       adm_user_saved: 'Technician account saved.',
 
-      trk_head: 'Repair Status Portal',
-      trk_title: 'Check Your Device Status',
+      trk_head: 'Repair status',
+      trk_title: 'Check your device status',
       trk_lead: 'Enter the full code printed below the barcode on your receipt.',
       trk_ph: 'Tracking code',
       trk_btn: 'Check status',

@@ -141,6 +141,7 @@ pub fn build_router(state: Arc<StoreState>) -> Router {
 
     let v2 = Router::new().fallback(dispatch_v2);
     let smartassist_api = Router::new()
+        .route("/identity", get(dispatch_public_smartassist))
         .route(
             "/track",
             get(dispatch_public_track).post(dispatch_public_track),

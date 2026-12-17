@@ -654,8 +654,8 @@ class _VerifiedInstallDialogState extends State<_VerifiedInstallDialog> {
       setState(() {
         _loadingMeta = false;
         _error = BirdeskI18n.tr(
-          'Impossibile verificare $_editionLabel su rd.bisped.net ($e).',
-          'Could not check $_editionLabel release on rd.bisped.net ($e).',
+          'Impossibile verificare gli aggiornamenti di $_editionLabel ($e).',
+          'Could not check for $_editionLabel updates ($e).',
         );
       });
     }

@@ -1,6 +1,8 @@
 # Sito download Birdesk
 
-[Scarica per Windows](https://rd.bisped.net/#downloads) · [Guida a Birdesk](../../docs/BIRDESK-WINDOWS.md) · [Manuale SmartAssist](../../docs/MANUALE.md) · [English](#english)
+[Scarica per Windows](https://rd.bisped.net/#downloads) · [Manuale](https://rd.bisped.net/manuale/) · [PDF italiano](https://rd.bisped.net/manuale/SmartAssist-Birdesk-RC28.pdf?v=cabaee3f48) · [English manual](https://rd.bisped.net/manual/) · [English](#english)
+
+Le guide in `public/manuale/` e `public/manual/` usano gli stessi identificatori per i capitoli. I programmi li usano per aprire l’argomento pertinente con F1. Conserva gli identificatori pubblicati quando aggiorni i testi. Il PDF è una copia italiana con versione nel nome. Pubblica il file prima di collegarlo dalla pagina iniziale e dalle due guide. Verifica il download e confronta l’impronta SHA-256 con quella dell’originale.
 
 **Scarica** avvia il download del prodotto scelto. Se il trasferimento non parte, prova **Mirror** nella stessa scheda, quando disponibile. Le due copie hanno lo stesso nome, la stessa versione e la stessa impronta SHA-256. Per verificare un file, apri **Dettagli**.
 

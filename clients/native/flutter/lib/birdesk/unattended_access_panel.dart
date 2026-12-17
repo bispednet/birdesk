@@ -6,6 +6,7 @@ import '../models/platform_model.dart';
 import 'access_state.dart';
 import 'birdesk_i18n.dart';
 import 'bisped_ui.dart';
+import 'manual.dart';
 
 class BirdeskUnattendedAccessPanel extends StatefulWidget {
   const BirdeskUnattendedAccessPanel({super.key, this.onChanged});
@@ -285,7 +286,9 @@ class _BirdeskUnattendedAccessPanelState
                   'A fixed password allows future connections without sharing a new one-time code. Choose a different one for each PC.'),
               style: small),
           const SizedBox(height: 12),
-          TextField(
+          ManualTarget(
+            ManualTopic.fixed,
+            child: TextField(
               controller: _pwCtrl,
               obscureText: _obscure,
               enabled: editable,
@@ -304,9 +307,13 @@ class _BirdeskUnattendedAccessPanelState
                             : Icons.visibility_off_outlined,
                         size: 18),
                     onPressed: () => setState(() => _obscure = !_obscure)),
-              )),
+              ),
+            ),
+          ),
           const SizedBox(height: 10),
-          TextField(
+          ManualTarget(
+            ManualTopic.fixed,
+            child: TextField(
               controller: _confirmCtrl,
               obscureText: _obscure,
               enabled: editable,
@@ -316,7 +323,9 @@ class _BirdeskUnattendedAccessPanelState
                   labelText:
                       _tr('Conferma password fissa', 'Confirm fixed password'),
                   border: const OutlineInputBorder(),
-                  isDense: true)),
+                  isDense: true),
+            ),
+          ),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
             FilledButton.icon(
@@ -326,12 +335,16 @@ class _BirdeskUnattendedAccessPanelState
                 label: Text(_tr('Salva password fissa', 'Save fixed password')),
                 onPressed: editable ? () => _changePassword() : null),
             if (_state.password.canRemove)
-              OutlinedButton(
+              ManualTarget(
+                ManualTopic.revoke,
+                child: OutlinedButton(
                   onPressed:
                       editable ? () => _changePassword(remove: true) : null,
                   child: Text(
                       _tr('Rimuovi password fissa', 'Remove fixed password'),
-                      style: TextStyle(color: p.red))),
+                      style: TextStyle(color: p.red)),
+                ),
+              ),
           ]),
         ] else if (_state.password == FixedPasswordState.unknown)
           Text(

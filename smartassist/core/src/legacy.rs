@@ -935,6 +935,7 @@ pub async fn sync_jsonl(
         let value: Value = serde_json::from_slice(&tokio::fs::read(metadata).await?)?;
         if let Some(shop) = value.get("shop") {
             let c: ShopConfig = serde_json::from_value(shop.clone())?;
+            c.save_branding(&mut tx).await?;
             sqlx::query("UPDATE shop_config SET name=?,tagline=?,address=?,vat=?,phone=?,email=?,sms_text=? WHERE id=1").bind(c.name).bind(c.tagline).bind(c.address).bind(c.vat).bind(c.phone).bind(c.email).bind(c.sms_text).execute(&mut *tx).await?;
         }
     }

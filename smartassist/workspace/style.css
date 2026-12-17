@@ -549,7 +549,8 @@ input:focus, select:focus, textarea:focus {
   font: 8.5pt/1.2 Arial, Helvetica, sans-serif;
   letter-spacing: normal;
   display: grid;
-  grid-template-rows: 208mm 6mm 65mm;
+  height: 279mm;
+  grid-template-rows: minmax(0, 1fr) 6mm auto;
 }
 .receipt-half {
   min-width: 0;
@@ -561,7 +562,8 @@ input:focus, select:focus, textarea:focus {
   gap: 2mm;
 }
 .receipt-customer {
-  grid-template-rows: 13mm 12mm 16mm 1fr 9mm;
+  min-height: 65mm;
+  grid-template-rows: 13mm 12mm 16mm minmax(11mm, 1fr) minmax(9mm, auto);
   gap: 1mm;
   font-size: 7.5pt;
   line-height: 1.1;
@@ -584,9 +586,9 @@ input:focus, select:focus, textarea:focus {
   border-bottom: .5mm solid #151515;
   padding-bottom: 1.4mm;
 }
-.doc-logo { width: 35mm; height: auto; display: block; }
+.doc-logo { width: 35mm; height: 10.5mm; display: block; object-fit: contain; }
 .doc-head-left { border-left: .25mm solid #aaa; padding-left: 4mm; font-size: 7.5pt; }
-.doc-title { font-weight: 800; font-size: 11pt; text-transform: uppercase; letter-spacing: .05em; }
+.doc-title { font-weight: 800; font-size: 11pt; text-transform: uppercase; letter-spacing: .05em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .doc-shop { font-size: 9pt; font-weight: 700; }
 .doc-number, .doc-customer-ticket { text-align: right; }
 .doc-ticket { font-weight: 800; font-size: 15pt; line-height: 1.15; text-transform: uppercase; }
@@ -658,7 +660,9 @@ input:focus, select:focus, textarea:focus {
   padding-bottom: .6mm;
 }
 .receipt-customer .doc-logo { width: 31mm; }
-.receipt-customer .doc-head-left { padding-left: 3mm; }
+.receipt-customer .doc-head-left { padding-left: 3mm; font-size: 6.8pt; line-height: 1.04; }
+.doc-header.doc-text-only { grid-template-columns: minmax(0, 1fr) max-content; }
+.doc-header.doc-text-only .doc-head-left { padding: 0; border: 0; }
 .receipt-customer .doc-ticket { font-size: 12.5pt; }
 .receipt-customer .doc-date { font-size: 7pt; }
 .receipt-customer .doc-shop, .receipt-customer .doc-main { font-size: 8.5pt; }
@@ -717,6 +721,7 @@ input:focus, select:focus, textarea:focus {
 .doc-legacy { width: 80mm; }
 .doc-barcode.doc-legacy svg { max-height: 12mm; }
 .doc-terms {
+  overflow-wrap: anywhere;
   font-size: 6.5pt;
   line-height: 1.15;
   color: #151515;
@@ -724,6 +729,7 @@ input:focus, select:focus, textarea:focus {
   padding-top: .5mm;
 }
 .doc-terms strong, .doc-terms a { color: inherit; white-space: nowrap; font-weight: 700; }
+.doc-terms a { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
 .cut-line { display: flex; align-items: center; gap: 2mm; }
 .cut-line span { font-size: 6.5pt; text-transform: uppercase; letter-spacing: .1em; }
 .cut-line::before, .cut-line::after {

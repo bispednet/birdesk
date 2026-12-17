@@ -86,7 +86,81 @@ try {
             Assert-Rejected { Assert-BirdeskPublicOrigin $Bad }
         }
         Assert-True ((Assert-BirdeskRelayHost 'relay.miodominio.it') -eq 'relay.miodominio.it') 'Valid relay DNS rejected.'
-        foreach ($Bad in @('https://relay.example.com','relay.example.com:21117','bad host','host%PATH%')) { Assert-Rejected { Assert-BirdeskRelayHost $Bad } }
+        foreach ($Bad in @('https://relay.example.com','relay.example.com:21117','bad host','host%PATH%',
+                           'bad..test','bad_host','-bad.test','127.1','999.999.999.999','relay.test?query',
+                           'demo.test','relay.EXAMPLE.com','demo.invalid','0.0.0.0','224.0.0.1','255.255.255.255')) {
+            Assert-Rejected { Assert-BirdeskRelayHost $Bad }
+        }
+    }
+    Run-Test 'native relay exports a stable, public-only UTF-8 client profile without any store' {
+        $App = Join-Path $Temporary 'public app'
+        $Data = Join-Path $Temporary 'relay-only'
+        $null = [IO.Directory]::CreateDirectory($App)
+        $null = [IO.Directory]::CreateDirectory($Data)
+        $EnvPath = Join-Path $Data 'vps.env'
+        $Config = "BIRDESK_DATA_DIR=$Data`nBIRDESK_ENV=relay-only`nBIRDESK_RELAY_ONLY=1`nBIRDESK_RENDEZVOUS_PORT=21116`nBIRDESK_RELAY_HOST=Demo.Local`nBIRDESK_NOTE=never-export-this`n"
+        [IO.File]::WriteAllText($EnvPath, $Config)
+        $KeyFile = Join-Path $Data 'id_ed25519.pub'
+        $Key = [Convert]::ToBase64String([byte[]](1..32))
+        [IO.File]::WriteAllText($KeyFile, "$Key`n")
+        Export-BirdeskRelayProfile $Data $App
+        $Path = Join-Path $App 'Birdesk-Server.birdesk.json'
+        $Raw = [IO.File]::ReadAllText($Path)
+        $Profile = $Raw | ConvertFrom-Json
+        Assert-True ([IO.File]::ReadAllBytes($Path)[0] -eq 123) 'Client profiles must start with JSON, without a BOM.'
+        Assert-True (($Profile.PSObject.Properties.Name -join ',') -ceq 'schema,rendezvous_server,relay_server,public_key,transport') 'Only five public fields are allowed.'
+        Assert-True ($Profile.schema -eq 1 -and $Profile.transport -ceq 'native' -and $Profile.public_key -ceq $Key) 'Incorrect profile version, transport or key.'
+        Assert-True ($Profile.rendezvous_server -ceq 'demo.local:21116' -and $Profile.relay_server -ceq 'demo.local:21117') 'Incorrect client endpoints.'
+        $FingerprintPath = Join-Path $App 'Birdesk-Server.public-key.sha256.txt'
+        $ExpectedFingerprint = 'ae216c2ef5247a3782c135efa279a3e4cdc61094270f5d2be58c6204b7a612c9'
+        Assert-True ([IO.File]::ReadAllText($FingerprintPath) -ceq $ExpectedFingerprint) 'Fingerprint must hash the 32 decoded public bytes.'
+        Assert-True (-not $Raw.Contains('never-export-this')) 'Extra local settings escaped.'
+        Export-BirdeskRelayProfile $Data $App
+        Assert-True ([IO.File]::ReadAllText($Path) -ceq $Raw) 'Profile changed on reinstall.'
+        foreach ($Invalid in @('bad', ('A' * 43 + '='), [Convert]::ToBase64String([byte[]](1..64)))) {
+            [IO.File]::WriteAllText($KeyFile, $Invalid)
+            Assert-Rejected { Export-BirdeskRelayProfile $Data $App }
+        }
+        [IO.File]::WriteAllText($KeyFile, $Key)
+        foreach ($Invalid in @('65531','21116:21117','0')) {
+            [IO.File]::WriteAllText($EnvPath, $Config.Replace('21116', $Invalid))
+            Assert-Rejected { Export-BirdeskRelayProfile $Data $App }
+        }
+        [IO.File]::WriteAllText($EnvPath, $Config.Replace('relay-only','production'))
+        Assert-Rejected { Export-BirdeskRelayProfile $Data $App }
+        foreach ($BadPath in @('', $App, " $Data", (Join-Path $Temporary 'another-server'))) {
+            [IO.File]::WriteAllText($EnvPath, $Config.Replace("BIRDESK_DATA_DIR=$Data", "BIRDESK_DATA_DIR=$BadPath"))
+            Assert-Rejected { Export-BirdeskRelayProfile $Data $App }
+        }
+        Assert-True ([IO.File]::ReadAllText($Path) -ceq $Raw) 'Malformed inputs replaced the valid profile.'
+        Assert-True ([IO.File]::ReadAllText($FingerprintPath) -ceq $ExpectedFingerprint) 'Invalid configuration replaced the fingerprint.'
+        [IO.File]::WriteAllText($EnvPath, $Config.Replace('PORT=21116','PORT=22116'))
+        Export-BirdeskRelayProfile $Data $App
+        Assert-True (([IO.File]::ReadAllText($Path) | ConvertFrom-Json).relay_server -ceq 'demo.local:22117') 'Preserved port ignored.'
+        $RelayConfig = Get-BirdeskRelayConfig $Data
+        Assert-True ($RelayConfig.RendezvousPort -eq 22116 -and $RelayConfig.RelayPort -eq 22117) 'Startup ports differ from export.'
+    }
+    Run-Test 'relay readiness checks the actual configuration before starting or restarting' {
+        $Manager = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/manage-native.ps1') -Raw
+        Assert-True ($Manager.Contains('foreach ($Port in @($RelayConfig.RendezvousPort, $RelayConfig.RelayPort))')) 'Readiness must use the configured ports.'
+        Assert-True (([regex]::Matches($Manager, 'Wait-ApplicationReady \$RelayConfig')).Count -eq 2) 'Pass configured ports on both Start and Restart.'
+        Assert-True ($Manager.IndexOf('$RelayConfig = Get-BirdeskRelayConfig $DataDir') -ge 0 -and
+            $Manager.IndexOf('$RelayConfig = Get-BirdeskRelayConfig $DataDir') -lt $Manager.IndexOf('switch ($Action)')) 'Validate relay configuration before service changes.'
+    }
+    Run-Test 'the optional server is isolated and never launched by SmartAssist updates' {
+        $Iss = Get-Content -LiteralPath (Join-Path $Repository 'infra/deploy/windows/setup-common.iss') -Raw
+        Assert-True ($Iss -match 'ServerSetup.*Flags: dontcopy') 'Do not install server files into SmartAssist.'
+        Assert-True ($Iss -match 'BirdeskServer-Setup\.exe.*RELAYONLY=1.*postinstall skipifsilent.*unchecked; Check: CanOfferRelay; BeforeInstall: PrepareRelaySetup') 'Secondary setup must be unchecked and interactive only.'
+        Assert-True ($Iss -match 'Configured and not WizardSilent and not InteractiveUpgrade and not ServerExists') 'Do not offer during updates or to an existing server.'
+        Assert-True ($Iss -match 'GetSHA256OfFile.*BirdeskServer-Setup\.exe.*ServerHash') 'Nested installer is not bound to the signed digest.'
+        Assert-True ($Iss -match '(?s)RelayOnly and \(WizardSilent or not IsRelay or ServerExists\).*?Exit;.*?GetManagerParameters\(''Stop''\)') 'Check a nested installation before stopping any service.'
+        Assert-True ($Iss -match '(?s)if HasWorkspace then begin.*?ImportZip.*?end else if RelayPage') 'Hidden import fields must not reach relay setup.'
+        Assert-True ($Iss -notmatch 'New-NetFirewallRule|netsh ') 'Setup must not change firewall policy.'
+        $Cleanup = ($Iss -split '\[UninstallDelete\]')[1].Split('[')[0]
+        foreach ($Name in @('Birdesk-Server.birdesk.json', 'Birdesk-Server.public-key.sha256.txt')) {
+            Assert-True ($Cleanup.Contains('Type: files; Name: "{app}\' + $Name + '"')) 'Public profile file missing from server uninstall cleanup.'
+        }
+        Assert-True ($Cleanup -notmatch 'commonappdata|filesandordirs|id_ed25519') 'Do not delete persistent server identity.'
     }
     Run-Test 'WinSW v2 XML escapes paths and uses a restricted service account' {
         $App = Join-Path $Temporary 'Program Files & Company'
@@ -101,6 +175,8 @@ try {
         $Relay = New-BirdeskServiceXml 'BirdeskServer' 'relay' $App $Data
         Assert-True ($Relay.service.arguments -eq 'relay') 'Relay selected the monolith command.'
         Assert-True ($Relay.service.env.name -eq 'BIRDESK_ENV_FILE') 'Private config file was not selected.'
+        Assert-True ($Relay.service.startmode -ceq 'Manual' -and -not $Relay.SelectSingleNode('/service/delayedAutoStart')) 'A new relay must not start implicitly at reboot.'
+        Assert-True ($Xml.service.startmode -ceq 'Automatic' -and $Xml.service.delayedAutoStart -ceq 'true') 'Store startup policy changed.'
         Assert-True (-not $Xml.OuterXml.Contains('BIRDESK_SECRET_KEY')) 'Private key appeared in the service XML.'
         Assert-Rejected { New-BirdeskServiceXml 'BirdeskStore' 'store' ($App + '%TEMP%') $Data }
     }

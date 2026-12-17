@@ -1,6 +1,20 @@
 .track-navbar {
   justify-content: space-between;
   padding: 0 24px;
+  min-height: 74px;
+  gap: 12px;
+}
+
+.track-navbar [data-theme-label] { display: none; }
+.track-navbar .theme-toggle-sa svg { flex-shrink: 0; }
+.track-navbar .workspace-account { flex-shrink: 0; }
+
+@media (max-width: 520px) {
+  .track-navbar { padding: 8px 14px; height: auto; }
+  #trackIdentity .brand-info h1 { font-size: .9rem; line-height: 1.15; }
+  #trackIdentity { gap: 8px; }
+  #trackingForm > div:has(#trackInput) { flex-direction: column; }
+  #trackInput { width: 100%; }
 }
 
 .track-container {

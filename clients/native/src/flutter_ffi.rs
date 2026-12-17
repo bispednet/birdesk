@@ -53,6 +53,10 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
     } else {
         crate::read_custom_client(custom_client_config);
     }
+    #[cfg(windows)]
+    if crate::birdesk_relay::invalid() {
+        return;
+    }
     crate::birdesk_config::apply();
     #[cfg(target_os = "android")]
     {
@@ -2827,27 +2831,28 @@ pub fn main_get_common(key: String) -> String {
         return crate::birdesk_policy::edition().to_owned();
     }
     if key == "birdesk-vps-relay-only" {
-        return crate::birdesk_config::API_SERVER.is_empty().to_string();
+        return crate::birdesk_config::api_server().is_empty().to_string();
     }
     if key == "birdesk-api-server" {
-        return crate::birdesk_config::API_SERVER.to_owned();
+        return crate::birdesk_config::api_server().to_owned();
     }
     if key == "birdesk-relay-server" {
-        return format!(
-            "{} / {}",
-            crate::birdesk_config::RENDEZVOUS_SERVER,
-            crate::birdesk_config::RELAY_SERVER
-        );
+        let (id, relay, _, _) = crate::birdesk_config::endpoints();
+        return format!("{id} / {relay}");
+    }
+    #[cfg(windows)]
+    if key == "birdesk-relay-fingerprint" {
+        return crate::birdesk_relay::current().map(|p| p.fingerprint()).unwrap_or_default();
     }
     if key == "birdesk-management-url" {
         let override_url = get_local_option("birdesk-smartassist-url".to_owned());
         if !override_url.trim().is_empty() {
             return normalize_smartassist_url(override_url.trim());
         }
-        if !crate::birdesk_config::API_SERVER.is_empty() {
+        if !crate::birdesk_config::api_server().is_empty() {
             return format!(
                 "{}/smartassist/",
-                crate::birdesk_config::API_SERVER.trim_end_matches('/')
+                crate::birdesk_config::api_server().trim_end_matches('/')
             );
         }
         return "http://127.0.0.1:8095/smartassist/".to_owned();

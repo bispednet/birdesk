@@ -49,6 +49,12 @@ class _BirdeskAccountPanelState extends State<BirdeskAccountPanel> {
   Widget build(BuildContext context) {
     final p = BispedPalette.of(context);
     final acc = _store.account;
+    if (_store.localOnly) {
+      return Text(BirdeskI18n.tr(
+        'Server dedicato. La rubrica personale resta su questo PC. Per condividerla usa la rubrica del laboratorio in SmartAssist.',
+        'Dedicated server. Your personal address book stays on this PC. Use the SmartAssist shop address book to share devices.',
+      ));
+    }
 
     if (acc != null) {
       return Column(
@@ -82,8 +88,8 @@ class _BirdeskAccountPanelState extends State<BirdeskAccountPanel> {
                       if (_store.lastSyncAt != null)
                         Text(
                           BirdeskI18n.tr(
-                            'Rubrica sincronizzata con rd.bisped.net',
-                            'Address book synced with rd.bisped.net',
+                            'Rubrica sincronizzata con Birdesk Cloud',
+                            'Address book synced with Birdesk Cloud',
                           ),
                           style: TextStyle(fontSize: 11, color: p.muted),
                         ),
@@ -136,8 +142,8 @@ class _BirdeskAccountPanelState extends State<BirdeskAccountPanel> {
         const SizedBox(height: 4),
         Text(
           BirdeskI18n.tr(
-            'Collega il tuo account rd.bisped.net per sincronizzare la rubrica dei PC e ricevere notifiche email di accesso.',
-            'Link your rd.bisped.net account to sync your device address book and receive sign-in email notices.',
+            'Collega il tuo account Birdesk Cloud per sincronizzare la rubrica dei PC e ricevere notifiche email di accesso.',
+            'Link your Birdesk Cloud account to sync your device address book and receive sign-in email notices.',
           ),
           style: TextStyle(fontSize: 12, color: p.muted, height: 1.35),
         ),

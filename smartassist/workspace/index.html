@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>birdesk · Area tecnici bisped</title>
+  <title>SmartAssist · Area tecnici</title>
   <link rel="stylesheet" href="/smartassist/style.css">
   <link rel="stylesheet" href="/smartassist/workspace.css">
   <link rel="stylesheet" href="/smartassist/repair-detail.css">
@@ -36,7 +36,7 @@
   <div id="workspace" hidden>
 
   <header class="workspace-header">
-    <a class="workspace-brand" href="/smartassist/" aria-label="birdesk, area tecnici"><img class="logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><span data-i18n="brand_area">AREA TECNICI</span></a>
+    <a class="workspace-brand" href="/smartassist/" aria-label="SmartAssist"><strong id="shopBrand">SmartAssist</strong><span data-i18n="brand_area">AREA TECNICI</span></a>
     <nav class="workspace-nav" data-i18n-aria="nav_label" aria-label="Area di lavoro">
       <button type="button" data-view="repairs" class="nav-tab-btn active" data-i18n="nav_repairs">Interventi</button>
       <button type="button" data-view="customers" class="nav-tab-btn" data-i18n="nav_customers">Clienti</button>
@@ -72,7 +72,13 @@
       </div>
     </div>
   </header>
-  <div class="workspace-banner"><span><span class="live-dot"></span><span id="serverStatus" data-i18n="connecting_store">Connessione al gestionale…</span></span><span id="shopNameHeader">SmartAssist</span><span id="shopTaglineHeader" data-i18n="shop_tagline_default">Laboratorio</span><button type="button" id="logoutButton" class="text-button" data-i18n="nav_logout">Esci</button></div>
+  <div class="workspace-banner">
+    <span><span class="live-dot"></span><span id="serverStatus" data-i18n="connecting_store">Connessione al gestionale…</span></span>
+    <span id="shopNameHeader">SmartAssist</span>
+    <span id="shopTaglineHeader" hidden></span>
+    <button type="button" id="helpButton" class="text-button" data-i18n="nav_help" aria-keyshortcuts="F1" title="F1" hidden>Aiuto</button>
+    <button type="button" id="logoutButton" class="text-button" data-i18n="nav_logout">Esci</button>
+  </div>
   <div class="container" id="workspaceMain" tabindex="-1">
     <div class="workspace-heading"><h1 id="sectionTitle" data-i18n="nav_repairs">Interventi</h1><div class="heading-actions"><button type="button" class="btn btn-secondary" id="refreshWorkspace" data-i18n-title="btn_refresh_title" title="Aggiorna dati" data-i18n="btn_refresh">↻ Aggiorna</button><button type="button" class="btn btn-primary" data-bind-click="0" data-i18n="btn_new_intake">＋ Ingresso apparato</button></div></div>
     <div id="globalNotice" role="status" aria-live="polite" hidden></div>
@@ -856,6 +862,7 @@
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script src="/smartassist/core.js" defer></script>
+  <script src="/smartassist/shop-brand.js" defer></script>
   <script src="/smartassist/auth.js" defer></script>
   <script src="/smartassist/app.js" defer></script>
   <script src="/smartassist/receipt-print.js" defer></script>

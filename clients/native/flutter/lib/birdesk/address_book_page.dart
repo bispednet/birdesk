@@ -8,6 +8,7 @@ import '../models/platform_model.dart';
 import 'address_book_store.dart';
 import 'birdesk_i18n.dart';
 import 'bisped_ui.dart';
+import 'manual.dart';
 import 'technician_switcher.dart';
 
 enum _AbFilterMode { all, onlineOnly, sortAz }
@@ -134,7 +135,8 @@ class _BirdeskAddressBookPageState extends State<BirdeskAddressBookPage> {
   Future<void> _deleteCurrentContact() async {
     final contact = _currentContact;
     if (contact == null) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showManualDialog<bool>(
+      topic: () => ManualTopic.groups,
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(BirdeskI18n.tr('Elimina contatto', 'Delete contact')),
@@ -165,7 +167,8 @@ class _BirdeskAddressBookPageState extends State<BirdeskAddressBookPage> {
 
   Future<void> _promptGroupDialog({BirdeskGroup? editing}) async {
     final ctrl = TextEditingController(text: editing?.name ?? '');
-    final ok = await showDialog<bool>(
+    final ok = await showManualDialog<bool>(
+      topic: () => ManualTopic.groups,
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(editing == null
@@ -211,7 +214,8 @@ class _BirdeskAddressBookPageState extends State<BirdeskAddressBookPage> {
     var waitingGoogle = false;
     String? errorMsg;
 
-    await showDialog<void>(
+    await showManualDialog<void>(
+      topic: () => ManualTopic.sync,
       context: context,
       barrierDismissible: !busy,
       builder: (dlgCtx) => StatefulBuilder(
@@ -423,7 +427,9 @@ class _BirdeskAddressBookPageState extends State<BirdeskAddressBookPage> {
             child: Text(
               acc != null
                   ? acc.email
-                  : BirdeskI18n.tr('Rubrica locale (non connesso al cloud)', 'Local address book (offline)'),
+                  : _store.localOnly
+                      ? BirdeskI18n.tr('Rubrica locale · Server dedicato', 'Local address book · Dedicated server')
+                      : BirdeskI18n.tr('Rubrica locale (non connesso al cloud)', 'Local address book (offline)'),
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.text),
             ),
@@ -467,7 +473,7 @@ class _BirdeskAddressBookPageState extends State<BirdeskAddressBookPage> {
                 style: TextStyle(fontSize: 12, color: p.muted, decoration: TextDecoration.underline),
               ),
             ),
-          ] else
+          ] else if (!_store.localOnly)
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: p.red,
@@ -718,8 +724,8 @@ class _BirdeskAddressBookPageState extends State<BirdeskAddressBookPage> {
               const SizedBox(height: 6),
               Text(
                 BirdeskI18n.tr(
-                  'Aggiungi i PC dei tuoi clienti per controllarli con un doppio clic. I dati restano salvati in locale e si sincronizzano col tuo account su rd.bisped.net.',
-                  'Save client PCs to connect in a double click. Saved locally and synced with your rd.bisped.net account.',
+                  'Aggiungi i PC dei tuoi clienti per collegarti con un doppio clic.',
+                  'Save PCs here to connect with a double click.',
                 ),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4),
@@ -803,7 +809,10 @@ class _BirdeskAddressBookPageState extends State<BirdeskAddressBookPage> {
               padding: const EdgeInsets.all(20),
               child: _rightTabIndex == 0 && contact != null
                   ? _buildControlTab(p, contact)
-                  : _buildPropertiesTab(p, contact, groups, dropdownGroupValue),
+                  : ManualTarget(
+                      _creatingNew ? ManualTopic.contacts : ManualTopic.groups,
+                      child: _buildPropertiesTab(
+                          p, contact, groups, dropdownGroupValue)),
             ),
           ),
         ],

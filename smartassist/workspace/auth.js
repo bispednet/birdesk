@@ -228,7 +228,7 @@ window.BirdeskAuth = (function () {
     screen.innerHTML = `<div class="auth-layout"><main class="auth-main">
       ${topControlsHtml()}
       <div class="auth-form-card">
-        <h1><img src="/smartassist/assets/smartassist-icon.svg" alt="" width="42" height="42">SmartAssist</h1>
+        <h1 id="loginIdentity"><img src="/smartassist/assets/smartassist-icon.svg" alt="" width="42" height="42"><span data-shop-name>SmartAssist</span></h1>
         <form id="loginForm">
           <div id="credentialFields">
             <label for="username" data-i18n="auth_username">Nome utente</label>
@@ -256,6 +256,7 @@ window.BirdeskAuth = (function () {
     window.BirdeskTheme?.sync?.();
     bindPasswordToggle('loginTogglePw', 'password');
     document.getElementById('loginForm').addEventListener('submit', login);
+    window.SmartAssistShop?.publicIdentity(document.getElementById('loginIdentity'));
     document.getElementById('loginReset').addEventListener('click', () => { pendingCreds = null; showLogin(); });
     document.getElementById('username').focus();
   }
@@ -479,7 +480,7 @@ window.BirdeskAuth = (function () {
 
   async function boot() {
     syncDesktopClass();
-    document.getElementById('authScreen').innerHTML = `<div class="auth-loading"><img class="logo-for-light" src="/smartassist/assets/birdesk-wordmark.svg" alt="birdesk"><img class="logo-for-dark" src="/smartassist/assets/birdesk-wordmark-dark.svg" alt="birdesk"><p data-i18n="auth_boot">${BirdeskCore.escape(tr('auth_boot', 'Apertura area tecnici…'))}</p></div>`;
+    document.getElementById('authScreen').innerHTML = `<div class="auth-loading"><img src="/smartassist/assets/smartassist-icon.svg" alt="SmartAssist" width="42" height="42"><p data-i18n="auth_boot">${BirdeskCore.escape(tr('auth_boot', 'Apertura area tecnici…'))}</p></div>`;
     window.BirdeskI18n?.applyDom?.();
     try { await establish(await request('/birdesk/v1/auth/me')); }
     catch (e) {

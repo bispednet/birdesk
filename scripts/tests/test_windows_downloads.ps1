@@ -15,7 +15,7 @@ foreach ($Name in @('Get-Digest','Assert-WindowsPe','Assert-CleanStore')) {
 $ServerPath = Join-Path $PSScriptRoot '../build-server.ps1'
 $Ast = [System.Management.Automation.Language.Parser]::ParseFile($ServerPath,[ref]$Tokens,[ref]$Errors)
 if ($Errors.Count) { throw ($Errors.Message -join "`n") }
-foreach ($Name in @('Get-Hash','Assert-NativePe64','Get-IntegratedTechnician','Set-PackagedServiceHash')) {
+foreach ($Name in @('Get-Hash','Assert-NativePe64','Get-IntegratedTechnician','Set-PackagedServiceHash','Save-BirdeskStandaloneServer')) {
     $Function = $Ast.Find({param($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq $Name},$true)
     Invoke-Expression $Function.Extent.Text
 }
@@ -74,6 +74,27 @@ try {
     FakePe $Pe $false
     Assert-WindowsPe $Pe $false
     Rejects { Assert-WindowsPe $Pe $true }
+    $ServerStage = Join-Path $Temp 'server-stage'
+    $ServerOut = Join-Path $Temp 'local-only'
+    $null = [IO.Directory]::CreateDirectory($ServerStage)
+    $null = [IO.Directory]::CreateDirectory($ServerOut)
+    $ServerFile = 'BirdeskServer-Setup-2.0.0-test-windows-x64-UNSIGNED-DEVELOPMENT.exe'
+    $Server = @{file=$ServerFile;product='server';data_included=$false;signed=$false;sha256='0'*64}
+    Copy-Item -LiteralPath $Pe -Destination (Join-Path $ServerStage $ServerFile)
+    Rejects { Save-BirdeskStandaloneServer $ServerStage $ServerOut $Server '2.0.0-test' 'Development' }
+    $Server.sha256 = Get-Digest $Pe
+    Rejects { Save-BirdeskStandaloneServer $ServerStage $ServerOut $Server '2.0.0-test' 'Production' }
+    $Server.data_included = $true
+    Rejects { Save-BirdeskStandaloneServer $ServerStage $ServerOut $Server '2.0.0-test' 'Development' }
+    $Server.data_included = $false
+    Save-BirdeskStandaloneServer $ServerStage $ServerOut $Server '2.0.0-test' 'Development'
+    $Local = Join-Path $ServerOut 'server'
+    $Saved = Get-Content -LiteralPath (Join-Path $Local 'artifacts-2.0.0-test-Server-Development.json') -Raw | ConvertFrom-Json
+    if (@(Get-ChildItem -LiteralPath $ServerOut -File).Count -or
+        $Saved.artifacts[0].sha256 -cne $Server.sha256 -or
+        (Get-Digest (Join-Path $Local $ServerFile)) -cne $Server.sha256) {
+        throw 'Server must stay byte-identical and outside the classic download set.'
+    }
     [IO.File]::WriteAllText($Pe,'not an executable')
     Rejects { Assert-WindowsPe $Pe $false }
     $Payload = Join-Path $Temp 'store'
