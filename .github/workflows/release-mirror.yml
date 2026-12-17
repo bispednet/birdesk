@@ -19,7 +19,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Fetch only the three approved binaries and verify their pinned hashes
+      - name: Fetch approved Windows binaries and verify their pinned hashes
         shell: bash
         run: |
           set -euo pipefail
@@ -31,11 +31,14 @@ jobs:
           git merge-base --is-ancestor "$commit" HEAD
           git show "${commit}:package.json" | jq -e --arg v "$version" '.version == $v'
           mkdir verified
-          for edition in lite technician store; do
+          editions=(lite technician store)
+          if jq -e '.sha256 | has("server")' "$manifest" >/dev/null; then editions+=(server); fi
+          for edition in "${editions[@]}"; do
             expected=$(jq -er --arg key "$edition" '.sha256[$key]' "$manifest")
             [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
             name="birdesk-$edition-$version-windows-x64-release-candidate.exe"
             if [[ "$edition" == store ]]; then name="SmartAssist-Setup-$version-windows-x64.exe"; fi
+            if [[ "$edition" == server ]]; then name="BirdeskServer-Setup-$version-windows-x64.exe"; fi
             curl --fail --silent --show-error --retry 2 --max-time 180 --max-filesize 536870912 \
               "https://rd.bisped.net/download.php?id=windows-$edition-x64-$version-preview" -o "verified/$name"
             echo "$expected  verified/$name" | sha256sum --strict -c -

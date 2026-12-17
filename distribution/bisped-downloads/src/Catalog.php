@@ -252,6 +252,27 @@ final class Catalog
                 throw new CatalogException('artifact_size_mismatch');
             }
         }
+        // A separate server installer is a companion download, never a workstation update.
+        foreach ($this->releases as $release) {
+            $setup = $release->server_setup ?? null;
+            if (!$setup instanceof stdClass || $release->edition !== 'store' || !$release->code_signed
+                || $release->architecture !== 'x86_64' || ($release->channel ?? '') !== 'preview'
+                || !preg_match('/\A\d+\.\d+\.\d+-rc\.\d+\z/D', $release->version)
+                || $release->id !== "windows-store-x64-{$release->version}-preview"
+                || ($setup->file ?? null) !== "BirdeskServer-Setup-{$release->version}-windows-x64.exe"
+                || !is_string($setup->sha256 ?? null) || !preg_match('/\A[0-9a-f]{64}\z/D', $setup->sha256)
+                || !is_int($setup->size_bytes ?? null) || $setup->size_bytes < 1 || $setup->size_bytes > 536870912) {
+                continue;
+            }
+            $id = "windows-server-x64-{$release->version}-preview";
+            if (isset($this->artifacts[$id]) || isset($names[$setup->file])) {
+                continue;
+            }
+            $this->artifacts[$id] = (object) [
+                'id' => $id, 'edition' => 'server', 'code_signed' => true,
+                'file' => $setup->file, 'sha256' => $setup->sha256, 'size_bytes' => $setup->size_bytes,
+            ];
+        }
         usort($this->releases, static fn(stdClass $a, stdClass $b): int =>
             ((new DateTimeImmutable($b->published_at)) <=> (new DateTimeImmutable($a->published_at)))
             ?: strcmp($a->id, $b->id));

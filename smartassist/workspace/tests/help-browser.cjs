@@ -183,6 +183,7 @@ module.exports = async function helpBrowser({context, base, check}) {
       await page.evaluate(()=>{
         window.__smartassistHelp=true;
         window.__BIRDESK_TECHNICIAN__=true;
+        window.chrome ??= {};
         window.chrome.webview=new EventTarget();
         window.chrome.webview.postMessage=msg=>window.opened.push(msg);
       });

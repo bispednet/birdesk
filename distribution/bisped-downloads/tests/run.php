@@ -162,6 +162,31 @@ try {
         }
         refuses(fn() => $catalog->open('unregistered-technician'), 'artifact_not_found');
     });
+    test('Optional server download stays outside the workstation feed and checks its own digest', function(Fixture $f): void {
+        $store = $f->addEdition('store');
+        $store->version = '2.0.0-rc.1';
+        $store->id = 'windows-store-x64-2.0.0-rc.1-preview';
+        $id = 'windows-server-x64-2.0.0-rc.1-preview';
+        $setup = (object) ['file' => 'BirdeskServer-Setup-2.0.0-rc.1-windows-x64.exe',
+            'sha256' => hash('sha256', 'test'), 'size_bytes' => 4];
+        $store->server_setup = $setup;
+        $path = $f->root . '/catalog/' . $setup->file;
+        file_put_contents($path, 'test');
+        $f->writeCatalog();
+        check((new Catalog($f->root . '/catalog', $f->public))->artifact($id) === null);
+        $store->code_signed = true;
+        $f->writeCatalog();
+        $catalog = new Catalog($f->root . '/catalog', $f->public);
+        check(count($catalog->releases()) === 2);
+        $handle = $catalog->open($id);
+        check(stream_get_contents($handle) === 'test');
+        fclose($handle);
+        file_put_contents($path, 'oops');
+        refuses(fn() => $catalog->open($id), 'artifact_hash_mismatch');
+        $setup->file = '../server.exe';
+        $f->writeCatalog();
+        check((new Catalog($f->root . '/catalog', $f->public))->artifact($id) === null);
+    });
     test('Store with data or without a no-data attestation is rejected', function(Fixture $f): void {
         $store = $f->addEdition('store');
         $store->data_included = true;

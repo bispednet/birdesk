@@ -190,6 +190,11 @@ $ogImage = 'https://rd.bisped.net/assets/og-preview.png';
                   <p><time datetime="<?= $e($release->published_at) ?>"><?= $published->format($english ? 'j M Y' : 'd/m/Y') ?></time>
                   <?php if ($release->code_signed): ?> · <span data-signature="signed"><?= $t('Firma digitale Windows', 'Digitally signed for Windows') ?></span><?php endif; ?></p>
                   <p class="hash">SHA-256<code><?= $e($release->sha256) ?></code></p>
+                  <?php if ($isStore && isset($release->server_setup)
+                      && ($server = $catalog->artifact("windows-server-x64-{$release->version}-preview"))
+                      && ($server->edition ?? '') === 'server'): ?>
+                    <p><a href="<?= $e($local($server)) ?>"><?= $t('Server di teleassistenza', 'Remote support server') ?></a> · <?= $e(Http::size($server->size_bytes)) ?></p>
+                  <?php endif; ?>
                   <p><a href="https://github.com/bispednet/birdesk" rel="noopener noreferrer"><?= $t('Codice sorgente', 'Source code') ?></a> · <?= $e($source->license) ?> / MIT</p>
                 </div>
               </details>
