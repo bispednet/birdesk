@@ -131,6 +131,71 @@ async fn separate_periods_categories_durations_and_permissions() {
 }
 
 #[tokio::test]
+async fn insights_use_delivery_date_distinct_visit_totals_and_live_balance() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = Arc::new(
+        SmartAssist::open(temp.path().join("insights.db"), [7; 32])
+            .await
+            .unwrap(),
+    );
+    sqlx::raw_sql(r#"
+        INSERT INTO customers(id,name,mobile) VALUES ('customer','Example','');
+        INSERT INTO repairs(id,year,number,created_at,updated_at,state_id,customer_id,customer_name,mobile,model,defect,total_amount,advance_amount)
+        VALUES ('a',2024,1,'2024-03-30 20:00:00','2024-03-31 13:00:00',600,'customer','Example','','','',30.01,10),
+               ('b',2024,2,'2024-02-01 09:00:00','2024-02-01 12:00:00',700,'customer','Example','','','',40,0),
+               ('c',2024,3,'2024-02-01 11:00:00','2024-02-02 12:00:00',700,'customer','Example','','','',0,0),
+               ('old',2023,4,'2023-10-28 11:00:00','2023-10-29 12:00:00',700,'customer','Example','','','',0,0),
+               ('due',2025,5,'2025-01-01','2025-01-01',600,'customer','Example','','','',42.17,20.05),
+               ('paid',2025,6,'2025-01-01','2025-01-01',600,'customer','Example','','','',30,50),
+               ('baseline',2019,7,'2019-01-01','2019-01-01',600,'customer','Example','','','',100,0);
+        INSERT INTO repair_history_baseline VALUES ('baseline','2020-01-01',100);
+        UPDATE repair_pickup SET pickup_notified_at='2024-03-31T11:15:00Z' WHERE repair_id='a';
+        UPDATE repairs SET state_id=700,updated_at='2024-03-31 14:15:00' WHERE id='a';
+        INSERT INTO repair_lifecycle VALUES ('a','2024-03-31 14:15:00'),('b','2024-02-01 12:00:00'),
+                                          ('c','2024-02-02 12:00:00'),('old','2023-10-29 12:00:00');
+        INSERT INTO repair_workflow(repair_id,data,parent_id) VALUES
+               ('a','{"warranty":"product","outcome":"repaired","quote_decision":"accepted"}',NULL),
+               ('b','{"warranty":"none","outcome":"unrepaired"}',NULL),
+               ('c','{"warranty":"shop","outcome":"declined","quote_decision":"declined"}','old');
+        INSERT INTO repair_work_events(repair_id,at,actor_id,actor_name,from_state_id,state_id,part_name,total_cents)
+        VALUES ('a','2024-03-31 01:30:00','x','Staff only',200,300,'',0),
+               ('a','2024-03-31 03:30:00','x','Staff only',300,400,'',0),
+               ('a','2024-03-31 04:00:00','x','Staff only',400,400,'Internal-only part',0),
+               ('a','2024-03-31 04:30:00','x','Staff only',400,450,'',0),
+               ('a','2024-03-31 06:30:00','x','Staff only',450,300,'',0),
+               ('a','2024-03-31 07:30:00','x','Staff only',300,600,'',0),
+               ('b','2024-02-01 09:00:00','x','Staff only',200,300,'',0),
+               ('b','2024-02-01 12:00:00','x','Staff only',300,700,'',0),
+               ('old','2023-10-29 02:15:00','x','Staff only',100,300,'',0),
+               ('old','2023-10-29 12:00:00','x','Staff only',300,700,'',0);
+    "#).execute(db.pool()).await.unwrap();
+    let (status, r) = get(&db, "2024&compare=2023").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(r["outstanding_cents"], 2212);
+    assert_eq!(r["summary"]["average_cents"], 2334);
+    assert_eq!(
+        r["insights"],
+        serde_json::json!({
+            "paid_average_cents":3501, "free_warranty":1,"warranty":2,"returns":1,
+            "unrepaired":2,"outcomes":3,"orders":2,"accepted":1,
+            "work_seconds":9000,"parts_seconds":3600,"external_seconds":7200,"pickup_seconds":3600
+        })
+    );
+    let old = &r["comparison"]["insights"];
+    assert_eq!(old["work_seconds"], Value::Null);
+    assert_eq!(old["pickup_seconds"], Value::Null);
+    assert_eq!(old["paid_average_cents"], Value::Null);
+    assert_eq!(old["outcomes"], 0);
+    assert_eq!(old["orders"], 0);
+    assert!(r["comparison"].get("outstanding_cents").is_none());
+    assert!(!r.to_string().contains("Staff only"));
+    assert!(!r.to_string().contains("Internal-only part"));
+    let day = get(&db, "2024-03-31").await.1;
+    assert_eq!(day["insights"]["work_seconds"], 7200);
+    assert_eq!(day["outstanding_cents"], 2212);
+}
+
+#[tokio::test]
 async fn administrative_closure_never_counts_and_reopen_starts_new_stay() {
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("history.db");

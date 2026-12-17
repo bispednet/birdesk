@@ -121,6 +121,7 @@ impl SmartAssist {
         .bind(&migrated_at)
         .execute(&mut *tx)
         .await?;
+        workflow::migrate_parts(&mut tx).await?;
         let rows = sqlx::query("SELECT id,pin FROM repairs WHERE COALESCE(pin,'')<>''")
             .fetch_all(&mut *tx)
             .await?;

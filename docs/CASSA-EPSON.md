@@ -19,7 +19,7 @@ Anche la chiusura dall'elenco e dall'editor passa dalla cassa quando la categori
 
 ## Configurazione iniziale
 
-Accedi come amministratore e apri **Opzioni → Generale e Laboratorio → Cassa e fatturazione**.
+Accedi come amministratore e apri **Opzioni → Cassa e fatture**.
 
 1. Per **Privati** scegli **Scontrino fiscale · Epson RT**. Inserisci l’IPv4 privato della Epson, senza porta né percorso. Usa il numero operatore assegnato alla postazione (1–12).
 2. A cassa libera, in **Registrazione**, premi **Leggi cassa**. Controlla la matricola rilevata. Il codice 00112 indica modalità Z. La lettura non stampa, non programma la cassa e non interroga le credenziali degli operatori.
@@ -45,7 +45,7 @@ Per abbinare temporaneamente un reparto di tipo diverso, togli la spunta, scegli
 **Configura reparti** modifica la Epson per tutte le postazioni che la usano. **Salva opzioni di cassa** aggiorna gli abbinamenti in SmartAssist. L’installazione conserva gli abbinamenti e lascia invariata la Epson.
 
 1. Dopo la normale chiusura giornaliera riporta la cassa in **Registrazione** e lasciala libera. Procedi prima di emettere vendite, resi o annulli. Evita l’uso contemporaneo da altri programmi.
-2. Entra come amministratore in **Opzioni → Generale e Laboratorio → Cassa e fatturazione**. Con Epson attiva, verifica che indirizzo, operatore e matricola siano salvati. Se manca la matricola, usa **Leggi cassa** e salva le opzioni.
+2. Entra come amministratore in **Opzioni → Cassa e fatture**. Con Epson attiva, verifica che indirizzo, operatore e matricola siano salvati. Se manca la matricola, usa **Leggi cassa** e salva le opzioni.
 3. Premi **Configura reparti**. Controlla la matricola, il numero del reparto, il nome, l’IVA e la destinazione effettiva del reparto. Per esempio, se il 2 è riservato alla manodopera e risulta **ASSISTENZA · Beni**, premi **Cambia** sulla sua riga.
 4. Controlla **Beni → Servizi** e l’IVA invariata. **Conferma sulla cassa** invia la modifica reale. Attendi la verifica. Se il reparto è già di tipo **Servizi**, salta la modifica.
 5. Premi **Leggi cassa**, riattiva **Differenziazione beni / servizi vincolante** se l’avevi disattivata e controlla i due reparti e i metodi di pagamento. Premi **Salva opzioni di cassa**. Verifica gli abbinamenti anche negli altri gestionali che usano quel reparto.
@@ -60,7 +60,7 @@ Riferimenti nei [manuali Epson FP-81 II RT](https://www.scontrinosmart.it/it/fp8
 
 - **Errore prima dell'invio**. La scheda rimane pronta. Controlla lo stato indicato, il rotolo, la matricola e il reparto. Correggi la causa prima di procedere.
 - **Esito incerto o risposta persa**. Evita un secondo invio. Riapri la scheda e controlla se il riferimento è già presente. Se l'operazione è sospesa, le successive emissioni dirette sono bloccate anche dopo il riavvio. L'amministratore confronta numero della scheda, ora, importo e pagamento con il giornale Epson. Attendi che il registratore abbia terminato, verifica l'eventuale documento ancora aperto e risolvi ogni dubbio con il manutentore.
-- In **Cassa e fatturazione** registra l'esito. Se emesso, riporta data, numero documento e numero Z. Se hai accertato che non è stato emesso alcun documento, seleziona **Non emesso**. Aggiungi una nota, conferma la verifica e premi **Registra esito**. La prima scelta completa la riconsegna, la seconda consente di ripartire dalla scheda pronta. Nessuna delle due ristampa o annulla documenti.
+- In **Opzioni → Cassa e fatture** registra l'esito. Se emesso, riporta data, numero documento e numero Z. Se hai accertato che non è stato emesso alcun documento, seleziona **Non emesso**. Aggiungi una nota, conferma la verifica e premi **Registra esito**. La prima scelta completa la riconsegna, la seconda consente di ripartire dalla scheda pronta. Nessuna delle due ristampa o annulla documenti.
 - **Ripristino di un archivio**. Risolvi le operazioni sospese prima di sostituire i dati. Il ripristino disattiva la Epson. Confronta con il giornale tutte le operazioni successive alla data del backup, comprese le schede che risultano di nuovo aperte. Verifica anche gli import già effettuati in Easyfatt. Riattiva la Epson solo dopo il confronto.
 
 ## Fatture e recupero dei file

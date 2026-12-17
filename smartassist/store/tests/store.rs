@@ -34,6 +34,28 @@ fn extract_cookie(resp: &axum::response::Response) -> String {
         .to_owned()
 }
 
+async fn workshop_mode(app: &axum::Router, cookie: &str, enabled: bool, operators: usize) {
+    for path in ["/smartassist/api/meta", "/smartassist/api/stats"] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header("cookie", cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let data = body_json(response).await;
+        assert_eq!(data["multi_technician"], enabled, "{path}");
+        if path.ends_with("meta") {
+            assert_eq!(data["operators"].as_array().unwrap().len(), operators);
+        }
+    }
+}
+
 #[test]
 fn standalone_rejects_wildcard_bind_and_network_allows_lan() {
     assert!(validate_bind("127.0.0.1:8095", StoreMode::Standalone).is_ok());
@@ -276,6 +298,136 @@ async fn first_run_setup_then_conflict_csrf_and_mode_switch() {
 }
 
 #[tokio::test]
+async fn workshop_assignment_uses_active_store_users_until_an_explicit_choice() {
+    let dir = tempdir().unwrap();
+    let cfg = StoreConfig::for_dir(
+        dir.path().to_path_buf(),
+        StoreMode::Standalone,
+        "127.0.0.1:8095".into(),
+        "http://127.0.0.1:8095".into(),
+        [29u8; 32],
+    );
+    let app = build_router(build_state(cfg).await.unwrap());
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/birdesk/v1/auth/setup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"username":"demo_admin","password":"WorkshopTestOnly77!"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = extract_cookie(&response);
+    let admin = body_json(response).await;
+    let send = |method: &str, path: &str, payload: Value| {
+        app.clone().oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header("cookie", &cookie)
+                .header("x-csrf-token", admin["csrf_token"].as_str().unwrap())
+                .header("content-type", "application/json")
+                .body(if payload.is_null() {
+                    Body::empty()
+                } else {
+                    Body::from(payload.to_string())
+                })
+                .unwrap(),
+        )
+    };
+    let view = |url: &str| send("GET", url, Value::Null);
+    let new = json!({"customer_name":"Test workshop","mobile":"0000000000","state_id":300});
+    let first = send("POST", "/smartassist/api/repairs", new.clone())
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let first = body_json(first).await;
+    assert_eq!(first["workflow"]["assignee_id"], "");
+    let url = format!("/smartassist/api/repairs/{}", first["id"].as_str().unwrap());
+    for state in [200, 300] {
+        let response = send("POST", &format!("{url}/status"), json!({"state_id":state}))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let ticket = body_json(view(&url).await.unwrap()).await;
+    assert_eq!(ticket["workflow"]["assignee_id"], "");
+    let filter = "/smartassist/api/repairs?mine=true";
+    assert_eq!(
+        body_json(view(filter).await.unwrap()).await[0]["id"],
+        first["id"]
+    );
+    let account = send(
+        "POST",
+        "/birdesk/v1/users",
+        json!({
+            "name":"demo_second", "password":"WorkshopTestOnly78!", "is_admin":false
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(account.status(), StatusCode::OK);
+    workshop_mode(&app, &cookie, true, 2).await;
+    assert_eq!(body_json(view(filter).await.unwrap()).await, json!([]));
+    let roster = body_json(view("/smartassist/api/meta").await.unwrap()).await;
+    let second = roster["operators"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "demo_second")
+        .unwrap();
+    let user_path = format!("/birdesk/v1/users/{}", second["id"].as_str().unwrap());
+    assert_eq!(
+        send("PATCH", &user_path, json!({"status":0}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    workshop_mode(&app, &cookie, false, 0).await;
+    let mode = "/smartassist/api/workshop-options";
+    assert_eq!(
+        send("PUT", mode, json!({"multi_technician":true}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    workshop_mode(&app, &cookie, true, 1).await;
+    let second = body_json(send("POST", "/smartassist/api/repairs", new).await.unwrap()).await;
+    assert_eq!(second["workflow"]["assignee_name"], "demo_admin");
+    assert_eq!(
+        send("PUT", mode, json!({"multi_technician":false}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        send("PATCH", &user_path, json!({"status":1}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    workshop_mode(&app, &cookie, false, 0).await;
+    assert_eq!(
+        body_json(view(filter).await.unwrap())
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
 async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
     // Source Store (Standalone, key [21; 32])
     let dir_src = tempdir().unwrap();
@@ -313,6 +465,7 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
         .as_str()
         .unwrap()
         .to_owned();
+    workshop_mode(&app_src, &cookie_src, false, 0).await;
 
     // Create a second technician user in Source
     let resp = app_src
@@ -338,6 +491,28 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 
+    // The operator roster must come from the active Store, not ticket history.
+    workshop_mode(&app_src, &cookie_src, true, 2).await;
+    let response = app_src
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/smartassist/api/meta")
+                .header("cookie", &cookie_src)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let meta = body_json(response).await;
+    let roster = meta["operators"].as_array().unwrap();
+    assert_eq!(roster.len(), 2);
+    let tech = roster
+        .iter()
+        .find(|r| r["name"] == "tecnico_banco")
+        .unwrap();
+    assert_eq!(tech.as_object().unwrap().len(), 2);
     // Create a repair with a secret PIN via /smartassist/api/repairs
     let resp = app_src
         .clone()
@@ -404,7 +579,8 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
                 "/smartassist/api/repairs/{}",
                 ticket["id"].as_str().unwrap()
             ),
-            json!({"updated_at":ticket["updated_at"],"work_items":lines}),
+            json!({"updated_at":ticket["updated_at"],"work_items":lines,
+                "workflow":{"assignee_id":tech["id"],"outcome":"replaced","warranty":"product"}}),
         ),
         (
             "/smartassist/api/repair-prices".to_owned(),
@@ -428,6 +604,24 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
         assert_eq!(response.status(), StatusCode::OK);
     }
 
+    // Override the automatic two-user default. The import must keep this
+    // choice together with the existing technician and activity history.
+    let response = app_src
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/smartassist/api/workshop-options")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_src)
+                .header("x-csrf-token", &csrf_src)
+                .body(Body::from(json!({"multi_technician":false}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    workshop_mode(&app_src, &cookie_src, false, 0).await;
     // Export encrypted .bsa bundle
     let resp = app_src
         .clone()
@@ -587,6 +781,7 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
         .unwrap();
     assert_eq!(login_resp.status(), StatusCode::OK);
     let tech_cookie = extract_cookie(&login_resp);
+    workshop_mode(&app_dst, &tech_cookie, false, 0).await;
 
     // Fetch repairs list on Destination via /smartassist/api/repairs
     let repairs_resp = app_dst
@@ -639,6 +834,28 @@ async fn cross_store_encrypted_archive_export_import_rekeys_pins_and_users() {
     let detail: Value = serde_json::from_slice(&raw_bytes).unwrap();
     assert_eq!(detail["work_items"], lines);
     assert_eq!(detail["history"][0]["work_items"], lines);
+    assert_eq!(detail["workflow"]["assignee_id"], tech["id"]);
+    assert_eq!(detail["workflow"]["assignee_name"], tech["name"]);
+    assert_eq!(detail["workflow"]["warranty"], "product");
+    assert_eq!(detail["workflow"]["outcome"], "replaced");
+    assert!(detail["workflow"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["action"] == "assigned"));
+    let mine = app_dst
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/smartassist/api/repairs?mine=true")
+                .header("cookie", &tech_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mine.status(), StatusCode::OK);
+    assert_eq!(body_json(mine).await[0]["id"], detail["id"]);
     assert_eq!(detail["total_amount"], 30.50);
     let catalog = app_dst
         .clone()

@@ -171,7 +171,8 @@ window.BirdeskAdmin = (function () {
       id('userEditPassword').value = '';
       BirdeskWorkspace.closeModal('userModal');
       BirdeskWorkspace.notify(tr('adm_user_saved', 'Account tecnico salvato.'));
-      await loadUsers(BirdeskAuth.user);
+      // Adding or disabling a technician can change the automatic workshop mode.
+      await Promise.all([loadUsers(BirdeskAuth.user), loadMetadata()]);
     } catch (error) { id('userError').textContent = error.message; } finally { finish(); button.disabled = false; }
   }
 

@@ -136,20 +136,62 @@ window.RepairFlow = (() => {
 
   function parts(box, required) {
     const id = box.id === 'edWork' ? 'edPart' : 'flowPart';
-    box.innerHTML = `<label for="${id}">${t('Nome ricambio', 'Part name')} ${required ? '*' : t('(aggiungi allo storico)', '(add to history)')}</label>
-      <input id="${id}" autocomplete="off" maxlength="128" placeholder="${t('Es. RAM 16 GB DDR4', 'e.g. 16 GB DDR4 RAM')}" ${required ? 'required' : ''}>
-      <p class="field-help">${t('Il ricambio rimane nello storico della scheda, senza addebiti automatici.', 'The part stays in the ticket history. It is not charged automatically.')}</p>`;
+    box.innerHTML = `<div class="rw-fields">
+      <label class="rw-wide" for="${id}">${required ? t('Nome ricambio *', 'Part name *') : t('Aggiungi ricambio', 'Add part')}
+        <input id="${id}" autocomplete="off" maxlength="128" placeholder="${t('Es. RAM 16 GB DDR4', 'e.g. 16 GB DDR4 RAM')}" ${required ? 'required' : ''}></label>
+      <label class="rw-check rw-wide"><input type="checkbox" data-ordered> ${t('Già ordinato', 'Already ordered')}</label>
+      <label>${t('Arrivo previsto', 'Expected on')}<input type="date" data-expected></label>
+      <label>${t('Fornitore', 'Supplier')}<input type="text" autocomplete="off" maxlength="100" data-supplier></label>
+    </div>`;
     const input = byId(id);
     return {read() {
       const part_name = input.value.trim();
-      if (required && !part_name) throw new Error(t('Indica il nome del ricambio.', 'Enter a part name.'));
+      const ordered = box.querySelector('[data-ordered]').checked;
+      const expected_on = box.querySelector('[data-expected]').value;
+      const supplier = box.querySelector('[data-supplier]').value.trim();
+      const details = ordered || expected_on || supplier;
+      if ((required || details) && !part_name) throw new Error(t('Indica il nome del ricambio.', 'Enter a part name.'));
+      if (details) return {workflow:{part:{name:part_name, status:ordered?'ordered':'needed', expected_on, supplier}}};
       return part_name ? {part_name} : {};
     }};
   }
 
+  function external(box, repair) {
+    const previous = repair.state_id === 450 ? repair.workflow?.external : null;
+    box.innerHTML = `<div class="rw-fields">
+      <label class="rw-wide">${t('Laboratorio esterno *','External workshop *')}<input data-lab required maxlength="100" autocomplete="off"></label>
+      <label>${t('Rientro previsto *','Expected back *')}<input data-due type="date" required></label>
+      <label>${t('Costo (€)','Cost (€)')}<input data-cost inputmode="decimal" maxlength="10" placeholder="0,00"></label>
+      <label class="rw-wide">${t('Riferimento','Reference')}<input data-reference maxlength="100" autocomplete="off"></label>
+    </div>`;
+    const field = key => box.querySelector('[data-' + key + ']');
+    field('lab').value = previous?.name || '';
+    field('due').value = previous?.due_on || '';
+    field('reference').value = previous?.reference || '';
+    field('cost').value = Number.isInteger(previous?.cost_cents) ? fmt(previous.cost_cents) : '';
+    return {read() {
+      const name = field('lab').value.trim(), due_on = field('due').value;
+      const reference = field('reference').value.trim(), cost = field('cost').value.trim();
+      if (!name || !due_on) throw new Error(t('Indica laboratorio e rientro previsto.', 'Enter the workshop and expected return date.'));
+      const cost_cents = cost ? price(cost) : null;
+      if (previous && previous.name === name && previous.due_on === due_on &&
+          (previous.reference || '') === reference && (previous.cost_cents ?? null) === cost_cents) return {};
+      return {workflow:{external:{name, due_on, reference, cost_cents}}};
+    }};
+  }
+
+  function outcomes() {
+    return {
+      repaired:t('Riparato', 'Repaired'), unrepaired:t('Non riparato','Not repaired'),
+      irreparable:t('Non riparabile','Cannot be repaired'),
+      declined:t('Preventivo rifiutato', 'Quote declined'), uneconomical:t('Riparazione non conveniente', 'Uneconomical repair'),
+      no_fault:t('Nessun difetto riscontrato', 'No fault found'), replaced:t('Sostituito', 'Replaced')
+    };
+  }
+
   // A manually entered total (often the intake quote) is an alternative to
   // detailed lines. Never add a second copy of the original total to the jobs.
-  function work(box, repair, initialItems, editing) {
+  function work(box, repair, initialItems, editing, rejectQuote = false) {
     const amount = byId('edTotal');
     const advance = byId('edAdvance');
     const original = editing ? amount.value : String(repair.total_amount || 0);
@@ -157,7 +199,16 @@ window.RepairFlow = (() => {
     const quote = cents(repair.quote_amount);
     const totalId = editing ? 'edWorkTotal' : 'flowTotal';
     const dueId = editing ? 'edWorkDue' : 'flowDue';
-    box.innerHTML = `<div class="work-heading"><strong>${t('Assistenza e ricambi', 'Labour and parts')}</strong>
+    const outcome = repair.workflow?.outcome || ([600,700].includes(repair.state_id) ? '' : 'repaired');
+    const opportunity = repair.workflow?.opportunity || 'none';
+    box.innerHTML = `<div class="rw-fields rw-result">
+      <label>${t('Esito', 'Outcome')}
+        <select data-outcome>${!outcome ? `<option value="">${t('Esito non registrato','Outcome not recorded')}</option>` : ''}${Object.entries(outcomes()).map(([value,label]) =>
+          `<option value="${value}" ${(rejectQuote ? 'declined' : outcome) === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>
+      </label>
+      ${opportunity === 'done' ? '' : `<label class="rw-check"><input type="checkbox" data-opportunity ${opportunity === 'open' ? 'checked':''}>
+        ${t('Opportunità di vendita','Sales opportunity')}</label>`}
+    </div><div class="work-heading"><strong>${t('Assistenza e ricambi', 'Labour and parts')}</strong>
       ${quote ? `<small>${t('Preventivo', 'Quote')} ${money(quote)}</small>` : ''}</div>
       <div class="work-catalog" aria-label="${t('Listino interventi', 'Repair price list')}"></div>
       <div class="work-lines"></div>
@@ -174,14 +225,34 @@ window.RepairFlow = (() => {
     const host = box.querySelector('.work-lines');
     const add = box.querySelectorAll('[data-new-line]');
     const free = box.querySelector('[data-free]');
+    const selection = box.querySelector('[data-outcome]');
+    // Never carry the rejected estimate into a charge. Operators can still
+    // pick an actual job (e.g. diagnosis) or explicitly close without a fee.
+    let savedManual = original, typedTotal = false;
+    const manualFallback = () => {
+      if (['declined','unrepaired','irreparable','uneconomical','no_fault'].includes(selection.value) && repair.state_id < 600 &&
+          (!editing || (!typedTotal && originalCents === quote))) return '0.00';
+      return savedManual;
+    };
+    selection.addEventListener('change', update);
     let prices = [];
     const lines = lineEditor(host, false, update);
-    function read() {
+    function charges() {
       const {items, sum} = lines.values();
       if (items.length) return {work_items:items, total_amount:sum / 100};
-      if (!editing && !originalCents) throw new Error(t('Scegli un lavoro oppure «Senza addebito».', 'Select a service or No charge.'));
-      const manualTotal = editing ? Number(amount.value) : originalCents / 100;
+      if (!editing && !cents(manualFallback())) throw new Error(t('Scegli un lavoro oppure «Senza addebito».', 'Select a service or No charge.'));
+      const manualTotal = Number(manualFallback());
       return initialItems?.length ? {total_amount:manualTotal, work_items:[]} : {total_amount:manualTotal};
+    }
+    function read() {
+      const result = charges(), workflow = {};
+      const selected = selection.value;
+      const sales = box.querySelector('[data-opportunity]');
+      if (selected !== outcome) workflow.outcome = selected;
+      if (repair.state_id === 200 && selected === 'declined') workflow.quote_decision = 'declined';
+      if (sales && sales.checked !== (opportunity === 'open')) workflow.opportunity = sales.checked ? 'open':'none';
+      if (Object.keys(workflow).length) result.workflow = workflow;
+      return result;
     }
     function update() {
       const detailed = !!host.childElementCount;
@@ -195,14 +266,14 @@ window.RepairFlow = (() => {
       add.forEach(button => { button.disabled = lines.full(); });
       free.hidden = detailed;
       let total;
-      try { total = detailed ? lines.values().sum : editing ? cents(amount.value) : originalCents; }
+      try { total = detailed ? lines.values().sum : cents(manualFallback()); }
       catch { total = null; }
       box.querySelector('#' + totalId).textContent = total === null ? '—' : money(total);
       box.querySelector('[data-deposit]').textContent = money(deposit);
       box.querySelector('[data-balance]').textContent = total !== null && total < deposit
         ? t('Acconto eccedente', 'Excess deposit') : t('Saldo', 'Balance');
       box.querySelector('#' + dueId).textContent = total === null ? '—' : money(Math.abs(total - deposit));
-      const fallback = editing ? cents(savedManual) : originalCents;
+      const fallback = cents(manualFallback());
       manual.hidden = !fallback && !editing;
       manual.textContent = detailed && editing
         ? t('Correggi gli importi sulle singole righe. Per tornare al totale manuale rimuovi le voci.', 'Edit each item price. Remove all items to enter a manual total.')
@@ -213,17 +284,19 @@ window.RepairFlow = (() => {
       if (editing) {
         amount.readOnly = detailed;
         if (detailed && total !== null) amount.value = (total / 100).toFixed(2);
-        else if (!detailed) amount.value = savedManual;
+        else if (!detailed) amount.value = manualFallback();
         recalcDue();
       }
     }
-    let savedManual = original;
-    const changeManual = () => { if (!amount.readOnly) savedManual = amount.value; update(); };
+    const changeManual = () => {
+      if (!amount.readOnly) { savedManual = amount.value; typedTotal = true; }
+      update();
+    };
     if (editing) {
       amount.addEventListener('input', changeManual);
       advance.addEventListener('input', update);
     }
-    const items = initialItems || [];
+    const items = rejectQuote ? [] : initialItems || [];
     if (items.reduce((sum, item) => sum + item.amount_cents, 0) === originalCents) {
       items.forEach(item => lines.add(item));
     }
@@ -256,7 +329,8 @@ window.RepairFlow = (() => {
   }
 
   function selector(r) {
-    const states = [...meta.states];
+    const states = meta.states.filter(s => r.state_id === 450 ? [300,450].includes(s.id)
+      : s.id !== 500 || r.state_id === 500);
     if (!states.some(s => s.id === r.state_id)) states.unshift({id:r.state_id, name:r.state_name});
     const label = saStateName(r.state_id, r.state_name);
     if (r.epson_pending || r.epson_receipt) return `<strong>${esc(label)}</strong>`;
@@ -285,9 +359,10 @@ window.RepairFlow = (() => {
       return;
     }
     clearEdit(true);
-    if (!r || ![400,600,700].includes(state)) return;
+    if (!r || ![400,450,600,700].includes(state)) return;
     box.hidden = false;
-    edit = state === 400 ? parts(box, r.state_id !== state) : work(box, r, r.work_items, true);
+    edit = state === 400 ? parts(box, r.state_id !== state)
+      : state === 450 ? external(box, r) : work(box, r, r.work_items, true);
     edit.state = state;
   }
   function editFields() {
@@ -383,7 +458,8 @@ window.RepairFlow = (() => {
     if (draft) closeModal('repairFlowModal');
     const restoreFocus = document.activeElement === select || document.activeElement === document.body;
     await Promise.all([loadRepairs(), loadStats()]);
-    if (epoch !== generation || document.querySelector('.modal-overlay.active') || byId('repairsView').style.display === 'none') return;
+    if (epoch !== generation) return;
+    if (document.querySelector('.modal-overlay.active') || byId('repairsView').style.display === 'none') return true;
     const refreshed = actionFor(r.id);
     if (restoreFocus && document.activeElement === document.body) {
       (refreshed?.querySelector('.repair-state') || byId('resetRepairFilters')).focus({preventScroll:true});
@@ -395,17 +471,30 @@ window.RepairFlow = (() => {
       else showPickupPrompt(r);
     } else {
       const name = meta.states.find(s => s.id === state)?.name;
-      message(`#${r.number}/${r.year} · ${data.part_name ? t('Ricambio registrato','Part recorded') : saStateName(state, name)}`);
+      const status = state === undefined ? t('Aggiornata','Updated')
+        : data.part_name || data.workflow?.part ? t('Ricambio registrato','Part recorded') : saStateName(state, name);
+      message(`#${r.number}/${r.year} · ${status}`);
     }
+    return true;
   }
 
-  async function open(r, state, checkout = false) {
+  async function updateWorkflow(r, workflow, nextState) {
+    if (!r?.updated_at) {
+      message(t('Aggiorna l’elenco e riprova.', 'Refresh the list and try again.'), 'error');
+      return false;
+    }
+    const data = Object.keys(workflow).length ? {workflow} : {};
+    return !!(await save(r, nextState, data));
+  }
+
+  async function open(r, state, checkout = false, rejectQuote = false) {
     if (active || busy.has(r.id)) return;
     if (!r.updated_at) {
       message(t('Aggiorna l’elenco e riprova.', 'Refresh the list and try again.'), 'error');
       return;
     }
     const waiting = state === 400;
+    const outside = state === 450;
     const delivering = state === 700;
     const draft = {saving:false, checkout};
     active = draft;
@@ -420,14 +509,16 @@ window.RepairFlow = (() => {
       byId('workspace').append(overlay);
     }
     const title = waiting ? (r.state_id === 400 ? t('Aggiungi ricambio', 'Add part') : t('Attesa ricambi', 'Waiting for parts'))
+      : outside ? t('Laboratorio esterno', 'External workshop')
       : delivering ? t('Chiudi e riconsegna', 'Close and return')
       : checkout ? t('Verifica lavori e importi', 'Review work and prices') : t('Pronta per il ritiro', 'Ready for pickup');
     const confirmText = waiting ? t('Salva ricambio', 'Save part')
+      : outside ? t('Registra invio', 'Record dispatch')
       : delivering ? t('Conferma riconsegna', 'Confirm return')
       : checkout ? t('Salva e continua', 'Save and continue') : t('Salva', 'Save');
     const context = [r.customer_name, saDeviceName(r)].filter(Boolean).join(' · ');
-    const canNotify = !waiting && !delivering && !checkout && !!(r.mobile || r.phone);
-    overlay.innerHTML = `<form id="flowForm" class="modal ${waiting ? 'flow-parts' : ''}">
+    const canNotify = state === 600 && !checkout && !!(r.mobile || r.phone);
+    overlay.innerHTML = `<form id="flowForm" class="modal ${waiting || outside ? 'flow-parts' : ''}">
       <div class="modal-header"><div><h3 id="flowTitle">${title}</h3>
         <p>#${esc(r.number)}/${esc(r.year)} · ${esc(context)}</p></div>
         <button type="button" class="modal-close" data-action="close-modal" data-modal="repairFlowModal" aria-label="${t('Chiudi', 'Close')}">×</button></div>
@@ -460,7 +551,7 @@ window.RepairFlow = (() => {
       clearValidation();
       try {
         const fields = draft.fields.read();
-        if (checkout && r.state_id === 600 && JSON.stringify(fields.work_items || []) === JSON.stringify(draft.initialItems)) {
+        if (checkout && r.state_id === 600 && !fields.workflow && JSON.stringify(fields.work_items || []) === JSON.stringify(draft.initialItems)) {
           closeModal(overlay.id);
           continueCheckout(r);
           return;
@@ -469,9 +560,10 @@ window.RepairFlow = (() => {
       } catch (err) { error.dataset.validation = '1'; error.textContent = err.message; }
     });
     if (waiting) draft.fields = parts(box, true);
+    else if (outside) draft.fields = external(box,r);
     else box.textContent = t('Caricamento lavori…', 'Loading work…');
-    openModal(overlay.id, waiting ? byId('flowPart') : byId('flowCancel'));
-    if (!waiting) {
+    openModal(overlay.id, waiting ? byId('flowPart') : outside ? box.querySelector('[data-lab]') : byId('flowCancel'));
+    if (!waiting && !outside) {
       try {
         const summary = await BirdeskAuth.request(repairURL(r.id) + '/work', 'GET', undefined, {quiet:true});
         if (active !== draft) return;
@@ -480,7 +572,7 @@ window.RepairFlow = (() => {
           throw new Error(conflict());
         }
         draft.initialItems = summary.work_items;
-        draft.fields = work(box, r, summary.work_items, false);
+        draft.fields = work(box, r, summary.work_items, false, rejectQuote);
       } catch (err) {
         if (active === draft) {
           box.replaceChildren();
@@ -521,10 +613,11 @@ window.RepairFlow = (() => {
       if (!confirm(`#${r.number}/${r.year} · ${t('Passare a', 'Change to')} «${label}»?${hint}`)) return;
     }
     if (next === 700 && (r.state_id === 600 || usesCheckout(r))) return open(r, 600, true);
-    if ([400,600,700].includes(next)) return open(r, next);
+    if ([400,450,600,700].includes(next)) return open(r, next);
     save(r, next, {});
   });
   byId('edState').addEventListener('change', () => prepareEdit(currentRepair));
   return {selector, bindPrices, close, suspend, prepareEdit, clearEdit, editFields, usesCheckout, continueCheckout,
+    outcomes, updateWorkflow, declineQuote:r => open(r,600,false,true),
     addPart:r => open(r, 400), review:r => open(r, 600, true)};
 })();

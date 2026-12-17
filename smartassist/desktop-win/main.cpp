@@ -36,12 +36,13 @@
 #include "release_version.h"
 #include "desktop_update.h"
 #include "whatsapp_url.h"
+#include "whatsapp_drafts.h"
 #include "backup_oauth.h"
 #include "easyfatt.h"
 #include "receipt_printer.h"
 
 #ifndef SMARTASSIST_VERSION_WSTR
-#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.27"
+#define SMARTASSIST_VERSION_WSTR L"2.0.0-rc.28"
 #endif
 
 namespace {
@@ -64,6 +65,8 @@ constexpr wchar_t kReceiptPrintHandler[] = LR"js(
 (() => {
     if (window !== window.top) return;
     window.__smartassistA4 = true;
+    window.__smartassistWA = true;
+    window.__smartassistOptions = true;
     function printReceipt() {
         const workspace = document.getElementById('workspace');
         if (workspace && !workspace.hidden &&
@@ -1058,6 +1061,42 @@ bool IsActiveWorkspace(ICoreWebView2* sender) {
 }
 
 #include "receipt_workspace.h"
+#include "draft_workspace.h"
+
+// Menu visibility follows the signed-in workspace. It never grants access:
+// openOptionsTab and the service still enforce the operator's permissions.
+constexpr UINT kOptionsIndex = 2;
+constexpr std::wstring_view kOptionsPrefix = L"smartassist-options:";
+constexpr std::wstring_view kLegacyTabs = L"general,account,users,archive,audit";
+
+HMENU WorkspaceMenuBar() {
+    return g_workspaceFullscreen ? g_normalMenu : GetMenu(g_hwndMain);
+}
+
+void SetOptionTabs(std::wstring_view tabs) {
+    HMENU bar = WorkspaceMenuBar();
+    HMENU optMenu = bar ? GetSubMenu(bar, kOptionsIndex) : nullptr;
+    if (!optMenu) return;
+    while (GetMenuItemCount(optMenu) > 0) {
+        if (!DeleteMenu(optMenu, 0, MF_BYPOSITION)) return;
+    }
+    // Match whole keys only. Menu text and commands always come from the host.
+    const auto list = tabs.size() <= 128 ? L"," + std::wstring(tabs) + L"," : std::wstring();
+    const auto has = [&](const wchar_t* key) { return list.find(key) != list.npos; };
+    if (has(L",general,")) AppendMenuW(optMenu, MF_STRING, IDM_OPT_GENERAL, L"&Postazione");
+    if (has(L",whatsapp,")) AppendMenuW(optMenu, MF_STRING, IDM_OPT_WHATSAPP, L"&WhatsApp");
+    if (has(L",account,")) AppendMenuW(optMenu, MF_STRING, IDM_OPT_ACCOUNT, L"&Account e sicurezza");
+    if (GetMenuItemCount(optMenu) > 0 && (has(L",shop,") || has(L",checkout,") || has(L",users,") ||
+                                        has(L",archive,") || has(L",audit,")))
+        AppendMenuW(optMenu, MF_SEPARATOR, 0, nullptr);
+    if (has(L",shop,")) AppendMenuW(optMenu, MF_STRING, IDM_OPT_SHOP, L"&Laboratorio");
+    if (has(L",checkout,")) AppendMenuW(optMenu, MF_STRING, IDM_OPT_CHECKOUT, L"&Cassa e fatture");
+    if (has(L",users,")) AppendMenuW(optMenu, MF_STRING, IDM_OPT_USERS, L"&Utenti");
+    if (has(L",archive,")) AppendMenuW(optMenu, MF_STRING, IDM_OPT_ARCHIVE, L"A&rchivio e servizio");
+    if (has(L",audit,")) AppendMenuW(optMenu, MF_STRING, IDM_OPT_AUDIT, L"Registro a&ttivit\u00E0");
+    EnableMenuItem(bar, kOptionsIndex, MF_BYPOSITION | (GetMenuItemCount(optMenu) ? MF_ENABLED : MF_GRAYED));
+    if (!g_workspaceFullscreen) DrawMenuBar(g_hwndMain);
+}
 
 void EasyfattResult(const wchar_t* action, const wchar_t* status, bool custom,
                     std::wstring_view id = {}) {
@@ -1106,7 +1145,8 @@ void EasyfattMessage(std::wstring_view request) {
 }
 
 void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCommand,
-                          void (*onReceipt)(std::wstring_view) = receipt::message) {
+                          void (*onReceipt)(std::wstring_view) = receipt::message,
+                          drafts::api::Services draftServices = drafts::api::Services()) {
     if (!g_webview) return;
 
     ICoreWebView2Settings* settings = nullptr;
@@ -1144,8 +1184,10 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
         MakeComCallback<ICoreWebView2ContentLoadingEventHandler, ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*>(
             [](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*) -> HRESULT {
                 g_accountActive = false;
+                SetOptionTabs({});
                 g_easyfattPickRequested = false;
                 receipt::reset();
+                drafts::reset();
                 return S_OK;
             }),
         &tok);
@@ -1189,15 +1231,19 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
 
     g_webview->add_WebMessageReceived(
         MakeComCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
-            [onRecovery, onReceipt](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+            [onRecovery, onReceipt, draftServices](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 LPWSTR raw = nullptr;
                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
-                    if (wcsncmp(raw, easyfatt::prefix.data(), easyfatt::prefix.size()) == 0 ||
+                    const bool isDraft = wcsncmp(raw, drafts::api::prefix.data(), drafts::api::prefix.size()) == 0;
+                    const bool isOptions = wcsncmp(raw, kOptionsPrefix.data(), kOptionsPrefix.size()) == 0;
+                    if (isOptions || isDraft || wcsncmp(raw, easyfatt::prefix.data(), easyfatt::prefix.size()) == 0 ||
                         wcsncmp(raw, receipt::api::prefix.data(), receipt::api::prefix.size()) == 0) {
                         LPWSTR source = nullptr;
                         if (SUCCEEDED(args->get_Source(&source)) && source &&
                             easyfatt::workspace(source, g_cfg.targetUrl) && IsActiveWorkspace(sender)) {
-                            if (wcsncmp(raw, easyfatt::prefix.data(), easyfatt::prefix.size()) == 0)
+                            if (isOptions) SetOptionTabs(raw + kOptionsPrefix.size());
+                            else if (isDraft) drafts::message(raw, draftServices);
+                            else if (wcsncmp(raw, easyfatt::prefix.data(), easyfatt::prefix.size()) == 0)
                                 EasyfattMessage(raw + easyfatt::prefix.size());
                             else onReceipt(raw);
                         }
@@ -1280,10 +1326,15 @@ void SetupWebViewHandlers(void (*onRecovery)(RecoveryCommand) = HandleRecoveryCo
                     } else if (type == "session-active" || type == "session-ended") {
                         // The workspace owns the session and its logout.
                         if (IsTrustedSmartAssistOrigin(sender)) {
+                            const bool wasActive = g_accountActive;
                             g_accountActive = type == "session-active";
+                            if (g_accountActive && !wasActive && IsActiveWorkspace(sender))
+                                SetOptionTabs(kLegacyTabs); // Replaced by the RC28 list immediately after login.
                             if (!g_accountActive) {
+                                SetOptionTabs({});
                                 g_easyfattPickRequested = false;
                                 receipt::reset();
+                                drafts::reset();
                             }
                         }
                     } else if (type == "creds-save") {
@@ -1428,11 +1479,6 @@ void BuildMainMenu(HWND hwnd) {
     AppendMenuW(viewMenu, MF_STRING, IDM_VIEW_REPORTS, L"&Report laboratorio");
 
     HMENU optMenu = CreatePopupMenu();
-    AppendMenuW(optMenu, MF_STRING, IDM_OPT_GENERAL, L"&Generale e Laboratorio");
-    AppendMenuW(optMenu, MF_STRING, IDM_OPT_USERS, L"&Utenti e Tecnici");
-    AppendMenuW(optMenu, MF_STRING, IDM_OPT_ACCOUNT, L"&Account e Sicurezza (2FA)");
-    AppendMenuW(optMenu, MF_STRING, IDM_OPT_ARCHIVE, L"A&rchivio (.bsa) e Rete LAN");
-    AppendMenuW(optMenu, MF_STRING, IDM_OPT_AUDIT, L"Registro &Attivit\u00E0");
 
     HMENU svcMenu = CreatePopupMenu();
     AppendMenuW(svcMenu, MF_STRING, IDM_SVC_MANAGER, L"&Stato e Gestione Servizio...");
@@ -1445,7 +1491,7 @@ void BuildMainMenu(HWND hwnd) {
 
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(fileMenu), L"&File");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(viewMenu), L"&Gestionale");
-    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(optMenu), L"&Opzioni");
+    AppendMenuW(bar, MF_POPUP | MF_GRAYED, reinterpret_cast<UINT_PTR>(optMenu), L"&Opzioni");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(svcMenu), L"&Servizio");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(helpMenu), L"&Aiuto");
 
@@ -1509,6 +1555,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             if (wParam == updater::jobTimer) updater::poll();
             if (wParam == updater::installTimer) updater::pollInstall();
             if (wParam == receipt::probeTimer) receipt::poll();
+            if (wParam == drafts::pollTimer) drafts::poll();
             return 0;
         case WM_SETFOCUS:
             if (Docked()) return 0;
@@ -1530,6 +1577,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             if (updater::confirming) return 0;
             if ((g_waitUntil || g_technician) && !RestoreWorkspace(LOWORD(wParam) == kSeparateTechnician)) return 0;
             if (LOWORD(wParam) == kReturnToStore || LOWORD(wParam) == kSeparateTechnician) return 0;
+            if (LOWORD(wParam) >= IDM_OPT_GENERAL && LOWORD(wParam) <= IDM_OPT_CHECKOUT) {
+                const auto options = GetSubMenu(WorkspaceMenuBar(), kOptionsIndex);
+                if (!options || !IsActiveWorkspace(g_webview) ||
+                    GetMenuState(options, LOWORD(wParam), MF_BYCOMMAND) == static_cast<UINT>(-1)) return 0;
+            }
             switch (LOWORD(wParam)) {
                 case IDM_FILE_NEW_INTAKE: ExecWebScript(L"window.openWizard?.();"); break;
                 case IDM_FILE_PRINT:
@@ -1550,8 +1602,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 case IDM_VIEW_REPORTS: ExecWebScript(L"window.BirdeskWorkspace?.switchView('reports');"); break;
                 case IDM_VIEW_REMOTE: ExecWebScript(L"window.BirdeskWorkspace?.switchView('remote');"); break;
                 case IDM_OPT_GENERAL: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('general');"); break;
-                case IDM_OPT_USERS: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('users');"); break;
+                case IDM_OPT_WHATSAPP: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('whatsapp');"); break;
                 case IDM_OPT_ACCOUNT: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('account');"); break;
+                case IDM_OPT_SHOP: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('shop');"); break;
+                case IDM_OPT_CHECKOUT: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('checkout');"); break;
+                case IDM_OPT_USERS: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('users');"); break;
                 case IDM_OPT_ARCHIVE: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('archive');"); break;
                 case IDM_OPT_AUDIT: ExecWebScript(L"window.BirdeskWorkspace?.openOptionsTab('audit');"); break;
                 case IDM_SVC_MANAGER: ShowServiceDialog(); break;
@@ -1637,6 +1692,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             return 0;
         case WM_DESTROY:
             receipt::reset();
+            drafts::reset();
             if (g_controller) { g_controller->Close(); g_controller->Release(); g_controller = nullptr; }
             if (g_webview) { g_webview->Release(); g_webview = nullptr; }
             PostQuitMessage(0);

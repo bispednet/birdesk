@@ -15,6 +15,7 @@ pub mod migration;
 pub mod models;
 mod remote;
 mod repairs;
+mod workflow;
 mod workshop;
 pub use api::{private_router, public_router, remote_router};
 pub use billing::{DaneaExport, DaneaExportRequest};
@@ -29,6 +30,7 @@ use sqlx::{
 };
 use std::{path::Path, time::Duration};
 use tokio::sync::Mutex;
+pub use workflow::{ExternalLab, OperatorDirectory, PartOrder, Workflow, WorkflowEvent};
 
 /// Installed only by BirdeskStore, never by the hosted SmartAssist router.
 #[derive(Clone, Copy)]

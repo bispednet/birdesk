@@ -1,5 +1,7 @@
 # SmartAssist per il negozio
 
+Questa guida include le novità della RC28 in sviluppo. Sulle versioni precedenti alcuni comandi possono mancare.
+
 Per una nuova installazione scegli **SmartAssist** nella [pagina dei download per Windows](https://rd.bisped.net/#downloads). Include Birdesk Technician. Se l’archivio esiste già, [aggiorna il PC che lo ospita](#aggiornare-smartassist-sul-pc-del-negozio) oppure [collega la nuova postazione in rete](#scegliere-la-postazione).
 
 Per il PC del cliente basta [Birdesk Lite](BIRDESK-WINDOWS.md#ricevere-assistenza).
@@ -8,6 +10,7 @@ Per il PC del cliente basta [Birdesk Lite](BIRDESK-WINDOWS.md#ricevere-assistenz
 | --- | --- |
 | Iniziare il turno o configurare la prima postazione | [Primo avvio e accesso](#primo-avvio-e-accesso) |
 | Registrare un cliente o accettare un dispositivo | [Clienti](#clienti) e [Interventi](#interventi) |
+| Trovare le schede da seguire o contattare il cliente | [Avvisi del banco](#avvisi-del-banco) e [Ritiri](#avvisare-il-cliente-e-controllare-i-ritiri) |
 | Restituire un dispositivo, emettere uno scontrino o preparare una fattura | [Riconsegna](#riconsegnare-al-banco) e [configurazione di Epson e Danea](CASSA-EPSON.md) |
 | Collegarti al PC di un cliente | [Teleassistenza](#teleassistenza) |
 | Verificare ore e preparare addebiti | [Ore di teleassistenza](#ore-di-teleassistenza) |
@@ -34,8 +37,8 @@ Il solo servizio di collegamento Birdesk, chiamato *relay*, trasporta le conness
 2. Nella sezione **Il negozio** inserisci il nome dell’attività. Espandi **Recapiti e dati per le ricevute** per aggiungere indirizzo, contatti e dati fiscali.
 3. In **Account amministratore** scegli il nome utente e inserisci due volte la password. Servono almeno 10 caratteri e al massimo 72 byte UTF-8. Puoi anche premere **Genera password** per compilare entrambi i campi. Il pulsante con l’occhio mostra la password.
 4. Conserva la password in modo sicuro e premi **Attiva gestionale SmartAssist**.
-5. Controlla l’intestazione in **Opzioni → Generale e Laboratorio** e fai una prova di stampa prima di consegnare ricevute. Se compare l’avviso che l’account è stato creato ma i dati del negozio sono rimasti incompleti, salvali da questa sezione.
-6. Crea un account personale per ciascun operatore in **Opzioni → Utenti e Tecnici**. Se il negozio ha già un amministratore, chiedi il tuo account a chi lo gestisce.
+5. Controlla l’intestazione in **Opzioni → Laboratorio** e fai una prova di stampa prima di consegnare ricevute. Se compare l’avviso che l’account è stato creato ma i dati del negozio sono rimasti incompleti, salvali da questa sezione.
+6. Crea un account personale per ciascun operatore in **Opzioni → Utenti**. Se il negozio ha già un amministratore, chiedi il tuo account a chi lo gestisce.
 
 ### Iniziare e terminare il turno
 
@@ -67,6 +70,8 @@ Se il salvataggio segnala un problema con il collegamento Danea, verifica prima 
 
 La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazioni aperte, ricambi in attesa, apparati pronti e incasso mensile. Filtra per nome, telefono, categoria, stato e periodo. **Tutti i computer** comprende PC fissi, notebook e vecchie schede **Computer**. I filtri **PC fisso** e **Notebook** mostrano solo la categoria scelta. **Ricerca rapida** trova anche categoria, marca, modello, numero scheda, difetto, seriale e codice di tracciamento. Premi **Azzera filtri** per tornare all’elenco completo.
 
+Con **Gestione multi-tecnico** attiva, **Le mie** mostra le schede assegnate al tuo account. **Tutte** torna all’elenco condiviso. I contatori degli avvisi riguardano il negozio intero, anche quando vedi solo le tue schede.
+
 ### Accettazione al banco
 
 1. Scegli **Ingresso apparato** o premi **Alt + N**. Seleziona privato o azienda. Inizia a digitare il nominativo e seleziona l’eventuale anagrafica esistente. Controlla il cellulare.
@@ -75,11 +80,13 @@ La schermata iniziale mostra le schede più recenti e i riepiloghi di lavorazion
 4. Se l’intervento richiede lo sblocco dell’apparato e il cliente lo autorizza, usa il campo dedicato. Evita di trascrivere il PIN nelle note, nei messaggi o nelle richieste pubbliche.
 5. Registra preventivo e acconto. Premi **Salva e apri ricevuta** oppure, con la stampa rapida attiva, **Salva e stampa**. Se la stampa fallisce, recupera la scheda dall’elenco senza ripetere l’ingresso.
 
-**Zoom e schermo intero.** Apri **Opzioni → Generale e Laboratorio → Zoom interfaccia**. Sposta il cursore dall’80% al 150% a passi del 5%. Rilascia per applicare il valore. Su finestre molto strette il limite può scendere temporaneamente. **Ripristina 100%** torna alla dimensione originale. Per usare l’intero monitor scegli **Schermo intero** o premi **F11**. Premi **Esc** o di nuovo **F11** per uscire.
+**Garanzia.** Per un rientro apri lo storico del cliente e premi **Rientro in garanzia** sulla scheda riconsegnata. Si apre un nuovo ingresso collegato all’originale, con categoria, marca, modello e seriale. Inserisci il difetto attuale e verifica accessori, PIN e importi. Se hai scelto la scheda sbagliata, premi **Scollega**. Per gli altri casi scegli **Prodotto venduto** o **Produttore** nel campo **Garanzia**. Verifica gli eventuali addebiti anche per gli interventi in garanzia.
+
+**Zoom e schermo intero.** Apri **Opzioni → Postazione → Zoom interfaccia**. Sposta il cursore dall’80% al 150% a passi del 5%. Rilascia per applicare il valore. Su finestre molto strette il limite può scendere temporaneamente. **Ripristina 100%** torna alla dimensione originale. Per usare l’intero monitor scegli **Schermo intero** o premi **F11**. Premi **Esc** o di nuovo **F11** per uscire.
 
 ### Stampa A4
 
-Per saltare l’anteprima attiva **Opzioni → Generale e Laboratorio → Stampa rapida A4**. La preferenza è locale e inizialmente disattivata. Vale per i nuovi ingressi e per **Stampa** nell’elenco. Nell’app Windows scegli **Stampante A4 di questo PC** per stampare direttamente. Nel browser resta la finestra di sistema. La stampa A4 è separata dalla cassa fiscale.
+Per saltare l’anteprima attiva **Opzioni → Postazione → Stampa rapida A4**. La preferenza è locale e inizialmente disattivata. Vale per i nuovi ingressi e per **Stampa** nell’elenco. Nell’app Windows scegli **Stampante A4 di questo PC** per stampare direttamente. Nel browser resta la finestra di sistema. La stampa A4 è separata dalla cassa fiscale.
 
 Per controllare il foglio apri la scheda e scegli **Anteprima A4**, anche con la stampa rapida attiva. Dopo l’invio diretto o alla chiusura del dialogo di stampa, anche se annulli, torni all’elenco. In caso di errore l’anteprima rimane aperta. Se l’invio è incerto, controlla la coda prima di riprovare. SmartAssist non reinvia il foglio automaticamente.
 
@@ -87,7 +94,7 @@ Per controllare il foglio apri la scheda e scegli **Anteprima A4**, anche con la
 
 **Codice di tracciamento.** Le nuove ricevute riportano un codice di 15 caratteri. Cercalo in **Ricerca rapida** oppure leggi il codice a barre con lo scanner. I codici lunghi già stampati continuano a funzionare anche dopo una ristampa in formato breve. Le schede importate mantengono i codici originali e per la verifica sul portale richiedono anche il cellulare. Il solo numero progressivo non consente di consultare una scheda sul portale.
 
-**Stampa PIN e password del dispositivo** è attiva per impostazione predefinita in **Opzioni → Generale e Laboratorio**. Il campo dedicato compare sulla scheda del laboratorio. Il difetto compare anche sulla copia cliente, comprese eventuali credenziali scritte nella descrizione. Disattiva la casella per nascondere il campo e oscurare le credenziali riconoscibili nei testi. Zoom e preferenza di stampa sono salvati per profilo su questa postazione. Controlla l’anteprima di entrambe le copie, perché importi e credenziali nel testo libero possono sfuggire ai filtri. Custodisci la scheda tecnica con l’apparato.
+**Stampa PIN e password del dispositivo** è attiva per impostazione predefinita in **Opzioni → Postazione**. Il campo dedicato compare sulla scheda del laboratorio. Il difetto compare anche sulla copia cliente, comprese eventuali credenziali scritte nella descrizione. Disattiva la casella per nascondere il campo e oscurare le credenziali riconoscibili nei testi. Zoom e preferenza di stampa sono salvati per profilo su questa postazione. Controlla l’anteprima di entrambe le copie, perché importi e credenziali nel testo libero possono sfuggire ai filtri. Custodisci la scheda tecnica con l’apparato.
 
 ### Avvisi del banco
 
@@ -95,15 +102,20 @@ Apri **Interventi**. La fascia **Avvisi** indica le attività che richiedono att
 
 | Avviso | Quando compare | Cosa fare |
 | --- | --- | --- |
+| Da avviare | Dal terzo giorno in carico | Avvia la diagnosi. |
+| Preventivi | Dal terzo giorno in attesa | Verifica la risposta del cliente. |
+| In lavorazione | Dal giorno successivo all’avvio, al rientro o all’ultimo aggiornamento del lavoro | Apri **Aggiorna lavoro** e annota i progressi. |
+| Da ordinare | Manca la conferma di un ordine | Controlla la fornitura prima di ordinare. |
+| Ricambi | Dalla data di arrivo prevista o, se manca, dopo 15 giorni dall’ordine | Contatta il fornitore o registra l’arrivo. |
+| Lab. esterno | Dalla data di rientro prevista | Verifica il rientro con il laboratorio. |
+| Nuovo prodotto | Opportunità di vendita aperta su una scheda pronta o riconsegnata | Ricontatta il cliente e scegli **Completa opportunità** nella scheda. |
 | Da avvisare | Appena pronto, senza avviso registrato | Controlla l’esito, avvisa il cliente e conferma l’invio. |
+| Richiamo 48 h | Dopo 48 ore dal primo avviso, senza altri contatti registrati | Ricorda che l’apparato è disponibile. |
+| Richiamo 10 gg | Dal giorno 10, se manca un contatto da quel giorno e sono passate almeno 48 ore dall’ultimo | Chiedi quando passerà il cliente. |
 | Da sollecitare | Dal giorno 90 senza sollecito valido | Invia il sollecito e conferma solo dopo l’invio. |
 | Da verificare | Dal giorno 120 con sollecito registrato dal giorno 90 | Controlla esito, accordi e comunicazioni con il responsabile. |
-| Da avviare | Dal terzo giorno in carico | Avvia la diagnosi e aggiorna lo stato. |
-| In lavorazione | Dal terzo giorno in laboratorio o dal rientro | Controlla il lavoro e il prossimo passaggio. |
-| Preventivi | Dal settimo giorno in attesa | Verifica se il cliente ha risposto. |
-| Ricambi | Dal quindicesimo giorno di attesa | Controlla la fornitura. Riprendi la lavorazione oppure registra l’esito e prepara la restituzione. Se il pezzo non è arrivato, ricontatta il fornitore e aggiorna il cliente. |
 
-Si contano i giorni di calendario in Italia. Il giorno d’ingresso nello stato vale zero. Correggere una nota, un recapito o un importo non fa ripartire il conteggio. Le schede in attesa ricambi non generano anche l’avviso di lavorazione. Per le vecchie schede senza data esatta il tempo indicato è una stima prudenziale dall’ultima modifica attendibile o dall’aggiornamento. Le scadenze non cambiano lo stato e non inviano messaggi.
+I giorni seguono il calendario italiano, con il giorno di partenza a zero. Le 48 ore sono effettive. Una data concordata sospende i primi due richiami fino a quel giorno incluso. I giorni 10, 90 e 120 si contano sempre dal primo avviso. Le scadenze aiutano a decidere chi contattare. Stato e invio restano in mano all’operatore.
 
 **Mancato ritiro.** Quando l’apparato è disponibile, avvisa il cliente e registra l’invio. Conserva riscontro della comunicazione. SmartAssist conosce la data che hai confermato e non verifica la ricezione del messaggio.
 
@@ -117,8 +129,11 @@ Si contano i giorni di calendario in Italia. Il giorno d’ingresso nello stato 
 
 **Per cambiare stato** usa il menu direttamente sulla riga. I passaggi ordinari, ad esempio in lavorazione, si salvano alla selezione. Nei passaggi che chiedono altri dati puoi annullare prima di salvare.
 
-* **Attesa ricambi** richiede il nome del pezzo. Scrivi ad esempio «RAM 16 GB DDR4» e premi Invio. Se ne serve un secondo, apri la scheda e scegli **Aggiungi ricambio**. Ogni registrazione conserva data e operatore. Il secondo pezzo non azzera i giorni di attesa. Il costo si decide separatamente.
-* **Pronta per il ritiro** apre i lavori eseguiti. Seleziona una o più voci, correggi nome e prezzo sulla singola scheda oppure usa **+ Altra voce** per un ricambio o un lavoro fuori listino. Le voci sostituiscono il totale precedente. Il preventivo resta visibile. Per togliere una riga premi ×. Per azzerare il conto rimuovi le voci e scegli **Senza addebito**.
+* Con **Gestione multi-tecnico** attiva, **Inizia lavorazione** assegna a te la scheda se è libera. Per passarla a un collega scegli il suo nome in **Tecnico**. Con **+ Attività** registra un avanzamento nello storico. Anche modificare il testo dei lavori eseguiti aggiorna l’ultima attività.
+* **Attesa preventivo** mostra l’importo nella scheda. Premi **Accettato** per registrare il consenso e iniziare il lavoro. **Rifiutato** apre la preparazione al ritiro con l’esito già selezionato. Verifica gli eventuali costi concordati prima di salvare. Un semplice cambio di stato non documenta il consenso.
+* **Attesa ricambi** richiede il nome del pezzo. Puoi indicare fornitore e arrivo previsto. Spunta **Già ordinato** oppure usa **Segna ordinato** quando effettui l’ordine. Il nome del pezzo apre i dati della fornitura. Con **Aggiungi ricambio** registri un altro pezzo. Premi **Ricevuto** per ogni arrivo e **Ricevuto · riprendi** per l’ultimo. Sulle vecchie schede controlla **Verifica ordine** prima di riordinare.
+* **Laboratorio esterno** richiede il nome del laboratorio e la data di rientro prevista. Puoi aggiungere riferimento e costo interno. Al ritorno premi **Rientrato · riprendi** prima di preparare la consegna. L’addebito al cliente si decide separatamente.
+* **Pronta per il ritiro** apre lavori e importi. Controlla **Esito** anche quando il prodotto è stato sostituito o il difetto non si è presentato. Se il cliente valuta un altro prodotto, spunta **Opportunità di vendita** per ricordarti di ricontattarlo. Scegli le voci dal listino o inseriscile a mano. La somma sostituisce il totale precedente. Per azzerare il conto togli le voci con × e scegli **Senza addebito**.
 * **Chiusa / Riconsegnata** serve quando il cliente ha ritirato l’apparato. Dalla scheda pronta puoi passare direttamente a **Riconsegna**. Se per il cliente è previsto un documento, anche la chiusura dall’elenco o da **Modifica** apre il riepilogo di cassa. Annullando in questo punto conservi i lavori e la scheda resta pronta.
 
 Se un collega ha già cambiato la scheda, il gestionale segnala il conflitto. Copia le modifiche della bozza, riapri la scheda e confrontale con i dati salvati. Lo storico parte dai nuovi aggiornamenti. I passaggi precedenti all’aggiornamento restano documentati nelle note esistenti, se presenti.
@@ -127,21 +142,23 @@ Se un collega ha già cambiato la scheda, il gestionale segnala il conflitto. Co
 | --- | --- |
 | Aperta / In carico | Verifica apparato, difetto e richiesta di salvataggio dati. |
 | Attesa preventivo | Registra importo e accordi presi con il cliente. |
-| In lavorazione in laboratorio, Attesa ricambi, Rientrata da lab | Annota materiale, lavorazioni e verifiche ancora da fare. |
+| In lavorazione, Attesa ricambi, Laboratorio esterno | Registra progressi, forniture e rientri. |
 | Pronta per ritiro | Controlla esito, importo totale, acconto e saldo prima di avvisare il cliente. |
 | Chiusa / Riconsegnata | Registra l’intervento eseguito e le note di riconsegna. Verifica la restituzione degli accessori. |
 | Annullata | Conserva la scheda dell’intervento annullato. **Elimina** richiede conferma e rimuove la scheda. |
 
 Nel campo dell’importo totale inserisci il prezzo **prima** di sottrarre l’acconto. Un ripristino da 70 € e un backup da 35 € danno un totale di 105 €. Se il cliente ha anticipato 20 €, il saldo è 85 €. Quando l’acconto supera il totale, verifica la differenza in cassa.
 
-**Listino del negozio.** L’amministratore apre **Opzioni → Generale e Laboratorio → Listino interventi**, modifica le voci e preme **Salva listino**. I prezzi iniziali proposti sono ripristino sistema operativo 70 €, rimozione virus 65 €, backup dati 35 €, installazione software 25 €, pulizia interna 40 €, montaggio ricambio 30 € e diagnosi 12 €. Le modifiche al listino valgono per le scelte successive. I lavori già salvati mantengono gli importi concordati.
+**Listino del negozio.** L’amministratore apre **Opzioni → Laboratorio → Listino interventi**, modifica le voci e preme **Salva listino**. I prezzi iniziali proposti sono ripristino sistema operativo 70 €, rimozione virus 65 €, backup dati 35 €, installazione software 25 €, pulizia interna 40 €, montaggio ricambio 30 € e diagnosi 12 €. Le modifiche al listino valgono per le scelte successive. I lavori già salvati mantengono gli importi concordati.
 
 ### Avvisare il cliente e controllare i ritiri
 
 1. In **Interventi** seleziona **Pronta per Ritiro** dalla riga. Controlla lavori, apparato e saldo. **Salva e avvisa** apre la bozza WhatsApp. Se preferisci avvisare il cliente più tardi scegli **Salva** e usa **Avvisa via WhatsApp** nella riga. Nel modulo di modifica il comando equivalente è **Salva e apri WhatsApp**.
-2. Su Windows, con un cellulare valido, il gestionale apre la bozza in WhatsApp Desktop. Se l’app non è associata o Windows ne rifiuta l’avvio, usa il collegamento web. Nel browser o se manca il cellulare controlla l’anteprima, completa il numero e premi **Apri WhatsApp**. La correzione del numero vale solo per questo messaggio. Personalizza il testo in **Opzioni → Generale e Laboratorio → Dati Laboratorio, Ricevute e WhatsApp**.
+2. Su Windows, con un cellulare valido, il gestionale apre la bozza in WhatsApp Desktop. Se l’app non è associata o Windows ne rifiuta l’avvio, usa il collegamento web. Nel browser o se manca il cellulare controlla l’anteprima, completa il numero e premi **Apri WhatsApp**. La correzione del numero vale solo per questo messaggio. L’amministratore può personalizzare il testo in **Opzioni → WhatsApp**.
 3. Controlla destinatario e testo nella chat, premi **Invia** e torna in SmartAssist. Premi **Confermo l’invio**. Se hai annullato o WhatsApp non è partito, chiudi con **Annulla**. La scheda resta pronta e puoi riprovare.
 4. Controlla **Primo avviso** sulla riga. L’ora è quella della conferma del tecnico. SmartAssist non verifica consegna o lettura su WhatsApp. Se la conferma è incerta, aggiorna l’elenco e verifica la data prima di inviare di nuovo il messaggio.
+
+**Telefonata e data di ritiro.** Apri questa sezione nella scheda pronta. Premi **Avvisato per telefono** solo dopo aver parlato con il cliente. Puoi registrare insieme la data concordata. Dopo il primo contatto puoi anche scegliere una data da oggi in avanti e premere **Salva data** o annullare l’appuntamento con **Rimuovi data**. Lo storico mostra canale, operatore e orario. Dal giorno 90 la telefonata resta nello storico, ma serve comunque l’ultimo sollecito scritto.
 
 In **Interventi → Stato** puoi scegliere due filtri.
 
@@ -151,6 +168,14 @@ In **Interventi → Stato** puoi scegliere due filtri.
 | **Non ritirati dal 90° giorno** | Apparati ancora pronti dal giorno 90 incluso, ordinati dal primo avviso più vecchio. |
 
 Per un secondo contatto scegli **Invia sollecito** e conferma dopo l’invio. Compare la data dell’ultimo sollecito. I 90 giorni continuano a decorrere dal primo avviso. Passando a **Chiusa / Riconsegnata** o a un altro stato la scheda esce dai filtri. Se torna pronta si apre un nuovo ciclo di avvisi. Gli avvisi precedenti restano nel registro delle operazioni. Il filtro agevola il controllo dei ritiri e non avvia alcuna procedura automatica.
+
+### Rivedere una bozza WhatsApp
+
+Per leggere il messaggio prima di aprire la chat, entra nella scheda e scegli **WhatsApp** o **Avvisa via WhatsApp**. La bozza locale tiene conto di preventivo, ricambi, esito e ritiro concordato. Controlla recapito, importi e testo. Puoi modificarla a mano.
+
+Su SmartAssist per Windows, in **Opzioni → WhatsApp**, puoi salvare una chiave personale GemRouter. La chiave resta in Gestione credenziali per l’utente Windows di quel PC. Con **Rimuovi** cancelli la copia locale. Chi usa lo stesso profilo Windows condivide questa impostazione.
+
+Nell’anteprima premi **Riformula** per chiedere una variante. GemRouter riceve la chiave per autenticare la richiesta, la lingua, la situazione generica e i nomi dei campi. SmartAssist inserisce i valori sul PC. Il testo che hai digitato resta locale. **Ripristina** recupera la bozza precedente. Se il testo riporta un appuntamento concordato, la bozza resta locale. Controlla sempre il risultato prima di aprire WhatsApp.
 
 ### Riconsegnare al banco
 
@@ -163,19 +188,19 @@ Su una scheda pronta premi **Riconsegna**. Verifica cliente, apparato e saldo. I
 | **Vendita al banco · Easyfatt** | Importa l’XML scaricato e gestisci la vendita in Danea. |
 | **Solo riconsegna** | Registra la consegna. Gestisci pagamento e documento in cassa. |
 
-In **Opzioni → Generale e Laboratorio → Cassa e fatturazione** l’amministratore sceglie i documenti per privati e aziende. Inserisci l’indirizzo della Epson e il numero operatore. A cassa libera premi **Leggi cassa**, controlla la matricola e scegli i due reparti e i codici di pagamento. Per Danea indica codice e aliquota IVA e abilita l’apertura da Desktop. Salva. Le nuove installazioni partono da **Solo riconsegna**. Segui la [guida di configurazione e verifica della cassa](CASSA-EPSON.md) prima di usare i documenti reali.
+In **Opzioni → Cassa e fatture** l’amministratore sceglie i documenti per privati e aziende. Inserisci l’indirizzo della Epson e il numero operatore. A cassa libera premi **Leggi cassa**, controlla la matricola e scegli i due reparti e i codici di pagamento. Per Danea indica codice e aliquota IVA e abilita l’apertura da Desktop. Salva. Le nuove installazioni partono da **Solo riconsegna**. Segui la [guida di configurazione e verifica della cassa](CASSA-EPSON.md) prima di usare i documenti reali.
 
 **Differenziazione beni / servizi vincolante** è attiva per impostazione predefinita. Se l’amministratore [disattiva la verifica](CASSA-EPSON.md#verifica-del-tipo-di-reparto), può inserire manualmente un reparto di tipo diverso. Alla riconsegna compare un avviso. La Epson continua a usare il tipo programmato in cassa.
 
 Per passare da **Beni** a **Servizi** o viceversa usa [Configura reparti](CASSA-EPSON.md#cambiare-la-tipologia-di-un-reparto) dopo la chiusura giornaliera. La conferma cambia il reparto sulla Epson. Dopo la verifica rileggi la cassa, riattiva la spunta e salva gli abbinamenti.
 
-**Epson.** SmartAssist separa manodopera e vendita nello stesso documento. Verifica la categoria di ogni riga. Se hai solo il totale inserisci il valore dei ricambi, il resto è assistenza. Riserva la stampante a una sola operazione per volta. In caso di risposta incerta evita un secondo invio. L’amministratore verifica l’operazione nel giornale Epson e registra l’esito in **Cassa e fatturazione**. Dopo il ripristino di un archivio controlla anche le operazioni successive al backup prima di riattivare la stampa. Per acconti, più aliquote, pagamenti misti o contanti che richiedono arrotondamento gestisci il documento in cassa.
+**Epson.** SmartAssist separa manodopera e vendita nello stesso documento. Verifica la categoria di ogni riga. Se hai solo il totale inserisci il valore dei ricambi, il resto è assistenza. Riserva la stampante a una sola operazione per volta. In caso di risposta incerta evita un secondo invio. L’amministratore verifica l’operazione nel giornale Epson e registra l’esito in **Opzioni → Cassa e fatture**. Dopo il ripristino di un archivio controlla anche le operazioni successive al backup prima di riattivare la stampa. Per acconti, più aliquote, pagamenti misti o contanti che richiedono arrotondamento gestisci il documento in cassa.
 
 **Danea.** Verifica nome e codice cliente Easyfatt oppure partita IVA o codice fiscale nell’anagrafica. La bozza usa importi IVA inclusa. Un errore di preparazione lascia la scheda pronta. Una volta preparata, la scheda viene riconsegnata anche se Danea non si apre. Controlla gli import già effettuati e recupera il file originale con **Scarica XML** dalla riga. In Easyfatt usa **Utilità → Importa documenti Easyfatt-Xml**. L’invio allo SdI resta in Danea. Consulta la [procedura Danea](https://help.danea.it/easyfatt/Importazione_dei_documenti.htm).
 
 ### Consultazione dello stato della riparazione
 
-Apri **Opzioni → Account e Sicurezza → Apri tracciamento clienti**. Nell’app desktop il collegamento compare solo se usi HTTPS. Prima di comunicarlo al cliente, verifica con il sistemista che la pagina sia raggiungibile dall’esterno.
+Apri **Opzioni → Account e sicurezza → Apri tracciamento clienti**. Nell’app desktop il collegamento compare solo se usi HTTPS. Prima di comunicarlo al cliente, verifica con il sistemista che la pagina sia raggiungibile dall’esterno.
 
 Inserisci il codice completo della ricevuta. Le ricevute precedenti possono richiedere anche il cellulare registrato. Al termine scegli **Nascondi dati ed esci**.
 
@@ -239,6 +264,10 @@ In **Teleassistenza**, sotto il modulo con l’ID del PC, **Ore di teleassistenz
 
 ## Report laboratorio
 
+Apri **Tempi e risultati** per confrontare le schede riconsegnate nel periodo. Per ogni scheda il report somma i passaggi misurabili nella stessa fase, poi calcola la media tra le schede che l’hanno attraversata. **In lavorazione**, **In attesa di ricambi** e **In laboratorio esterno** comprendono anche le ore di chiusura del negozio. **Dall’avviso al ritiro** parte dal primo avviso registrato.
+
+La **Media interventi a pagamento** esclude i totali a zero. I preventivi accettati si confrontano con quelli che hanno avuto risposta. Le garanzie distinguono gli interventi gratuiti e i rientri collegati a un lavoro precedente. **Da incassare ora** somma i saldi positivi degli apparati pronti, indipendentemente dal periodo selezionato.
+
 Scegli **Anno**, **Mese** o **Giorno**. Le colonne del grafico mostrano rispettivamente i mesi, i giorni o le ore. Le frecce cambiano il periodo. Con **Periodo corrente** torni a oggi. Puoi confrontare il numero di schede, il valore, la media per consegna e la permanenza media, aprire **Dati del grafico** per consultare i numeri e scorrere fino al dettaglio per tipo di apparato.
 
 Con **Confronta anni** scegli anno e riferimento. Le due serie mensili usano la stessa scala. I riepiloghi mostrano differenza e variazione percentuale. Se scegli l’anno in corso, entrambe le serie si fermano al giorno corrispondente a oggi. In assenza di una base utile la percentuale non è calcolabile.
@@ -251,19 +280,24 @@ Con **Confronta anni** scegli anno e riferimento. Le due serie mensili usano la 
 
 ## Opzioni
 
-Le sezioni disponibili dipendono dal ruolo, dall’installazione e dallo stato del secondo fattore.
+Nella RC28 il tecnico vede le prime tre voci su Windows. Nel browser vede solo **Postazione** e **Account e sicurezza**. L’amministratore gestisce anche le impostazioni del negozio. Se è richiesto il secondo fattore, completa prima l’attivazione.
 
 | Sezione | Cosa puoi fare |
 | --- | --- |
-| **Generale e Laboratorio** | Scegli italiano o inglese, tema chiaro o scuro e 25, 50 o 100 interventi per pagina. Configura la [stampa A4](#stampa-a4). L’amministratore modifica intestazione e modello WhatsApp con **Salva dati laboratorio**. |
-| **Utenti e Tecnici** | L’amministratore crea account con **Nuovo tecnico**, modifica email, ruolo e stato, reimposta le password o disattiva chi non lavora più nel negozio. In Store il nome di accesso rimane fisso. La modifica del proprio ruolo e stato è bloccata. |
-| **Account e Sicurezza** | Controlla il ruolo, cambia la password, gestisci il secondo fattore e apri il tracciamento clienti quando disponibile. |
-| **Archivio, LAN e Servizio** | L’amministratore Store esporta o ripristina un archivio e configura la modalità del negozio. Nell’app desktop può aprire i controlli del servizio Windows. |
-| **Registro Attività** | L’amministratore consulta gli ultimi eventi disponibili, tra cui accessi, modifiche agli account ed esportazioni. Usa **Aggiorna** per ricaricare l’elenco. |
+| **Postazione** | Scegli tema, lingua, zoom e 25, 50 o 100 interventi per pagina. Configura [stampa A4 e PIN](#stampa-a4). Su Windows verifica gli [aggiornamenti](#aggiornare-smartassist-sul-pc-del-negozio). |
+| **WhatsApp** | Su Windows configura l’[assistente personale](#rivedere-una-bozza-whatsapp). Solo l’amministratore modifica i testi condivisi. |
+| **Account e sicurezza** | Cambia password, gestisci il secondo fattore e apri il tracciamento clienti quando disponibile. |
+| **Laboratorio** | Modifica i dati del negozio, la gestione multi-tecnico e il listino interventi. |
+| **Cassa e fatture** | Scegli il documento per privati e aziende. Configura [Epson e Danea](CASSA-EPSON.md). |
+| **Utenti** | Crea account, modifica email, ruolo e stato, reimposta le password. In Store il nome di accesso resta fisso. Non puoi cambiare il tuo ruolo o stato. |
+| **Archivio e servizio** | In Store gestisci [backup, ripristino e rete LAN](#archivio-e-rete-lan). Nell’app desktop accedi al servizio Windows. |
+| **Registro attività** | Consulta accessi, modifiche agli account ed esportazioni. Premi **Aggiorna** per gli ultimi eventi. |
 
-Il modello WhatsApp riconosce `[NOME]`, `[ID_RPR_NO]`, `[MODEL]`, `[DUE]` e `[SHOP]`. Anche `[SHOP_FISCAL_DESCR1]` nei vecchi modelli inserisce il nome del laboratorio. Se compare un campo sconosciuto, correggilo nella bozza prima di aprire WhatsApp. Per evitare di ripetere la correzione, aggiorna il modello in **Opzioni → Generale e Laboratorio**.
+**Gestione multi-tecnico.** Solo l’amministratore può attivarla o disattivarla in **Opzioni → Laboratorio** per tutto il negozio. Finché non sceglie, Store la attiva automaticamente con almeno due utenti abilitati. Se è disattivata, le assegnazioni e il filtro **Le mie** spariscono. Lo storico e le assegnazioni precedenti restano salvati.
 
-### Account e Sicurezza
+**Testi WhatsApp.** Il primo avviso riconosce `[NOME]`, `[ID_RPR_NO]`, `[MODEL]`, `[DUE]` e `[SHOP]`. Nei vecchi modelli `[SHOP_FISCAL_DESCR1]` equivale a `[SHOP]`. In **Altri messaggi WhatsApp** lascia vuoto un testo per usare la bozza automatica. Inserisci `[QUOTE]` nel preventivo e `[DATE]` nel ritiro concordato. Nei testi aggiuntivi gli importi includono il simbolo dell’euro. Premi **Salva messaggi** per aggiornare i testi del negozio.
+
+### Account e sicurezza
 
 1. Premi **Attiva secondo fattore**. Inserisci la chiave visualizzata nell’app di autenticazione e conferma con il codice a sei cifre entro il tempo indicato.
 2. Scegli **Verifica e attiva**, conserva i codici di recupero in un luogo protetto e premi **Ho salvato i codici · accedi di nuovo**. Ogni codice di recupero è monouso.
@@ -278,7 +312,7 @@ Queste procedure riguardano il servizio SmartAssist Store e richiedono un ammini
 
 ### Esportare un archivio
 
-In **Opzioni → Archivio, LAN e Servizio**, scegli una frase di cifratura di almeno 8 caratteri e premi **Scarica archivio (.bsa)**. Verifica che il file sia stato salvato. Custodisci file e frase in luoghi separati. L’archivio include dati del laboratorio, PIN cifrati e account locali.
+In **Opzioni → Archivio e servizio**, scegli una frase di cifratura di almeno 8 caratteri e premi **Scarica archivio (.bsa)**. Verifica che il file sia stato salvato. Custodisci file e frase in luoghi separati. L’archivio include dati del laboratorio, PIN cifrati e account locali.
 
 ### Ripristinare un archivio
 
@@ -287,7 +321,7 @@ In **Opzioni → Archivio, LAN e Servizio**, scegli una frase di cifratura di al
 1. In **Importa / Ripristina Archivio (.bsa)** seleziona il file e inserisci la sua frase di cifratura. Il limite dell’interfaccia è 90 MiB. Per archivi più grandi coinvolgi il sistemista.
 2. Lascia deselezionato **Sostituisci anche gli utenti operatori locali** per conservare gli account della destinazione. Prima di selezionarlo verifica che un amministratore dell’archivio possa accedere con il proprio secondo fattore.
 3. Premi **Importa archivio**, rileggi la conferma e attendi l’esito. Store prepara una copia di recupero prima della sostituzione. Controlla i conteggi restituiti e apri alcune schede per verificare il ripristino.
-4. Se hai sostituito gli utenti, accedi con l’account importato. Se il programma indica che i codici di recupero precedenti sono stati invalidati, usa l’app di autenticazione e rigenerali in **Account e Sicurezza**.
+4. Se hai sostituito gli utenti, accedi con l’account importato. Se il programma indica che i codici di recupero precedenti sono stati invalidati, usa l’app di autenticazione e rigenerali in **Account e sicurezza**.
 
 ### Cambiare modalità di rete
 
@@ -301,7 +335,7 @@ Questa barra appartiene all’app **SmartAssist Desktop**. Chi lavora nel browse
 | --- | --- |
 | **File** | **Nuovo ingresso apparato**, **Stampa ricevuta aperta** (Ctrl + P), **Ricarica**, **Esci dall’account** e **Chiudi SmartAssist**. Salva prima di ricaricare o uscire. Per usare Ctrl + P apri **Anteprima A4** dalla scheda. |
 | **Gestionale** | **Interventi**, **Clienti**, **Teleassistenza**, **Report laboratorio**. |
-| **Opzioni** | **Generale e Laboratorio**, **Utenti e Tecnici**, **Account e Sicurezza (2FA)**, **Archivio (.bsa) e Rete LAN**, **Registro Attività**. I permessi dell’account determinano le funzioni accessibili. |
+| **Opzioni** | Apre le [sezioni consentite al tuo account](#opzioni). |
 | **Servizio** | **Stato e Gestione Servizio**, **Riavvia servizio SmartAssist**, **Apri cartella dati**. La finestra di gestione mostra stato, modalità, indirizzo e cartella. Permette di aggiornare lo stato, avviare, fermare o riavviare il servizio. |
 | **Aiuto** | **Informazioni su SmartAssist** mostra la versione. **Verifica aggiornamenti** cerca una versione firmata e permette di scaricarla direttamente dal gestionale. |
 
@@ -309,7 +343,7 @@ Arrestare o riavviare il servizio SmartAssist interrompe il lavoro di tutte le p
 
 ### Aggiornare SmartAssist sul PC del negozio
 
-1. Sul PC che ospita i dati scegli **Aiuto → Verifica aggiornamenti**. Se trovi una nuova versione, premi **Scarica**. Puoi continuare a lavorare durante il download.
+1. Sul PC che ospita i dati controlla gli aggiornamenti in **Opzioni → Postazione** o scegli **Aiuto → Verifica aggiornamenti**. Se trovi una nuova versione, premi **Scarica**. Puoi continuare a lavorare durante il download.
 2. Avvisa i colleghi. Assicurati che tutti abbiano salvato le schede aperte e terminato le sessioni di teleassistenza. Verifica di avere un [backup aggiornato](#esportare-un-archivio).
 3. Premi **Installa aggiornamento**, conferma la versione e segui le indicazioni di Windows. Se il programma di installazione non riconosce l’archivio esistente, fermati e controlla la postazione.
 4. Controlla la versione in **Aiuto → Informazioni su SmartAssist** e riapri una scheda. Sulle postazioni che usano il browser ricarica la pagina.

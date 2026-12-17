@@ -1300,7 +1300,7 @@ async fn workshop_alerts_api_returns_global_counts_and_filtered_pages() {
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
         if url == "/stats" {
             assert_eq!(body["alerts"]["pending"], 2);
-            assert_eq!(body["alerts"].as_object().unwrap().len(), 7);
+            assert_eq!(body["alerts"].as_object().unwrap().len(), 12);
         } else {
             assert_eq!(body.as_array().unwrap().len(), 1);
             assert_eq!(body[0]["alert"], "pending");

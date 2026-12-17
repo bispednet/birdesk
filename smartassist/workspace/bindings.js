@@ -16,6 +16,12 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   bindBrandPicker('wz');
   bindBrandPicker('ed');
+  document.getElementById('wzUnlink').addEventListener('click', unlinkWarranty);
+  document.getElementById('wzWarranty').addEventListener('change', event => {
+    if (event.target.value === 'none') unlinkWarranty();
+  });
+  document.getElementById('wzHistoryList').addEventListener('click', warrantyFromHistory);
+  document.getElementById('custHistoryContent').addEventListener('click', warrantyFromHistory);
   document.querySelector('[data-bind-click="14"]').addEventListener('click', function(event) { setPinChip('Senza PIN / Libero'); });
   document.querySelector('[data-bind-click="15"]').addEventListener('click', function(event) { setPinChip('0000'); });
   document.querySelector('[data-bind-click="16"]').addEventListener('click', function(event) { setPinChip('1234'); });

@@ -43,13 +43,16 @@ function renderTrackResult() {
     banner.style.background = 'rgba(245, 158, 11, 0.15)';
     banner.style.borderColor = '#f59e0b';
     desc.textContent = tr('trk_d200', 'Diagnosi completata. Il laboratorio è in attesa di conferma del preventivo da parte del cliente.');
-  } else if (data.state_id === 300 || data.state_id === 400 || data.state_id === 500) {
+  } else if ([300, 400, 450, 500].includes(data.state_id)) {
     steps[0].classList.add('completed');
     steps[1].classList.add('completed');
     steps[2].classList.add('active');
     banner.style.background = 'rgba(236, 72, 153, 0.15)';
     banner.style.borderColor = '#ec4899';
-    desc.textContent = tr('trk_d400', 'Lavorazione in corso / Attesa componenti di ricambio originali.');
+    desc.textContent = tr('trk_d' + data.state_id, {
+      300: 'Lavorazione in corso.', 400: 'In attesa dei ricambi.',
+      450: 'Dispositivo presso il laboratorio esterno.', 500: 'Rientrato dal laboratorio esterno.'
+    }[data.state_id]);
   } else if (data.state_id === 600) {
     steps[0].classList.add('completed');
     steps[1].classList.add('completed');
@@ -57,15 +60,26 @@ function renderTrackResult() {
     steps[3].classList.add('active');
     banner.style.background = 'rgba(16, 185, 129, 0.15)';
     banner.style.borderColor = '#10b981';
-    desc.textContent = tr('trk_d600', 'Ottime notizie! La riparazione è completata con successo ed il dispositivo è pronto per il ritiro in sede.');
+    desc.textContent = tr('trk_d600', 'Il dispositivo è disponibile per il ritiro in negozio.');
   } else if (data.state_id === 700) {
     steps.forEach((s) => s.classList.add('completed'));
     banner.style.background = 'rgba(100, 116, 139, 0.15)';
     banner.style.borderColor = '#64748b';
-    desc.textContent = tr('trk_d700', 'Riparazione completata e dispositivo riconsegnato al cliente.');
+    desc.textContent = tr('trk_d700', 'Dispositivo riconsegnato al cliente.');
   } else if (data.state_id === 900) {
     desc.textContent = tr('trk_d900', 'La riparazione è stata annullata. Per informazioni contatta il laboratorio.');
     banner.style.borderColor = '#C9000A';
+  }
+  if ([600, 700].includes(data.state_id)) {
+    const outcomes = {
+      repaired: 'Dispositivo riparato.', unrepaired: 'Dispositivo non riparato.',
+      irreparable: 'Dispositivo non riparabile.',
+      declined: 'Preventivo rifiutato.', uneconomical: 'Riparazione non conveniente.',
+      no_fault: 'Difetto non riscontrato.', replaced: 'Dispositivo sostituito.'
+    };
+    if (Object.hasOwn(outcomes, data.outcome)) {
+      desc.textContent += ' ' + tr('trk_result_' + data.outcome, outcomes[data.outcome]);
+    }
   }
 }
 

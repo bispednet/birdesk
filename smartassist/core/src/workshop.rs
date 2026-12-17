@@ -1,12 +1,48 @@
 //! Workshop records are private to operators. Only the data the operator
 //! confirms is snapshotted. A price list edit cannot reprice an old ticket.
-use crate::{Error, Principal, Repair, RepairEvent, Result, SmartAssist, WorkItem};
+use crate::{
+    Error, OperatorDirectory, Principal, Repair, RepairEvent, Result, SmartAssist, WorkItem,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{Row, SqliteConnection};
 use std::collections::HashSet;
 
 const MAX_CENTS: i64 = 100_000_000_000;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Options {
+    pub multi_technician: bool,
+}
+
+// The Store supplies its current active roster. Hosts without a directory
+// retain the existing self-assignment behaviour unless explicitly disabled.
+pub(crate) async fn multi_technician(
+    db: &mut SqliteConnection,
+    directory: Option<&OperatorDirectory>,
+) -> Result<bool> {
+    let saved: Option<bool> =
+        match sqlx::query_scalar("SELECT multi_technician FROM workshop_options WHERE id=1")
+            .fetch_optional(&mut *db)
+            .await
+        {
+            Ok(value) => value,
+            Err(error) => {
+                // A pre-upgrade read-only snapshot has not run the additive migration.
+                let exists: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='workshop_options')",
+                )
+                .fetch_one(db)
+                .await?;
+                if exists {
+                    return Err(error.into());
+                }
+                None
+            }
+        };
+    Ok(saved.unwrap_or_else(|| directory.is_none_or(|rows| rows.0.len() > 1)))
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,6 +83,46 @@ fn validate_items(items: &mut [WorkItem], maximum: usize) -> Result<()> {
 }
 
 impl SmartAssist {
+    pub(crate) async fn save_workshop_options(
+        &self,
+        p: &Principal,
+        directory: Option<&OperatorDirectory>,
+        input: Options,
+    ) -> Result<Options> {
+        if !p.is_admin {
+            return Err(Error::Forbidden);
+        }
+        let _guard = self.writes.lock().await;
+        let mut tx = self.pool.begin().await?;
+        let previous = multi_technician(&mut tx, directory).await?;
+        // Even a choice matching today's automatic value must survive roster changes.
+        sqlx::query(
+            "INSERT INTO workshop_options(id,multi_technician) VALUES(1,?)
+             ON CONFLICT(id) DO UPDATE SET multi_technician=excluded.multi_technician
+             WHERE multi_technician<>excluded.multi_technician",
+        )
+        .bind(input.multi_technician)
+        .execute(&mut *tx)
+        .await?;
+        if previous != input.multi_technician {
+            let action = if input.multi_technician {
+                "enable"
+            } else {
+                "disable"
+            };
+            self.audit(
+                &mut tx,
+                &p.id,
+                action,
+                "workshop_options",
+                "multi_technician",
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(input)
+    }
+
     pub(crate) async fn repair_prices(&self) -> Result<PriceList> {
         let row = sqlx::query("SELECT revision,items FROM repair_prices WHERE id=1")
             .fetch_one(&self.pool)

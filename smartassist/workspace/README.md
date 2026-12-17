@@ -6,9 +6,17 @@ The coordinated Windows build includes the matching Technician portable. An isol
 
 RC23 adds the shop directory (Ctrl+K in Remote Support) and an admin-only automatic backup panel in Archive. The Store schedules weekly snapshots, keeps eight encrypted local copies and verifies the selected external copy separately. The optional Google integration stays hidden unless explicitly provisioned. See [the shop guide](../../docs/BACKUP-SMARTASSIST.md).
 
-The repairs screen uses server-wide alert counts. Selecting a count opens a paginated queue. Status ages use the Rome calendar and reset only when the status changes. An estimated age on an old ticket is a lower bound. Collection follow-ups are due from day 90 and case review from day 120 after a recorded final reminder. The operator confirms each message and status change.
-
 For operational procedures see the [Italian shop manual](../../docs/MANUALE.md). The [API guide](../../docs/API.md), [build guide](../../docs/BUILD.md) and [acceptance plan](../../docs/COLLAUDO.md) cover the corresponding service contracts and deployment checks.
+
+## Laboratorio RC28 in sviluppo
+
+- [Scheda](repair-detail.js) e [cambio stato](repair-flow.js) condividono la revisione `updated_at`. Con la gestione multi-tecnico attiva, il [servizio](../core/src/workflow.rs) assegna le schede libere a chi inizia il lavoro e registra le variazioni. Il filtro **Le mie** usa `mine=true`. Dallo storico si può collegare un nuovo intervento in garanzia alla scheda già riconsegnata dello stesso cliente.
+- Il cliente può accettare o rifiutare il preventivo. Il tecnico registra la risposta dalla scheda. I ricambi hanno stati distinti per richiesta, ordine e ricezione. Il laboratorio esterno richiede la data di rientro e torna in lavorazione alla restituzione. Il [report](../core/src/lab.rs) aggrega tempi ed esiti sulle riconsegne del periodo.
+- [Avvisi](../core/src/alerts.rs) calcola i contatori globali prima della paginazione. [Ritiri](pickup-desk.js) mostra lo storico dei contatti. L’appuntamento sospende i richiami a 48 ore e 10 giorni fino alla data concordata inclusa. Dal giorno 90 resta necessario il sollecito scritto per la verifica dal giorno 120.
+- Le bozze WhatsApp funzionano localmente. Su Windows [Riformula](../desktop-win/whatsapp_drafts.h) interroga GemRouter solo su richiesta. Il client passa al modulo nativo lingua, scenario e nomi dei campi. I valori vengono inseriti dopo la convalida della risposta. Il testo resta modificabile fino all’apertura della chat. Le istruzioni per il banco sono nel [manuale](../../docs/MANUALE.md#rivedere-una-bozza-whatsapp).
+- Dal dettaglio scheda si può controllare l’anteprima WhatsApp anche su Windows. Il comando rapido di ritiro apre direttamente la chat con un cellulare valido. L’operatore invia in WhatsApp e registra l’invio in SmartAssist. Le telefonate e gli appuntamenti usano lo stesso token di revisione del ritiro. I solleciti conservano la data del primo avviso. Uscire dallo stato 600 conclude il ciclo.
+
+Per i controlli usa [le prove dei ritiri](tests/pickup-desk-browser.cjs), [dei report](tests/lab-insights-browser.cjs) e [del modulo Windows](../desktop-win/tests/whatsapp_drafts_test.cpp). Mantieni simulati messaggi, servizio esterno e credenziali.
 
 ## Runtime and source map
 
@@ -42,7 +50,10 @@ The browser uses `/smartassist/api` for shop records and tracking, `/birdesk/v1`
 
 ### Account and shop settings
 
-- First-run setup collects shop details and the first administrator. Verify the shop header under General & Shop before printing a receipt. Set the interface to Italian or English, choose the light or dark theme, and select 25, 50 or 100 interventions per page.
+- **Workstation** controls theme, language, zoom, list size (25, 50 or 100), A4 printing and PIN visibility. On Windows you can also check for updates.
+- **WhatsApp** lets Windows users configure their personal writing assistant. Only administrators edit shared templates. **Account and security** covers passwords and two-factor authentication. Browser technicians see only **Workstation** and **Account and security**.
+- Administrators also have **Workshop**, **Checkout and invoices**, **Users**, **Archive and service** and **Activity log**. Verify shop details in **Workshop** before printing. Set repair prices there too.
+- Only administrators can switch **Workshop → Multiple technicians** on or off for the entire shop. Until a choice is saved, Store enables it when at least two accounts are active. Turning it off hides assignments and **Mine** and keeps past assignments and history.
 - In rc.10, remembering access is opt-in during setup and login. The desktop host can save credentials through Windows for automatic sign-in. In Store the browser option requests a longer session. The integrated server applies its configured session lifetime. The visibility button affects a single password field, including confirmations. Generated setup passwords stay masked until requested.
 - Mandatory second-factor enrollment restricts navigation until the operator configures the authenticator, saves the recovery codes and signs in again. Password changes require signing in again on every device. Use the workspace sign-out action to leave an account before another operator takes over. Closing the desktop window alone may leave a remembered sign-in.
 - Administrators manage users and the activity log. Store administrators can export encrypted `.bsa` files, restore shop data and optionally replace local accounts. Restoring overwrites current records. The web upload limit is 90 MiB. Keep a separate [full backup](../../docs/MANUTENZIONE.md).
@@ -62,13 +73,11 @@ The browser uses `/smartassist/api` for shop records and tracking, `/birdesk/v1`
 - Brand and model are optional. Use the category keys in `meta.suggestions` to suggest brands, faults and accessories. Free text is accepted. Keep legacy `Computer` records intact. The **All computers** filter includes those records, desktops and laptops.
 - Keep `updated_at` from the last read when editing a repair. On a conflict, preserve the draft and compare it with the latest version. A failed or interrupted submission can require rechecking the list before trying again.
 
-Windows opens pickup drafts directly in the registered WhatsApp Desktop app for valid mobile numbers, with a web fallback. The browser keeps an editable preview. Send in WhatsApp and explicitly confirm back in SmartAssist. Only confirmation writes a server timestamp and operator audit event. The pending and overdue filters run before pagination. Reminders preserve the first notice. Leaving state 600 ends that notice cycle. Tests intercept all external drafts.
-
 The return action closes a ready ticket and can prepare an Easyfatt XML counter sale or invoice. An administrator configures the defaults per customer type. Both start off. The download can be recovered without creating another document. Payment, import and fiscal issue stay at the cash desk.
 
 **Quick A4 printing** is off by default. This local preference skips the preview on intake and when printing from the list. The Windows host needs an explicitly selected A4 queue for direct printing. The browser keeps the system dialog. **Preview A4** remains available from repair details. Completing or cancelling the dialog returns to the list. On error the preview stays open. Check the queue before retrying an unconfirmed job. The app never retries automatically. Fiscal checkout is separate.
 
-SmartAssist prints the unlock field on the workshop copy by default. Both copies include the fault description. Use the dedicated unlock field. The local General and Workshop preference can hide the unlock field and mask recognized secrets in free text. Inspect both copies before printing. The customer copy omits the amount fields. Interface zoom (80–150%) and full screen (F11) leave the A4 layout unchanged.
+SmartAssist prints the unlock field on the workshop copy by default. Both copies include the fault description. Use the dedicated unlock field. The **Workstation** preference can hide the unlock field and mask recognized secrets in free text. Inspect both copies before printing. The customer copy omits the amount fields. Interface zoom (80–150%) and full screen (F11) leave the A4 layout unchanged.
 
 The tracker sends a JSON POST with the receipt code and, for legacy receipts, the associated phone number. The desktop hides the customer tracking link on a local HTTP connection.
 - Ticket comments default to internal. Changing status and publishing a customer-visible response are separate actions.

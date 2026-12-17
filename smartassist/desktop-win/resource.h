@@ -18,6 +18,9 @@
 #define IDM_OPT_ACCOUNT     1203
 #define IDM_OPT_ARCHIVE     1204
 #define IDM_OPT_AUDIT       1205
+#define IDM_OPT_WHATSAPP    1206
+#define IDM_OPT_SHOP        1207
+#define IDM_OPT_CHECKOUT    1208
 
 #define IDM_SVC_MANAGER     1301
 #define IDM_SVC_RESTART     1302

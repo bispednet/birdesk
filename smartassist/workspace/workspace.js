@@ -70,7 +70,7 @@ window.BirdeskWorkspace = (function () {
   let updateTimer;
 
   function updateBlocker() {
-    if (window.BirdeskBackups?.busy() || BirdeskCheckout.busy()) return 'busy';
+    if (window.BirdeskBackups?.busy() || BirdeskCheckout.busy() || byId('optMultiTechnician')?.disabled) return 'busy';
     if (!hasUpdater() || document.hidden || document.querySelector('.modal-overlay.active, dialog[open], form[aria-busy="true"]')) return 'busy';
     if (!BirdeskAuth.authenticated) {
       const login = byId('loginForm');
@@ -84,6 +84,7 @@ window.BirdeskWorkspace = (function () {
     // Include drafts in hidden tabs. Compare the controls in place, without
     // copying passwords or passphrases into the update state.
     for (const field of document.querySelectorAll('#securityView form :is(input,textarea,select)')) {
+      if (field.id === 'waTemplateEvent') continue;
       const changed = field.type === 'checkbox' ? field.checked !== field.defaultChecked
         : field.tagName === 'SELECT' ? field.selectedIndex !== Math.max(0, Array.from(field.options).findIndex(o => o.defaultSelected))
         : field.value !== field.defaultValue;
@@ -638,6 +639,7 @@ window.BirdeskWorkspace = (function () {
   // Periods and repair timestamps use the workshop's calendar in Rome.
   let labVersion = 0, labDate = '', labLevel = 'month', labMetric = 'jobs';
   let labCompareYear = '', labCompareMetric = 'delivered';
+  let labInsightsOpen = false;
   const romeToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
   const labPeriod = () => labDate.slice(0, { compare:4, year:4, month:7, day:10 }[labLevel]);
   const labCount = n => Number(n).toLocaleString(locale());
@@ -782,6 +784,47 @@ window.BirdeskWorkspace = (function () {
     return change+' · '+percent.format(delta/b);
   }
 
+  function labInsights(data, ref, periodName) {
+    // The outstanding balance is a single live snapshot, not a series value.
+    const en = isEn();
+    const live = Number.isSafeInteger(data.outstanding_cents)
+      ? `<span class="lab-live">${en?'Current balance due · all devices ready for pickup':'Da incassare ora · tutti gli apparati pronti al ritiro'}
+        <strong>${C.money(data.outstanding_cents)}</strong></span>` : '';
+    if (!data.insights) return live;
+    const columns = ref ? [data,ref] : [data];
+    const percent = new Intl.NumberFormat(locale(), {style:'percent',maximumFractionDigits:1});
+    const ratio = (value,total) => total > 0 && value != null
+      ? `${labCount(value)} / ${labCount(total)} · ${percent.format(value/total)}` : '—';
+    const table = (heading,rows) => `<table>
+      <thead><tr><th scope="col">${heading}</th>${columns.map(s=>
+        `<th scope="col">${esc(ref ? s.period : periodName)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(([key,label,format])=>`<tr data-lab-insight="${key}"><th scope="row">${label}</th>
+        ${columns.map(({insights:i})=>`<td>${esc(i?.[key] == null ? '—' :
+          format ? format(i[key],i) : labCount(i[key]))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    const duration = seconds => seconds > 0 && seconds < 60 ? '< 1 min' : labFormat(seconds,'stay');
+    return `<details class="panel lab-insights" ${labInsightsOpen ? 'open' : ''}>
+      <summary><span>${en?'Times and outcomes':'Tempi e risultati'}</span>${live}</summary>
+      <div class="lab-insights-grid">
+        <div>${table(en?'Average time in each phase':'Permanenza media',[
+          ['work_seconds',en?'In progress':'In lavorazione',duration],
+          ['parts_seconds',en?'Waiting for parts':'In attesa di ricambi',duration],
+          ['external_seconds',en?'External workshop':'In laboratorio esterno',duration],
+          ['pickup_seconds',en?'From notice to pickup':'Dall’avviso al ritiro',duration]
+        ])}
+        <p>${en?'Average elapsed time per delivered job, including closing hours. Technician hours are not tracked here.':
+          'Media per scheda riconsegnata con tempi misurabili, incluse le ore di chiusura. Le ore lavorate dai tecnici non vengono misurate qui.'}</p></div>
+        <div>${table(en?'Delivered jobs':'Interventi riconsegnati',[
+          ['paid_average_cents',en?'Average paid job':'Media interventi a pagamento',v=>C.money(v)],
+          ['accepted',en?'Accepted quotes / decisions':'Preventivi accettati / con risposta',(v,i)=>ratio(v,i.orders)],
+          ['unrepaired',en?'Unrepaired / recorded outcomes':'Non riparati / esiti registrati',(v,i)=>ratio(v,i.outcomes)],
+          ['warranty',en?'Under warranty':'In garanzia'],
+          ['free_warranty',en?'Of which at no charge':'Di cui senza addebito'],
+          ['returns',en?'Returns linked to a previous job':'Rientri su intervento precedente']
+        ])}</div>
+      </div>
+    </details>`;
+  }
+
   function renderLabReport(data, node) {
     const en = isEn(), t = labLabels(), s = data.summary;
     const ref = labLevel==='compare' ? data.comparison : null;
@@ -826,6 +869,7 @@ window.BirdeskWorkspace = (function () {
         : (en?'Full calendar years':'Anni solari completi')}</span></div>` : '';
     node.innerHTML = `${comparison}
       <div class="report-metrics lab-metrics${ref?' lab-pair':''}" role="status">${metrics.map(metric).join('')}</div>
+      ${labInsights(data,ref,fullDate)}
       ${data.excluded_history ? `<p class="lab-history">${en?'Historical jobs excluded':'Schede storiche escluse'} · <strong>${labCount(data.excluded_history)}</strong>. ${en?'An archived job counts again when reopened.':'Una scheda storica torna nel conteggio quando viene riaperta.'}</p>` : ''}
       <section class="panel lab-chart">
         <div class="section-heading"><h2>${esc(overview)}</h2>
@@ -844,6 +888,8 @@ window.BirdeskWorkspace = (function () {
           <tbody>${categories.map(([name,r])=>`<tr><th scope="row">${esc(name ? saCategory(name) : (en?'Unspecified':'Non specificato'))}
           <span class="lab-split" aria-hidden="true"><i style="width:${100*r.opened/maxCount}%"></i><i style="width:${100*r.delivered/maxCount}%"></i></span></th>${cells(r)}</tr>`).join('')}</tbody></table></div>`}
       </section>`}<p class="lab-footnote">${note} ${extra}</p>`;
+    const insights = node.querySelector('.lab-insights');
+    if (insights) insights.ontoggle = () => { if (insights.isConnected) labInsightsOpen = insights.open; };
     function plot() {
       const key = active(), jobs = key==='jobs', cash = key==='value'||key==='average';
       const count = jobs || key==='opened' || key==='delivered';
@@ -1105,7 +1151,7 @@ window.BirdeskWorkspace = (function () {
     BirdeskCustomers.init();
     document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => switchView(button.dataset.view)));
     initAccountMenu();
-    byId('optionsButton')?.addEventListener('click', () => switchView('security'));
+    byId('optionsButton')?.addEventListener('click', () => openOptionsTab(securityTab));
     byId('logoutButton').addEventListener('click', () => BirdeskAuth.logout());
     byId('refreshWorkspace').addEventListener('click', () => refreshCurrent());
     document.addEventListener('click', onAction);
@@ -1137,6 +1183,7 @@ window.BirdeskWorkspace = (function () {
 
   async function start(account) {
     user = account;
+    syncOptionsMenu();
     const epoch = generation;
     await resolveDesktopHost();
     if (epoch !== generation || !BirdeskAuth.authenticated) return;
@@ -1166,7 +1213,8 @@ window.BirdeskWorkspace = (function () {
     clearInterval(poller);
     poller = setInterval(() => {
       if (!document.hidden && (isShop() ? view === 'remote' : view !== 'security')) refreshRemote();
-      if (!document.hidden && view === 'repairs' && repairsDate !== romeToday()) resumeRepairs();
+      if (!document.hidden && view === 'repairs' && (repairsDate !== romeToday() ||
+          (typeof nextRepairAlert !== 'undefined' && Date.now() >= nextRepairAlert))) resumeRepairs();
     }, isShop() ? 5000 : 20000);
   }
 
@@ -1220,7 +1268,10 @@ window.BirdeskWorkspace = (function () {
     if (recoveryMustAcknowledge) { notify(isEn() ? 'Save the recovery codes and confirm before continuing.' : 'Salva i codici di recupero e conferma prima di proseguire.'); return; }
     if (enrollmentRequired()) next = 'security';
     if (!['repairs', 'customers', 'reports', 'remote', 'security'].includes(next)) return;
-    if (view === 'security' && next !== 'security') BirdeskAuth.maskFields(byId('securityView'));
+    if (view === 'security' && next !== 'security') {
+      BirdeskAuth.maskFields(byId('securityView'));
+      window.PickupDesk?.suspend();
+    }
     if (next !== 'remote') { releaseTechnician(); dismissShopSearch?.(); }
     view = next;
     window.BirdeskBackups?.show(view, securityTab);
@@ -1228,7 +1279,7 @@ window.BirdeskWorkspace = (function () {
     byId(next + 'View').style.display = 'block';
     document.querySelectorAll('[data-view]').forEach(b => { b.classList.toggle('active', b.dataset.view === next); b.setAttribute('aria-current', b.dataset.view === next ? 'page' : 'false'); });
     byId('repairStats').style.display = next === 'repairs' ? 'grid' : 'none';
-    byId('workspaceMain').querySelector('.heading-actions').hidden = next === 'remote' && isShop();
+    byId('workspaceMain').querySelector('.heading-actions').hidden = next === 'security' || (next === 'remote' && isShop());
     byId('filtersSection').style.display = next === 'repairs' ? 'flex' : 'none';
     const heading = byId('sectionTitle');
     const titleKey = next === 'security' ? 'nav_options' : 'nav_' + next;
@@ -1255,6 +1306,7 @@ window.BirdeskWorkspace = (function () {
     if (view === 'remote') await Promise.all([refreshRemote(), loadReport()]);
     else if (view === 'repairs') {
       repairsDate = romeToday();
+      if (typeof nextRepairAlert !== 'undefined' && Date.now() >= nextRepairAlert) nextRepairAlert = Date.now() + 60000;
       await Promise.all([loadRepairs(), loadStats()]);
     }
     else if (view === 'customers') await loadCustomers();
@@ -2025,34 +2077,164 @@ window.BirdeskWorkspace = (function () {
     return btoa(bin);
   }
 
-  function openOptionsTab(tab) {
-    const allowed = C.isAdmin(user) && !enrollmentRequired()
-      ? ['general', 'users', 'account', 'archive', 'audit']
-      : (enrollmentRequired() ? ['account'] : ['general', 'account']);
-    securityTab = allowed.includes(tab) ? tab : allowed[0];
-    if (view === 'security') {
-      activateSecurityTab(securityTab);
-    } else {
-      switchView('security');
+  function optionKeys() {
+    if (enrollmentRequired()) return ['account'];
+    const admin = C.isAdmin(user);
+    const assistant = window.__smartassistWA === true && typeof window.chrome?.webview?.postMessage === 'function';
+    const keys = ['general'];
+    if (admin || assistant) keys.push('whatsapp');
+    keys.push('account');
+    if (admin) keys.push('shop', 'checkout', 'users', 'archive', 'audit');
+    return keys;
+  }
+
+  function syncOptionsMenu() {
+    if (window.__smartassistOptions === true) {
+      window.chrome?.webview?.postMessage('smartassist-options:' + optionKeys().join(','));
     }
   }
 
-  function activateSecurityTab(tab) {
-    BirdeskAuth.maskFields(byId('securityView'));
-    const allowed = C.isAdmin(user) && !enrollmentRequired()
-      ? ['general', 'users', 'account', 'archive', 'audit']
-      : (enrollmentRequired() ? ['account'] : ['general', 'account']);
+  function openOptionsTab(tab) {
+    const allowed = optionKeys();
     securityTab = allowed.includes(tab) ? tab : allowed[0];
+    if (view === 'security') activateSecurityTab(securityTab);
+    else switchView('security');
+  }
+
+  function activateSecurityTab(tab) {
+    const allowed = optionKeys();
+    securityTab = allowed.includes(tab) ? tab : allowed[0];
+    if (securityTab !== 'whatsapp' && byId('waSettings')) byId('waSettings').open = false;
+    BirdeskAuth.maskFields(byId('securityView'));
     document.querySelectorAll('[data-opt-tab]').forEach(btn => {
       const active = btn.dataset.optTab === securityTab;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
+      btn.tabIndex = active ? 0 : -1;
     });
     document.querySelectorAll('[data-opt-pane]').forEach(pane => {
       pane.hidden = pane.dataset.optPane !== securityTab;
     });
     window.BirdeskBackups?.show(view, securityTab);
+    if (securityTab === 'whatsapp' && byId('waSettings') && !C.isAdmin(user)) byId('waSettings').open = true;
+    if (securityTab === 'checkout' && byId('handoverSettings')) byId('handoverSettings').open = true;
     if (securityTab === 'audit') loadAuditEvents();
+    // Load these once per visit to Options. Keep edits when switching tabs.
+    const pane = document.querySelector('[data-opt-pane="' + securityTab + '"]');
+    if (!pane || pane.dataset.loaded) return;
+    if (securityTab === 'users') loadUsers();
+    if (securityTab === 'archive') {
+      loadStorePanel();
+      loadTechnicianDownloads();
+    }
+    pane.dataset.loaded = '1';
+  }
+
+  function bindOptionsNavigation() {
+    const buttons = [...document.querySelectorAll('[data-opt-tab]')];
+    buttons.forEach((btn, index) => {
+      const key = btn.dataset.optTab;
+      const pane = document.querySelector('[data-opt-pane="' + key + '"]');
+      pane.id = 'options-' + key;
+      pane.setAttribute('role','tabpanel');
+      pane.setAttribute('aria-labelledby',btn.id);
+      btn.setAttribute('aria-controls',pane.id);
+      btn.addEventListener('click', () => activateSecurityTab(key));
+      btn.addEventListener('keydown', event => {
+        const to = { ArrowUp:index - 1, ArrowDown:index + 1, ArrowLeft:index - 1,
+          ArrowRight:index + 1, Home:0, End:buttons.length - 1 }[event.key];
+        if (!Number.isInteger(to) || event.altKey || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        const next = buttons[(to + buttons.length) % buttons.length];
+        next.focus();
+        activateSecurityTab(next.dataset.optTab);
+      });
+    });
+  }
+
+  function bindWorkshopMode(en) {
+    const input = byId('optMultiTechnician');
+    if (!input) return;
+    const epoch = generation;
+    const current = () => epoch === generation && BirdeskAuth.authenticated;
+    const status = byId('optTeamStatus');
+    input.addEventListener('change', async () => {
+      const desired = input.checked;
+      input.disabled = true;
+      status.textContent = en ? 'Saving…' : 'Salvataggio…';
+      try {
+        const response = await BirdeskAuth.fetch('/smartassist/api/workshop-options', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ multi_technician: desired })
+        }, { quiet: true });
+        if (!response.ok || (await response.json()).multi_technician !== desired) throw new Error();
+        if (!current()) return;
+        input.defaultChecked = desired;
+        status.textContent = en ? 'Saved' : 'Salvato';
+      } catch {
+        if (!current()) return;
+        input.checked = !desired;
+        status.textContent = en ? 'Change not confirmed' : 'Modifica non confermata';
+      } finally {
+        if (current()) {
+          const refreshed = await loadMetadata();
+          input.disabled = false;
+          if (current() && refreshed) syncWorkshopMode();
+        }
+      }
+    });
+  }
+
+  function syncWorkshopMode() {
+    const input = byId('optMultiTechnician');
+    if (input && !input.disabled && typeof meta.multi_technician === 'boolean' && input.checked !== meta.multi_technician) {
+      input.checked = input.defaultChecked = meta.multi_technician;
+      byId('optTeamStatus').textContent = '';
+    }
+  }
+
+  // The API saves the entire shop record. Only submit edits from this form,
+  // merging them with current server values for the other tab.
+  function bindShopForms(en, stillCurrent) {
+    const forms = [byId('inlineShopForm'), byId('shopMessagesForm')].filter(Boolean);
+    let saving = false;
+    for (const form of forms) form.addEventListener('submit', singleSubmission(async () => {
+      if (saving) return;
+      const messages = form.id === 'shopMessagesForm';
+      const submitted = Array.from(form.querySelectorAll('input,textarea'), field => [field, field.value]);
+      const changes = messages ? {
+        sms_text: byId('optShopSms').value.trim(),
+        whatsapp_templates: window.PickupDesk?.readTemplates()
+      } : {
+        name: byId('optShopName').value.trim(), tagline: byId('optShopTag').value.trim(),
+        address: byId('optShopAddr').value.trim(), vat: byId('optShopVat').value.trim(),
+        phone: byId('optShopPhone').value.trim(), email: byId('optShopEmail').value.trim()
+      };
+      saving = true;
+      const buttons = forms.map(f => f.querySelector('[type=submit]'));
+      buttons.forEach(b => b.disabled = true);
+      try {
+        const response = await BirdeskAuth.fetch('/smartassist/api/meta');
+        const { shop } = await response.json();
+        if (!stillCurrent()) return;
+        if (!response.ok || !shop) throw new Error(en ? 'Shop details unavailable.' : 'Dati del laboratorio non disponibili.');
+        const { name, tagline, address, vat, phone, email, sms_text, whatsapp_templates } = shop;
+        await BirdeskAuth.fetch('/smartassist/api/meta', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, tagline, address, vat, phone, email, sms_text, whatsapp_templates, ...changes })
+        });
+        if (!stillCurrent()) return;
+        for (const [field,value] of submitted) field.defaultValue = value;
+        await loadMetadata();
+        if (stillCurrent()) notify(messages ? (en ? 'Messages saved.' : 'Messaggi salvati.')
+          : (en ? 'Shop details saved.' : 'Dati del laboratorio salvati.'));
+      } catch (error) {
+        if (stillCurrent()) notify(error.message, 'error');
+      } finally {
+        saving = false;
+        buttons.forEach(b => b.disabled = false);
+      }
+    }));
   }
 
   async function loadAuditEvents() {
@@ -2088,24 +2270,23 @@ window.BirdeskWorkspace = (function () {
     const curTheme = window.BirdeskTheme?.get?.() || 'dark';
     const curPageSize = window.BirdeskI18n?.getDefaultPageSize?.() || 25;
     const shop = (typeof meta !== 'undefined' && meta?.shop) ? meta.shop : {};
-    const validTabs = admin && !mustMfa
-      ? ['general', 'users', 'account', 'archive', 'audit']
-      : (mustMfa ? ['account'] : ['general', 'account']);
+    const validTabs = optionKeys();
     if (!validTabs.includes(securityTab)) securityTab = validTabs[0];
-
-    const navBtn = (key, title, desc) => `<button type="button" class="options-nav-btn${securityTab === key ? ' active' : ''}" data-opt-tab="${key}" role="tab" aria-selected="${securityTab === key}"><strong>${esc(title)}</strong><span>${esc(desc)}</span></button>`;
+    syncOptionsMenu();
+    const titles = {
+      general: en ? 'Workstation' : 'Postazione', whatsapp: 'WhatsApp',
+      account: en ? 'Account and security' : 'Account e sicurezza',
+      shop: en ? 'Workshop' : 'Laboratorio', checkout: en ? 'Checkout and invoices' : 'Cassa e fatture',
+      users: en ? 'Users' : 'Utenti', archive: en ? 'Archive and service' : 'Archivio e servizio',
+      audit: en ? 'Activity log' : 'Registro attività'
+    };
+    const navBtn = key => `<button type="button" class="options-nav-btn" data-opt-tab="${key}" id="option-${key}" role="tab"><strong>${esc(titles[key])}</strong></button>`;
 
     byId('securityView').innerHTML = `
       ${mustMfa ? `<section class="panel security-card" style="margin-bottom:18px" role="status"><h2>${en ? 'Two-factor setup required' : 'Attiva il secondo fattore'}</h2><p>${en ? 'Your account must complete authenticator enrollment before opening shop records. Use Enable 2FA below, save the recovery codes and sign in again.' : 'Per aprire i dati del negozio devi completare l’attivazione dell’autenticatore. Premi Attiva secondo fattore, salva i codici di recupero e accedi nuovamente.'}</p></section>` : ''}
       <div class="options-layout">
-        <aside class="options-sidebar panel" role="tablist" aria-label="${esc(tr('nav_options', 'Opzioni'))}">
-          ${!mustMfa ? navBtn('general', en ? 'General & Shop' : 'Generale e Laboratorio',
-            admin ? (en ? 'Zoom, language, receipts and checkout' : 'Zoom, lingua, ricevute e cassa')
-              : (en ? 'Zoom, language and theme' : 'Zoom, lingua e tema')) : ''}
-          ${admin && !mustMfa ? navBtn('users', en ? 'Users & Technicians' : 'Utenti e Tecnici', en ? 'Create, edit, reset passwords' : 'Crea operatori e password') : ''}
-          ${navBtn('account', en ? 'Account & Security' : 'Account e Sicurezza', en ? 'Password and 2FA' : 'Password personale e 2FA')}
-          ${admin && !mustMfa ? navBtn('archive', en ? 'Backup, LAN & Service' : 'Archivio, LAN e Servizio', en ? '.bsa backups, mode, Windows service' : 'Backup .bsa, rete LAN, servizio') : ''}
-          ${admin && !mustMfa ? navBtn('audit', en ? 'Activity Log' : 'Registro Attività', en ? 'Security & operator audit' : 'Accessi e modifiche registrate') : ''}
+        <aside class="options-sidebar panel" role="tablist" aria-orientation="vertical" aria-label="${esc(tr('nav_options', 'Opzioni'))}">
+          ${validTabs.map(navBtn).join('')}
         </aside>
         <div class="options-main">
           <div class="options-pane" data-opt-pane="general" ${securityTab !== 'general' ? 'hidden' : ''}>
@@ -2114,7 +2295,7 @@ window.BirdeskWorkspace = (function () {
               <div style="padding:12px 24px 24px">
                 <div class="options-card-form">
                   <div class="form-group">
-                    <label for="optLangSelect">${esc(tr('opt_lang_lbl', 'Lingua interfaccia / Language'))}</label>
+                    <label for="optLangSelect">${esc(tr('opt_lang_lbl', 'Lingua'))}</label>
                     <select id="optLangSelect">
                       <option value="it" ${curLang === 'it' ? 'selected' : ''}>Italiano (IT)</option>
                       <option value="en" ${curLang === 'en' ? 'selected' : ''}>English (EN)</option>
@@ -2128,7 +2309,7 @@ window.BirdeskWorkspace = (function () {
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="optPageSizeSelect">${esc(tr('opt_pagesize_lbl', 'Interventi per pagina (predefinito)'))}</label>
+                    <label for="optPageSizeSelect">${esc(tr('opt_pagesize_lbl', 'Interventi per pagina'))}</label>
                     <select id="optPageSizeSelect">
                       <option value="25" ${curPageSize === 25 ? 'selected' : ''}>${esc(tr('page_size_25', '25 per pagina'))}</option>
                       <option value="50" ${curPageSize === 50 ? 'selected' : ''}>${esc(tr('page_size_50', '50 per pagina'))}</option>
@@ -2148,7 +2329,7 @@ window.BirdeskWorkspace = (function () {
                     <button id="optZoomReset" class="btn btn-secondary btn-sm" type="button">${en ? 'Reset to 100%' : 'Ripristina 100%'}</button>
                     <button id="optFullscreen" class="btn btn-secondary btn-sm" type="button" aria-keyshortcuts="F11" hidden></button>
                   </div>
-                  <p class="field-help" id="optZoomHint">${en ? 'Adjust text and controls on this device. Printed receipts keep their original size.' : 'Regola testi e comandi su questo dispositivo. Le ricevute mantengono le dimensioni di stampa.'}</p>
+                  <p class="field-help" id="optZoomHint">${en ? 'Zoom does not affect printing.' : 'Lo zoom non modifica la stampa.'}</p>
                   <p class="field-help" id="optZoomLimit" hidden>${en ? 'Widen the window to restore your saved zoom level.' : 'Allarga la finestra per tornare allo zoom salvato.'}</p>
                 </div>
                 <div class="print-preference">
@@ -2157,26 +2338,58 @@ window.BirdeskWorkspace = (function () {
                 <div class="print-preference">
                   <label><input id="optPrintCredentials" type="checkbox" aria-describedby="optPrintHelp" ${hidePrintedCredentials() ? '' : 'checked'}>
                     ${en ? 'Print device PINs and passwords' : 'Stampa PIN e password del dispositivo'}</label>
-                  <p class="field-help" id="optPrintHelp">${en ? 'The unlock field appears on the workshop sheet. Text in the fault description appears on both copies. Turn off to mask recognised credentials on this device.' : 'Il campo di sblocco compare sulla scheda del laboratorio. Il difetto compare su entrambe le copie. Disattiva per oscurare le credenziali riconoscibili su questa postazione.'}</p>
+                  <p class="field-help" id="optPrintHelp">${en ? 'The unlock field is for the workshop. The fault description appears on both copies.' : 'Campo di sblocco sulla copia laboratorio. Il difetto compare su entrambe le copie.'}</p>
                 </div>
                 ${hasUpdater() && !mustMfa ? `<div class="update-check">
-                  <p class="field-help"><strong id="desktopVersion"></strong>${en ? 'SmartAssist checks for updates at startup. You choose when to install.' : 'SmartAssist cerca aggiornamenti all’avvio. Scegli tu quando installarli.'}</p>
+                  <p class="field-help"><strong id="desktopVersion"></strong>${en ? 'Automatic check at startup.' : 'Controllo automatico all’avvio.'}</p>
                   <button type="button" class="btn btn-secondary btn-sm" aria-controls="desktopUpdate" id="checkDesktopUpdate">${en ? 'Check for updates' : 'Verifica aggiornamenti'}</button>
                 </div>` : ''}
               </div>
             </section>
-            ${admin && !mustMfa ? `
+          </div>
+          ${validTabs.includes('whatsapp') ? `
+          <div class="options-pane" data-opt-pane="whatsapp" hidden>
+            ${window.PickupDesk?.options(en) || ''}
+            ${admin ? `
             <section class="panel admin-users">
-              <div class="section-heading"><div><h2>${en ? 'Laboratory Header, Receipts & WhatsApp' : 'Dati Laboratorio, Ricevute e WhatsApp'}</h2><p>${en ? 'Details printed on customer intake receipts and used in WhatsApp templates.' : 'Informazioni intestazione stampate sulle ricevute A4 e nei messaggi WhatsApp.'}</p></div></div>
+              <div class="section-heading"><h2>${en ? 'Shop messages' : 'Messaggi del laboratorio'}</h2></div>
+              <form id="shopMessagesForm" style="padding:12px 24px 24px">
+                <div class="options-card-form">
+                  <div class="form-group full-width">
+                    <label for="optShopSms">${en ? 'First pickup notice' : 'Primo avviso di ritiro'}</label>
+                    <textarea id="optShopSms" rows="3" aria-describedby="optSmsTokens" placeholder="${en ? 'Automatic' : 'Automatico'}">${esc(normalizeWhatsAppTemplate(shop.sms_text))}</textarea>
+                    <span class="field-help" id="optSmsTokens">[NOME] [ID_RPR_NO] [MODEL] [DUE] [SHOP]</span>
+                  </div>
+                  ${window.PickupDesk?.templates(shop)||''}
+                </div>
+                <button type="submit" class="btn btn-primary" id="saveShopMessagesBtn">${en ? 'Save messages' : 'Salva messaggi'}</button>
+              </form>
+            </section>` : ''}
+          </div>` : ''}
+          ${admin && !mustMfa ? `
+          <div class="options-pane" data-opt-pane="shop" hidden>
+            ${typeof meta?.multi_technician === 'boolean' ? `
+            <section class="panel workshop-mode">
+              <div>
+                <label for="optMultiTechnician">${en ? 'Multiple technicians' : 'Gestione multi-tecnico'}</label>
+                <p class="field-help" id="optTeamHelp">${en ? 'Assign repairs and show “Mine” on all workstations.' : 'Attiva le assegnazioni e il filtro «Le mie» su tutte le postazioni.'}</p>
+              </div>
+              <span id="optTeamStatus" role="status"></span>
+              <label class="workshop-switch">
+                <input type="checkbox" role="switch" id="optMultiTechnician" aria-describedby="optTeamHelp" ${meta.multi_technician ? 'checked' : ''}>
+                <span aria-hidden="true"></span>
+              </label>
+            </section>` : ''}
+            <section class="panel admin-users">
+              <div class="section-heading"><h2>${en ? 'Shop details' : 'Dati del laboratorio'}</h2></div>
               <form id="inlineShopForm" style="padding:12px 24px 24px">
                 <div class="options-card-form">
-                  <div class="form-group"><label for="optShopName">${en ? 'Shop / Business Name *' : 'Nome / Ragione Sociale *'}</label><input id="optShopName" value="${esc(shop.name || '')}" required maxlength="160"></div>
+                  <div class="form-group"><label for="optShopName">${en ? 'Shop / Business Name *' : 'Nome o ragione sociale *'}</label><input id="optShopName" value="${esc(shop.name || '')}" required maxlength="160"></div>
                   <div class="form-group"><label for="optShopTag">${en ? 'Subtitle / Activity' : 'Sottotitolo / Attività'}</label><input id="optShopTag" value="${esc(shop.tagline || '')}" maxlength="160"></div>
                   <div class="form-group"><label for="optShopPhone">${en ? 'Phone / WhatsApp' : 'Telefono / WhatsApp'}</label><input id="optShopPhone" value="${esc(shop.phone || '')}" maxlength="80"></div>
                   <div class="form-group"><label for="optShopEmail">${en ? 'Shop Email' : 'Email laboratorio'}</label><input id="optShopEmail" type="email" value="${esc(shop.email || '')}" maxlength="200"></div>
-                  <div class="form-group"><label for="optShopVat">${en ? 'VAT / Tax ID' : 'Partita IVA / Codice Fiscale'}</label><input id="optShopVat" value="${esc(shop.vat || '')}" maxlength="80"></div>
-                  <div class="form-group"><label for="optShopAddr">${en ? 'Full Address' : 'Indirizzo Completo'}</label><input id="optShopAddr" value="${esc(shop.address || '')}" maxlength="240"></div>
-                  <div class="form-group full-width"><label for="optShopSms">${en ? 'WhatsApp Notification Template ([NOME], [ID_RPR_NO], [MODEL], [DUE], [SHOP])' : 'Template Notifica WhatsApp ([NOME], [ID_RPR_NO], [MODEL], [DUE], [SHOP])'}</label><textarea id="optShopSms" rows="2">${esc(normalizeWhatsAppTemplate(shop.sms_text))}</textarea></div>
+                  <div class="form-group"><label for="optShopVat">${en ? 'VAT / Tax ID' : 'Partita IVA / Codice fiscale'}</label><input id="optShopVat" value="${esc(shop.vat || '')}" maxlength="80"></div>
+                  <div class="form-group"><label for="optShopAddr">${en ? 'Full Address' : 'Indirizzo'}</label><input id="optShopAddr" value="${esc(shop.address || '')}" maxlength="240"></div>
                 </div>
                 <div style="margin-top:14px"><button type="submit" class="btn btn-primary" id="saveInlineShopBtn">${en ? 'Save shop details' : 'Salva dati laboratorio'}</button></div>
               </form>
@@ -2184,15 +2397,17 @@ window.BirdeskWorkspace = (function () {
             <details id="repairPrices" class="panel admin-users">
               <summary>${en ? 'Repair price list' : 'Listino interventi'}</summary>
             </details>
-            ${BirdeskCheckout.settings()}` : ''}
           </div>
+          <div class="options-pane" data-opt-pane="checkout" hidden>
+            ${BirdeskCheckout.settings()}
+          </div>` : ''}
           <div class="options-pane" data-opt-pane="users" ${securityTab !== 'users' ? 'hidden' : ''}>
             <section id="adminUsers" class="panel admin-users" style="margin-top:0" hidden></section>
           </div>
           <div class="options-pane" data-opt-pane="account" ${securityTab !== 'account' ? 'hidden' : ''}>
             <div class="security-grid">
               <section class="panel security-card"><div class="security-icon">${icon('shield', 28)}</div><h2>${en ? 'Two-Factor Authentication (2FA)' : 'Accesso protetto (2FA)'}</h2><p id="mfaStatus">${en ? 'Checking 2FA status…' : 'Verifica del secondo fattore…'}</p><div id="mfaControls"></div></section>
-              <section class="panel security-card"><div class="security-icon">${icon('people', 28)}</div><h2>${esc(user?.name || (en ? 'Your account' : 'Il tuo account'))}</h2><p>${admin ? (en ? 'Administrator · full control of shop archive, customers, options and staff.' : 'Amministratore · gestione completa del negozio, anagrafiche, archivi e operatori.') : (en ? 'Technician · repair tickets, customers and remote sessions.' : 'Tecnico · interventi, anagrafiche e sessioni remote.')}</p><p class="field-help">${en ? 'Permissions are enforced server-side on every API request.' : 'I permessi vengono verificati sul server del negozio ad ogni operazione.'}</p>${admin && !mustMfa ? `<button class="btn btn-secondary" id="shopSettingsButton">${en ? 'Edit shop details' : 'Modifica dati del negozio'}</button>` : ''}${isDesktop && location.protocol !== 'https:' ? '' : `<a class="text-button" href="/smartassist/track.html" target="_blank" rel="noopener">${en ? 'Open customer tracking portal ↗' : 'Apri tracciamento clienti ↗'}</a>`}</section>
+              <section class="panel security-card"><div class="security-icon">${icon('people', 28)}</div><h2>${esc(user?.name || (en ? 'Your account' : 'Il tuo account'))}</h2><p>${admin ? (en ? 'Administrator · full control of shop archive, customers, options and staff.' : 'Amministratore · gestione completa del negozio, anagrafiche, archivi e operatori.') : (en ? 'Technician · repair tickets, customers and remote sessions.' : 'Tecnico · interventi, anagrafiche e sessioni remote.')}</p>${admin && !mustMfa ? `<button class="btn btn-secondary" id="shopSettingsButton">${en ? 'Edit shop details' : 'Modifica dati del negozio'}</button>` : ''}${isDesktop && location.protocol !== 'https:' ? '' : `<a class="text-button" href="/smartassist/track.html" target="_blank" rel="noopener">${en ? 'Open customer tracking portal ↗' : 'Apri tracciamento clienti ↗'}</a>`}</section>
             </div>
             <div id="securityResult" class="panel recovery-panel" hidden></div>
             <section class="panel security-card account-password"><h2>${en ? 'Change your password' : 'Cambia la tua password'}</h2><p>${en ? 'Use at least 10 characters (maximum 72 UTF-8 bytes). Changing the password signs your account out on every device.' : 'Usa almeno 10 caratteri (massimo 72 byte UTF-8). Il cambio password disconnette il tuo account da tutti i dispositivi.'}</p><form id="changePasswordForm"><div class="form-grid"><div class="form-group"><label for="currentPassword">${en ? 'Current password' : 'Password attuale'}</label><input id="currentPassword" type="password" autocomplete="current-password" required></div><div class="form-group"><label for="newPassword">${en ? 'New password' : 'Nuova password'}</label><input id="newPassword" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></div><div class="form-group"><label for="confirmPassword">${en ? 'Confirm new password' : 'Conferma nuova password'}</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></div></div><p id="changePasswordError" class="form-error" role="alert"></p><button class="btn btn-primary" type="submit">${en ? 'Change password and sign out' : 'Cambia password ed esci'}</button></form></section>
@@ -2201,7 +2416,7 @@ window.BirdeskWorkspace = (function () {
             ${isShop() && admin && !mustMfa ? '<section id="backupPanel" class="panel" hidden></section>' : ''}
             ${isDesktop && admin ? `
             <section class="panel admin-users" style="margin-top:0;margin-bottom:22px">
-              <div class="section-heading"><div><h2>${en ? 'Windows Background Service' : 'Servizio di Sistema Windows'}</h2><p>${en ? 'Manage the local SmartAssist background database engine directly from Windows.' : 'Controlla il servizio Windows locale che ospita i dati e le sessioni SmartAssist.'}</p></div><div class="table-actions"><button type="button" class="btn btn-secondary" id="desktopSvcDialogBtn">${en ? 'Service window' : 'Stato e gestione servizio'}</button><button type="button" class="btn btn-primary" id="desktopSvcRestartBtn">${en ? 'Restart service' : 'Riavvia servizio'}</button></div></div>
+              <div class="section-heading"><div><h2>${en ? 'Windows service' : 'Servizio Windows'}</h2><p>${en ? 'Local SmartAssist archive.' : 'Archivio locale di SmartAssist.'}</p></div><div class="table-actions"><button type="button" class="btn btn-secondary" id="desktopSvcDialogBtn">${en ? 'Service window' : 'Stato e gestione servizio'}</button><button type="button" class="btn btn-primary" id="desktopSvcRestartBtn">${en ? 'Restart service' : 'Riavvia servizio'}</button></div></div>
             </section>` : ''}
             <section id="storeArchivePanel" class="panel admin-users" style="margin-top:0" hidden></section>
             <section id="nativeDownloads" class="panel admin-users"></section>
@@ -2217,9 +2432,9 @@ window.BirdeskWorkspace = (function () {
 
     if (byId('backupPanel')) window.BirdeskBackups?.mount();
     if (byId('repairPrices')) window.RepairFlow.bindPrices(byId('repairPrices'));
-    document.querySelectorAll('[data-opt-tab]').forEach(btn => {
-      btn.addEventListener('click', () => activateSecurityTab(btn.dataset.optTab));
-    });
+    bindOptionsNavigation();
+    bindWorkshopMode(en);
+    bindShopForms(en, stillCurrent);
     byId('refreshAuditBtn')?.addEventListener('click', loadAuditEvents);
     byId('checkDesktopUpdate')?.addEventListener('click', () => sendUpdate('check'));
     renderUpdate();
@@ -2232,39 +2447,12 @@ window.BirdeskWorkspace = (function () {
       catch { notify(en ? 'Could not send the restart request.' : 'Impossibile inviare il comando di riavvio.', 'error'); }
     });
     BirdeskCheckout.bindSettings(stillCurrent, singleSubmission);
-    byId('inlineShopForm')?.addEventListener('submit', singleSubmission(async () => {
-      const saveBtn = byId('saveInlineShopBtn');
-      const submitted = Array.from(byId('inlineShopForm').querySelectorAll('input,textarea'), field => [field,field.value]);
-      saveBtn.disabled = true;
-      try {
-        const res = await BirdeskAuth.fetch('/smartassist/api/meta', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: byId('optShopName').value.trim(),
-            tagline: byId('optShopTag').value.trim(),
-            address: byId('optShopAddr').value.trim(),
-            vat: byId('optShopVat').value.trim(),
-            phone: byId('optShopPhone').value.trim(),
-            email: byId('optShopEmail').value.trim(),
-            sms_text: byId('optShopSms').value.trim()
-          })
-        });
-        if (res.ok) {
-          for (const [field,value] of submitted) field.defaultValue = value;
-          if (typeof loadMetadata === 'function') await loadMetadata();
-          notify(en ? 'Shop details saved.' : 'Dati del laboratorio salvati.');
-        }
-      } catch (error) {
-        if (stillCurrent()) notify(error.message, 'error');
-      } finally {
-        saveBtn.disabled = false;
-      }
-    }));
 
     window.BirdeskZoom?.sync();
     syncFullscreen();
     window.SmartAssistPrint.bindOptions(stillCurrent);
+    window.PickupDesk?.bindOptions(stillCurrent);
+    activateSecurityTab(securityTab);
     byId('optPrintCredentials')?.addEventListener('change', ev => {
       if (setHidePrintedCredentials(!ev.target.checked)) {
         notify(tr('opt_saved', 'Preferenze salvate.'));
@@ -2289,7 +2477,7 @@ window.BirdeskWorkspace = (function () {
       }
       notify(tr('opt_saved', 'Preferenze salvate.'));
     });
-    byId('shopSettingsButton')?.addEventListener('click', openShopModal);
+    byId('shopSettingsButton')?.addEventListener('click', () => openOptionsTab('shop'));
     for (const id of ['currentPassword', 'newPassword', 'confirmPassword']) BirdeskAuth.bindPasswordToggle(id + 'Toggle', id);
     byId('changePasswordForm').addEventListener('submit', changePassword);
 
@@ -2307,12 +2495,6 @@ window.BirdeskWorkspace = (function () {
       byId('regenerateRecovery')?.addEventListener('click', regenerateRecovery);
     } catch (e) { if (stillCurrent() && byId('mfaStatus')) byId('mfaStatus').textContent = e.message; }
 
-    if (!stillCurrent() || mustMfa) return;
-    await loadStorePanel();
-    if (!stillCurrent()) return;
-    await loadTechnicianDownloads();
-    if (stillCurrent() && admin) await loadUsers();
-    if (stillCurrent() && admin && securityTab === 'audit') await loadAuditEvents();
   }
 
   function requireMfa() {
@@ -2572,7 +2754,7 @@ window.BirdeskWorkspace = (function () {
             notify(isEn() ? 'Ask an administrator to check the Epson journal.' : 'Chiedi a un amministratore di verificare il giornale Epson.', 'error');
             break;
           }
-          openOptionsTab('general');
+          openOptionsTab('checkout');
           if (byId('handoverSettings')) {
             const settings = byId('handoverSettings');
             settings.open = true;
@@ -2650,7 +2832,7 @@ window.BirdeskWorkspace = (function () {
       return;
     }
     setTimeout(() => {
-      if (modal.classList.contains('active')) (focusTarget || modal.querySelector('input:not([type="hidden"]),textarea,select,button'))?.focus();
+      if (modal.classList.contains('active') && (!modal.contains(document.activeElement) || document.activeElement===modal)) (focusTarget || modal.querySelector('input:not([type="hidden"]),textarea,select,button'))?.focus();
     }, 20);
   }
 
@@ -2722,5 +2904,5 @@ window.BirdeskWorkspace = (function () {
   }
   function openCustomerReport(customer) { reportFilters.customer_id = customer.id; byId('reportCustomerButton').textContent = customer.name; openHours(); }
   document.addEventListener('DOMContentLoaded', () => { initUpdates(); BirdeskAuth.boot(); });
-  return { start, suspend, clearLocalTime, switchView, openRemote, openHours, openOptionsTab, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, fromRecord, download, canInstallUpdate, openHandover };
+  return { start, suspend, clearLocalTime, switchView, openRemote, openHours, openOptionsTab, syncWorkshopMode, refreshLanguage, requireMfa, notify, openModal, closeModal, openCustomerReport, fromRecord, download, canInstallUpdate, openHandover };
 })();

@@ -72,6 +72,184 @@ async fn get(db: &Arc<SmartAssist>, path: &str) -> Value {
 }
 
 #[tokio::test]
+async fn workshop_options_are_independent_admin_only_and_audited_once_per_change() {
+    let (dir, db, _, _) = fixture().await;
+    let path = "/workshop-options";
+    let on = json!({"multi_technician":true});
+    let off = json!({"multi_technician":false});
+    let original = get(&db, "/meta").await;
+    assert_eq!(original["multi_technician"], true);
+    request(&db, false, "PUT", path, off.clone(), 403).await;
+    for bad in [
+        json!({}),
+        json!({"multi_technician":1}),
+        json!({"multi_technician":"false"}),
+        json!({"multi_technician":false,"shop":{}}),
+    ] {
+        let response = private_router(db.clone())
+            .layer(Extension(actor(true)))
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(path)
+                    .header("Content-Type", "application/json")
+                    .body(Body::from(bad.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 422);
+    }
+    assert_eq!(get(&db, "/meta").await, original);
+    for body in [&on, &off, &off] {
+        assert_eq!(
+            request(&db, true, "PUT", path, body.clone(), 200).await,
+            *body
+        );
+    }
+    let after = get(&db, "/meta").await;
+    assert_eq!(after["multi_technician"], false);
+    assert_eq!(after["operators"], json!([]));
+    assert_eq!(after["shop"], original["shop"]);
+    assert_eq!(after["handover"], original["handover"]);
+    let mut legacy = original["shop"].clone();
+    legacy.as_object_mut().unwrap().remove("whatsapp_templates");
+    legacy["name"] = json!("Banco demo");
+    request(&db, true, "POST", "/meta", legacy, 200).await;
+    db.close().await;
+    let db = Arc::new(
+        SmartAssist::open(dir.path().join("demo.db"), [17; 32])
+            .await
+            .unwrap(),
+    );
+    assert_eq!(get(&db, "/stats").await["multi_technician"], false);
+    assert_eq!(get(&db, "/meta").await["shop"]["name"], "Banco demo");
+    request(&db, true, "PUT", path, on, 200).await;
+    let actions: Vec<(String,String)> = sqlx::query_as(
+        "SELECT action,actor_id FROM birdesk_audit WHERE entity_type='workshop_options' ORDER BY rowid"
+    ).fetch_all(db.pool()).await.unwrap();
+    assert_eq!(
+        actions,
+        vec![
+            ("disable".into(), "manager".into()),
+            ("enable".into(), "manager".into())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn workshop_options_do_not_change_pre_upgrade_read_only_archives() {
+    let (dir, db, _, _) = fixture().await;
+    sqlx::query("DROP TABLE workshop_options")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    db.close().await;
+    let file = dir.path().join("demo.db");
+    let archive = Arc::new(SmartAssist::open_read_only(&file, [17; 32]).await.unwrap());
+    assert_eq!(get(&archive, "/stats").await["multi_technician"], true);
+    assert_eq!(get(&archive, "/meta").await["multi_technician"], true);
+    archive.close().await;
+    let db = Arc::new(SmartAssist::open(&file, [17; 32]).await.unwrap());
+    request(
+        &db,
+        true,
+        "PUT",
+        "/workshop-options",
+        json!({"multi_technician":false}),
+        200,
+    )
+    .await;
+    assert_eq!(get(&db, "/stats").await["multi_technician"], false);
+}
+
+#[tokio::test]
+async fn single_technician_preserves_history_and_never_assigns_or_filters_by_owner() {
+    let (_dir, db, path, r) = fixture().await;
+    db.set_repair_status(&actor(true), &r.id, 300)
+        .await
+        .unwrap();
+    let work = get(&db, &path).await;
+    assert_eq!(work["workflow"]["assignee_id"], "manager");
+    assert_eq!(get(&db, "/repairs?mine=true").await, json!([]));
+    request(
+        &db,
+        true,
+        "PUT",
+        "/workshop-options",
+        json!({"multi_technician":false}),
+        200,
+    )
+    .await;
+    for id in ["", "operator"] {
+        request(
+            &db,
+            false,
+            "PUT",
+            &path,
+            json!({"updated_at":work["updated_at"],"workflow":{"assignee_id":id}}),
+            409,
+        )
+        .await;
+    }
+    let detail = request(
+        &db,
+        false,
+        "PUT",
+        &path,
+        json!({"updated_at":work["updated_at"],"workflow":{"activity":"Test completato"}}),
+        200,
+    )
+    .await;
+    assert_eq!(detail["workflow"]["assignee_id"], "manager");
+    let events = &detail["workflow"]["events"];
+    assert_eq!(events[0]["action"], "activity");
+    assert_eq!(events[0]["actor_name"], actor(false).name);
+    assert_eq!(events[1], work["workflow"]["events"][0]);
+    let intake = json!({"customer_name":"Test workshop","mobile":"0000000000","state_id":300});
+    let mut assigned = intake.clone();
+    assigned["workflow"] = json!({"assignee_id":"operator"});
+    request(&db, false, "POST", "/repairs", assigned, 409).await;
+    let new = request(&db, false, "POST", "/repairs", intake, 201).await;
+    assert_eq!(new["workflow"]["assignee_id"], "");
+    let id = new["id"].as_str().unwrap();
+    let url = format!("/repairs/{id}");
+    let status = format!("{url}/status");
+    for state in [200, 300, 200] {
+        request(&db, false, "POST", &status, json!({"state_id":state}), 200).await;
+        assert_eq!(get(&db, &url).await["workflow"]["assignee_id"], "");
+    }
+    let resumed = request(&db, false, "PUT", &url, json!({"state_id":300}), 200).await;
+    assert_eq!(resumed["workflow"]["assignee_id"], "");
+    assert_eq!(
+        resumed["workflow"]["last_activity_at"],
+        resumed["updated_at"]
+    );
+    assert_eq!(
+        get(&db, "/repairs?mine=true")
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(get(&db, "/repairs?mine=true&state=200").await, json!([]));
+    request(
+        &db,
+        true,
+        "PUT",
+        "/workshop-options",
+        json!({"multi_technician":true}),
+        200,
+    )
+    .await;
+    assert_eq!(get(&db, "/repairs?mine=true").await, json!([]));
+    let owner = request(&db, true, "GET", "/repairs?mine=true", Value::Null, 200).await;
+    assert_eq!(owner[0]["id"], r.id);
+    assert_eq!(owner.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn parts_append_under_revision_control_without_resetting_wait_or_leaking_details() {
     let (_dir, db, path, r) = fixture().await;
     let first = json!({"updated_at":r.updated_at, "state_id":400, "part_name":"  GPU  ",

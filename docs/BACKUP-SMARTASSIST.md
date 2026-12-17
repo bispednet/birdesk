@@ -4,7 +4,7 @@ Questa guida riguarda la RC23. Se usi ancora la RC22 consulta [Esportare un arch
 
 ## Prima configurazione
 
-1. Sul PC che ospita SmartAssist, accedi come amministratore dall'indirizzo locale del servizio. Apri **Opzioni → Archivio, LAN e Servizio → Backup automatico**.
+1. Sul PC che ospita SmartAssist, accedi come amministratore dall'indirizzo locale del servizio. Apri **Opzioni → Archivio e servizio → Backup automatico**.
 2. In **Chiave di ripristino**, ridigita la password di amministratore, scarica la chiave e custodiscila separatamente dalle copie. Conferma di averla salvata. Chi può leggere la chiave e una copia può ripristinare i dati del negozio.
 3. In **Copia su USB o disco esterno**, scegli l'unità rimovibile Windows, controlla la lettera indicata nella conferma e ridigita la password prima di associarla. L'associazione attiva la pianificazione e avvia la prima copia.
 4. Attendi che **Ultima copia esterna** riporti la data del backup e l'indicazione USB. Rimuovi l'unità con l'espulsione sicura di Windows e conservala separata dal PC. Per interrompere le copie scegli **Scollega unità**. I file già copiati restano sul supporto.

@@ -817,6 +817,9 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
   await require('./alerts-browser.cjs')({context,base,check});
   await require('./repair-detail-browser.cjs')({context,base,check});
   await require('./repair-flow-browser.cjs')({context,base,check});
+  await require('./repair-work-browser.cjs')({context,base,check});
+  await require('./pickup-desk-browser.cjs')({context,base,check});
+  await require('./lab-insights-browser.cjs')({context,base,check});
   await require('./checkout-browser.cjs')({context,base,check});
   await require('./update-browser.cjs')({context,base,check});
   await require('./customer-devices-browser.cjs')({context,base,check});
@@ -942,6 +945,17 @@ const check=async(name,fn)=>{await fn();checks.push(name);console.log('PASS '+na
   await check('repair tracking uses POST, prevents duplicate lookups, and supports clearing private details',async()=>{
    await page.goto(base+'/smartassist/track.html');await page.locator('#trackInput').fill('TRK-FIXTURE');await page.locator('#trackPhone').fill('00000000');await page.locator('#trackLookup').click();await page.locator('#trackResult').waitFor({state:'visible'});
    const lookup=requests.filter(r=>r.path==='/smartassist/api/track').at(-1);assert.equal(lookup.method,'POST');assert.equal(lookup.query,'');assert.equal(lookup.body.phone,'00000000');
+   const descriptions=await page.evaluate(()=>{
+    BirdeskI18n.set('it',false);
+    return [[300],[400],[450],[500],[600,'unrepaired'],[600,'irreparable'],[700,'declined']].map(([state_id,outcome])=>{
+     Object.assign(lastTrackedData,{state_id,outcome});renderTrackResult();
+     return document.getElementById('resStatusDesc').textContent;
+    });
+   });
+   assert.match(descriptions[0],/Lavorazione/);assert.match(descriptions[1],/ricambi/);
+   assert.match(descriptions[2],/presso il laboratorio esterno/);assert.match(descriptions[3],/Rientrato/);
+   assert.match(descriptions[4],/non riparato/);assert.match(descriptions[5],/non riparabile/);
+   assert.match(descriptions[6],/rifiutato/);assert.doesNotMatch(descriptions.join(' '),/con successo/);
    await page.locator('#clearTracking').click();assert.equal(await page.locator('#resModel').textContent(),'');assert.equal(await page.locator('#trackInput').inputValue(),'');
   });
   await check('compact receipt link looks up once, clears URL and leaves legacy numbers for phone entry',async()=>{

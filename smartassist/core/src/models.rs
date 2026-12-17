@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Principal {
@@ -17,7 +18,127 @@ pub struct ShopConfig {
     pub phone: String,
     pub email: String,
     pub sms_text: String,
+    // Omission means a legacy client did not edit the event templates.
+    // An explicitly empty map restores all built-in messages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whatsapp_templates: Option<BTreeMap<String, String>>,
 }
+
+impl ShopConfig {
+    pub(crate) fn take_whatsapp_templates(
+        &mut self,
+    ) -> crate::Result<Option<BTreeMap<String, String>>> {
+        let Some(mut templates) = self.whatsapp_templates.take() else {
+            return Ok(None);
+        };
+        for (event, text) in &templates {
+            validate_template(event, text)?;
+        }
+        templates.retain(|_, text| !text.trim().is_empty());
+        Ok(Some(templates))
+    }
+}
+
+fn validate_template(event: &str, body: &str) -> crate::Result<()> {
+    use crate::Error;
+    let required = match event {
+        "estimate" => Some("[QUOTE]"),
+        "appointment" => Some("[DATE]"),
+        "parts" | "update" | "followup" | "second" | "final_reminder" | "unrepaired"
+        | "reminder" => None,
+        _ => return Err(Error::Validation("Evento WhatsApp sconosciuto.".into())),
+    };
+    if body.chars().count() > 480 || body.contains('\0') {
+        return Err(Error::Validation(
+            "Controlla il testo WhatsApp. Sono ammessi fino a 480 caratteri.".into(),
+        ));
+    }
+    if body.trim().is_empty() {
+        return Ok(());
+    }
+    let invalid = || Error::Validation("Segnaposto WhatsApp non valido per questo evento.".into());
+    let mut rest = body;
+    while let Some((prefix, placeholder)) = rest.split_once('[') {
+        let (token, tail) = placeholder.split_once(']').ok_or_else(invalid)?;
+        let allowed = match token {
+            "NOME" | "SHOP" | "MODEL" | "ID_RPR_NO" => true,
+            "QUOTE" => event == "estimate",
+            "DATE" => event == "appointment",
+            "DUE" => !matches!(event, "estimate" | "parts" | "update"),
+            _ => false,
+        };
+        if prefix.contains(']') || !allowed {
+            return Err(invalid());
+        }
+        rest = tail;
+    }
+    if rest.contains(']') {
+        return Err(invalid());
+    }
+    if let Some(token) = required.filter(|token| !body.contains(token)) {
+        return Err(Error::Validation(format!(
+            "Inserisci {token} nel messaggio WhatsApp."
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod shop_template_tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_are_event_specific_and_required_values_cannot_be_omitted() {
+        for event in [
+            "estimate",
+            "parts",
+            "update",
+            "followup",
+            "second",
+            "final_reminder",
+            "unrepaired",
+            "reminder",
+            "appointment",
+        ] {
+            let required = match event {
+                "estimate" => "[QUOTE]",
+                "appointment" => "[DATE]",
+                _ => "",
+            };
+            let base = format!("[NOME] [SHOP] [MODEL] [ID_RPR_NO] {required}");
+            assert!(validate_template(event, &base).is_ok());
+            assert!(validate_template(event, "  \n").is_ok());
+            for (token, allowed) in [
+                ("[QUOTE]", event == "estimate"),
+                ("[DATE]", event == "appointment"),
+                ("[DUE]", !matches!(event, "estimate" | "parts" | "update")),
+            ] {
+                assert_eq!(
+                    validate_template(event, &format!("{base} {token}")).is_ok(),
+                    allowed
+                );
+            }
+        }
+        for (event, message) in [
+            ("other", ""),
+            ("estimate", "Preventivo"),
+            ("appointment", "Ritiro"),
+            ("followup", "[UNKNOWN]"),
+            ("parts", "[nome]"),
+            ("update", "[NOME"),
+            ("second", "NOME]"),
+            ("reminder", "[[MODEL]]"),
+            ("unrepaired", "[SHOP]]"),
+            ("final_reminder", "[ID_RPR_NO][PIN]"),
+            ("parts", "x\0y"),
+        ] {
+            assert!(validate_template(event, message).is_err());
+        }
+        assert!(validate_template("parts", &"📱".repeat(480)).is_ok());
+        assert!(validate_template("parts", &"à".repeat(481)).is_err());
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Customer {
@@ -98,6 +219,10 @@ pub struct Repair {
     #[serde(skip_deserializing)]
     pub pickup_token: String,
     #[serde(skip_deserializing)]
+    pub pickup_agreed_on: String,
+    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub pickup_history: Vec<serde_json::Value>,
+    #[serde(skip_deserializing)]
     pub handover_document: String,
     #[serde(skip_deserializing)]
     pub epson_receipt: String,
@@ -107,6 +232,7 @@ pub struct Repair {
     pub history: Option<Vec<RepairEvent>>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub work_items: Option<Vec<WorkItem>>,
+    pub workflow: crate::Workflow,
     pub customer_id: String,
     pub customer_name: String,
     pub customer_type: String,
@@ -168,11 +294,15 @@ pub struct RepairFilter {
     pub state: Option<String>,
     pub pickup: String,
     pub alert: String,
+    pub mine: bool,
+    #[serde(skip)]
+    pub operator_id: String,
     pub limit: Option<i64>,
     pub offset: i64,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Stats {
+    pub multi_technician: bool,
     pub total_repairs: i64,
     pub open_repairs: i64,
     pub waiting_parts: i64,
@@ -182,6 +312,8 @@ pub struct Stats {
     pub total_custs: i64,
     #[serde(default)]
     pub alerts: std::collections::BTreeMap<String, i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_alert_in_ms: Option<i64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RepairState {
@@ -193,8 +325,9 @@ pub fn repair_state(id: i64) -> RepairState {
     let (name, color) = match id {
         100 => ("APERTA".to_owned(), "#3b82f6"),
         200 => ("ATTESA PREVENTIVO".to_owned(), "#f59e0b"),
-        300 => ("INVIATA A LAB".to_owned(), "#8b5cf6"),
+        300 => ("IN LAVORAZIONE".to_owned(), "#8b5cf6"),
         400 => ("ATTESA RICAMBI".to_owned(), "#ec4899"),
+        450 => ("LABORATORIO ESTERNO".to_owned(), "#0f766e"),
         500 => ("RIENTRATA DA LAB".to_owned(), "#06b6d4"),
         600 => ("PRONTA PER IL RITIRO".to_owned(), "#10b981"),
         700 => ("CHIUSA / RICONSEGNATA".to_owned(), "#64748b"),
@@ -208,13 +341,13 @@ pub fn repair_state(id: i64) -> RepairState {
     }
 }
 pub fn states() -> Vec<RepairState> {
-    [100, 200, 300, 400, 500, 600, 700, 900]
+    [100, 200, 300, 400, 450, 500, 600, 700, 900]
         .into_iter()
         .map(repair_state)
         .collect()
 }
 pub fn valid_state(id: i64) -> bool {
-    [100, 200, 300, 400, 500, 600, 700, 900].contains(&id)
+    [100, 200, 300, 400, 450, 500, 600, 700, 900].contains(&id)
 }
 
 /// Only the Store host can opt in to adding a directory entry without native registration.

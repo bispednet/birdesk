@@ -87,16 +87,16 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 
 | Metodo | Percorso | Input / risultato |
 |---|---|---|
-| GET | `/stats` | KPI laboratorio, chiusure/ricavi per mese di chiusura, numero clienti e conteggi globali `alerts` |
-| GET | `/repairs` | Query `q`, `name`, `phone`, `category`, `state`, `pickup`, `alert`, `from`, `to`, `limit` (default 25, max 500), `offset`. Array schede e header `X-Total-Count` |
+| GET | `/stats` | `multi_technician`, KPI laboratorio, chiusure/ricavi per mese di chiusura, numero clienti e conteggi globali `alerts`. Se presente, `next_alert_in_ms` indica quando aggiornare i richiami a 48 ore |
+| GET | `/repairs` | Query `q`, `name`, `phone`, `category`, `mine`, `state`, `pickup`, `alert`, `from`, `to`, `limit` (default 25, max 500), `offset`. Array schede e header `X-Total-Count` |
 | POST | `/repairs` | Scheda; risposta 201 con ID/numero/tracking assegnati dal server |
-| GET | `/repairs/{id}` | Scheda completa, PIN decifrato per uso autorizzato, `work_items` correnti e `history` dal più recente |
+| GET | `/repairs/{id}` | Scheda completa, PIN decifrato per uso autorizzato, `work_items` correnti e `history`, `workflow` e `pickup_history` |
 | GET | `/repairs/{id}/work` | Solo `updated_at` e `work_items` per il riepilogo al banco |
 | PUT | `/repairs/{id}` | Modifica parziale dei campi ammessi. Quelli omessi restano intatti. La risposta omette il valore del PIN quando la richiesta non lo modifica. |
 | GET | `/repair-prices` | Listino condiviso con `revision` e `items` |
 | PUT | `/repair-prices` | Solo amministratori. Invia la revisione letta e da 1 a 64 voci con nomi distinti. Restituisce la nuova revisione e le voci salvate. |
 | POST | `/repairs/{id}/status` | `{state_id:600}` → `{success:true,state_id:600}` |
-| POST | `/repairs/{id}/pickup-notice` | Corpo JSON con il solo campo `pickup_token`. Registra la conferma del tecnico e restituisce 200. |
+| POST | `/repairs/{id}/pickup-notice` | `pickup_token`, `channel` e, quando previsto, `agreed_on`. Vedi [contatti di ritiro](#avvisi-e-contatti-di-ritiro). |
 | POST | `/repairs/{id}/handover` | Riconsegna, eventuale bozza Easyfatt o vendita Epson sul servizio di negozio. |
 | POST | `/epson/check` | Legge matricola, stato, reparti e tasti di pagamento senza emettere documenti. Solo amministratori del negozio. |
 | POST | `/epson/resolve` | Registra la verifica del giornale su una vendita sospesa. Solo amministratori del negozio. |
@@ -110,10 +110,32 @@ Base `/smartassist/api`. Tutte le rotte della tabella richiedono un tecnico aute
 | GET | `/customers/check` | `mobile`, `name` → `{exists,customer?,history?}` |
 | GET | `/customers/{id}/repairs` | Storico ordinato per anno/numero |
 | GET | `/suggestions` | Categorie e suggerimenti per marca, difetti e accessori |
-| GET | `/meta` | `{shop,states,suggestions,handover}` |
+| GET | `/meta` | `{shop,states,suggestions,handover,operators,multi_technician}` |
+| PUT | `/workshop-options` | Solo amministratori. Riceve e restituisce `{"multi_technician":true}` oppure `{"multi_technician":false}`. |
 | POST | `/meta` | Admin; salva configurazione negozio → `{updated:true}` |
 
-**Lavorazioni.** Il client invia sempre `updated_at` della riga insieme a `state_id`. Un conflitto di versione restituisce 409. Per lo stato 400 aggiunge `part_name` anche per registrare un altro pezzo senza cambiare stato. Negli stati 600 e 700 può inviare `work_items` con 1–40 voci. Ogni voce di scheda o listino contiene `name` (1–128 caratteri) e `amount_cents` (centesimi interi non negativi). Il campo facoltativo `kind` distingue `service` e `part`. Il servizio calcola la somma e controlla che corrisponda a `total_amount` in euro se fornito. Per eliminare la suddivisione esistente e tornare al totale manuale inviare `work_items: []` con `total_amount`. La revisione è obbligatoria per registrare ricambi o voci. Le modifiche allo stato e alle voci vengono salvate con il relativo evento nella stessa transazione. Lo storico interno conserva operatore, ora, stato precedente e successivo, ricambio, voci confermate e totale in centesimi. Non viene incluso nella lista o nel tracciamento del cliente.
+### Lavorazione RC28 in sviluppo
+
+`GET /meta` e `GET /stats` restituiscono il valore effettivo di `multi_technician`. Senza una scelta esplicita, Store lo attiva da due utenti abilitati. Gli host privi di elenco operatori lo attivano per impostazione predefinita. La scelta salvata con `PUT /workshop-options` vale per tutto il negozio e resta valida se cambia il numero di utenti.
+
+Con la gestione attiva, `GET /meta` restituisce `operators`, elenco di coppie `id` e `name`. `GET /repairs?mine=true` filtra per tecnico assegnato prima della paginazione usando l’identità della sessione. I contatori di `GET /stats` restano globali.
+
+Con la gestione disattivata, `operators` è vuoto e il servizio ignora `mine`. Non assegna automaticamente le nuove lavorazioni e rifiuta con 409 i cambi di assegnatario. Le assegnazioni precedenti e lo storico restano invariati.
+
+La scheda espone `workflow`. Per modificare la lavorazione inviare `PUT /repairs/{id}` con `updated_at` e i soli campi modificati dentro `workflow`. Includere `state_id` al livello principale per le transizioni. Il servizio registra attività, operatore e revisione nella stessa transazione. Una revisione superata restituisce 409. Solo il dettaglio espone gli eventi di lavorazione e lo storico dei contatti.
+
+| Campo in `workflow` | Regola |
+| --- | --- |
+| `assignee_id` | ID del tecnico o stringa vuota per liberare la scheda. Con la gestione attiva, entrando in 300 senza assegnatario né scelta esplicita, il servizio assegna chi avvia la lavorazione. |
+| `activity` | Nota interna da 1 a 1.200 caratteri negli stati 300 e 500. Aggiorna `last_activity_at`, come l’ingresso nello stato o la modifica di `resolution` con un valore non vuoto. |
+| `warranty`, `parent_id` | Garanzia `none`, `shop`, `product` o `manufacturer`. In creazione il riferimento facoltativo deve indicare una scheda in 700 dello stesso cliente e richiede una garanzia. Il server ricava numero e anno. La scheda originale collegata è protetta da eliminazione. |
+| `quote_decision` | `accepted` o `declined`. Il rifiuto richiede l’esito `declined`. Il passaggio in lavorazione da solo non registra l’accettazione. Rientrare in 200 apre una nuova decisione. |
+| `part` | In 400 inviare `name` per aggiungere il pezzo, `id` per aggiornarlo. `supplier` e `expected_on` sono facoltativi. Gli stati sono `needed`, `ordered` e `received`. La ricezione riguarda un pezzo esistente. Per riprendere contestualmente in 300 devono risultare ricevuti tutti i pezzi. Il server assegna ID e date effettive. In lettura usare `parts`. |
+| `external` | Entrando in 450 richiede `name` e `due_on`. Accetta anche `reference` e `cost_cents`. Le date previste sono `YYYY-MM-DD`. Il rientro passa da 450 a 300. Il costo resta interno. |
+| `outcome` | In 600 o 700 scegliere `repaired`, `unrepaired`, `irreparable`, `declined`, `uneconomical`, `no_fault` o `replaced`. Il valore predefinito al primo passaggio è `repaired`. |
+| `opportunity` | In 600 o 700 ammette `none`, `open` o `done`. Su una scheda 700 già fiscalizzata è ammesso solo chiudere un’opportunità aperta con `updated_at` e `workflow: {"opportunity":"done"}`. Un’operazione fiscale in sospeso mantiene il blocco. |
+
+**Lavorazioni.** Il client invia sempre `updated_at` della riga insieme a `state_id`. Un conflitto di versione restituisce 409. In 400 resta compatibile `part_name` per aggiungere un ricambio da verificare. Negli stati 600 e 700 può inviare `work_items` con 1–40 voci. Ogni voce di scheda o listino contiene `name` (1–128 caratteri) e `amount_cents` (centesimi interi non negativi). Il campo facoltativo `kind` distingue `service` e `part`. Il servizio calcola la somma e controlla che corrisponda a `total_amount` in euro se fornito. Per eliminare la suddivisione esistente e tornare al totale manuale inviare `work_items: []` con `total_amount`. La revisione è obbligatoria per registrare ricambi o voci. Le modifiche allo stato e alle voci vengono salvate con il relativo evento nella stessa transazione. Lo storico interno conserva operatore, ora, stato precedente e successivo, ricambio, voci confermate e totale in centesimi. Non viene incluso nella lista o nel tracciamento del cliente.
 
 **Riconsegna.** `GET /meta` restituisce `handover`. I campi `private_document` e `business_document` accettano `none` (predefinito), `B` (vendita al banco) o `I` (fattura). Per Easyfatt servono `vat_code` e `vat_percent`. Solo il servizio di negozio accetta `E` per i privati. Il router ospitato non dispone dell’estensione `LocalCheckout`.
 
@@ -137,19 +159,33 @@ Solo per amministratori di BirdeskStore con stampante abilitata e matricola salv
 - `POST /epson/departments/change` richiede `revision`, `department`, `kind` (`service` oppure `part`), la `fingerprint` del reparto e `confirmed: true`. La risposta positiva contiene `verified: true`, `serial`, `department` e `kind`. Il servizio salva nel database privato l’originale e l’atteso prima di inviare la nuova tipologia, verifica nuovamente lo stato e confronta la rilettura completa. Le opzioni SmartAssist restano invariate.
 - Se la verifica fallisce, ripetere esclusivamente la lettura. Una modifica in sospeso impedisce nuove emissioni, configurazioni e ripristini. L’apertura della pagina controlla l’esito senza ripetere la scrittura. Nessun parametro di reparto proveniente dal browser viene inoltrato come comando libero.
 
-**Avvisi.** Le chiavi di `stats.alerts` corrispondono ai valori del filtro `alert`. Il servizio filtra prima della paginazione. Ogni scheda espone `alert` (gruppo oppure stringa vuota), `state_since` (data locale YYYY-MM-DD se nota), `state_since_approximate`, `state_days` e `pickup_days`. Il calcolo usa le date di calendario di Europe/Rome. Un normale salvataggio senza cambio di stato conserva la data d’ingresso.
+### Avvisi e contatti di ritiro
 
-| Gruppo | Criterio incluso dal giorno indicato |
+**Avvisi.** Le chiavi di `stats.alerts` sono i valori del filtro `alert`. Il servizio filtra prima della paginazione. Ogni scheda espone `alert` (gruppo oppure stringa vuota), `state_since` (data locale YYYY-MM-DD se nota), `state_since_approximate`, `state_days` e `pickup_days`. Il calcolo usa le date di calendario di Europe/Rome. Un normale salvataggio senza cambio di stato conserva la data d’ingresso. Ogni scheda espone un avviso principale. Il filtro e i conteggi includono anche `opportunity` e `parts` quando coesistono con un altro avviso.
+
+| Gruppo | Quando compare |
 | --- | --- |
-| `start`, `work` | Stato 100 da 3 giorni, rispettivamente stato 300 o 500 da 3 giorni |
-| `quote`, `parts` | Stato 200 da 7 giorni, rispettivamente stato 400 da 15 giorni |
-| `pending` | Stato 600 senza prima conferma |
-| `reminder` | Stato 600 dal giorno 90 senza conferma di un sollecito dal giorno 90 |
-| `review` | Stato 600 dal giorno 120 con sollecito confermato dal giorno 90 |
+| `start`, `quote` | Stato 100 o 200 rispettivamente, dal giorno 3 |
+| `work` | Stato 300 o 500 dal giorno dopo l’ultima attività o l’ingresso nello stato, se più recente |
+| `order` | Stato 400 con almeno un pezzo `needed`, inclusi i precedenti da verificare |
+| `parts` | Stato 400 dalla data prevista per un pezzo ordinato o, senza data, dal giorno 15 dall’ordine. In assenza di righe si usano i 15 giorni nello stato. |
+| `external` | Stato 450 dalla data di rientro prevista |
+| `opportunity` | Scheda 600 o 700 con opportunità aperta |
+| `pending` | Stato 600 senza primo avviso |
+| `followup` | Stato 600 dopo 48 ore effettive dal primo avviso, senza altri contatti |
+| `second` | Stato 600 dal giorno 10, se l’ultimo avviso precede il giorno 10 ed è trascorso da almeno 48 ore |
+| `reminder` | Stato 600 dal giorno 90 senza sollecito scritto registrato da quel giorno |
+| `review` | Stato 600 dal giorno 120 con sollecito scritto registrato dal giorno 90 |
 
-**Avviso WhatsApp di ritiro.** Nell’elenco e nel dettaglio autenticato, `pickup_notified_at` e `pickup_last_notified_at` contengono data e ora UTC in formato RFC 3339 con millisecondi, oppure una stringa vuota. `pickup_overdue` è vero solo per stato 600 dal 90° giorno incluso rispetto al primo avviso. `pickup_token` è disponibile in stato 600. Il client lo legge dal dettaglio corrente e lo invia solo quando il tecnico conferma l’invio. Il servizio non apre chat e non riceve il testo o il recapito nella conferma. La risposta include anche `pickup_days` e `alert` aggiornati. Il token cambia a ogni conferma e a ogni nuovo ingresso nello stato 600. Un token già usato o riferito a uno stato superato restituisce 409. Aggiornare la scheda prima di riprovare.
+Le soglie di ritiro partono dal primo avviso. Il servizio mostra solo l’ultimo richiamo dovuto. Un appuntamento valido oggi o in futuro sospende `followup` e `second`. Il filtro `pickup=pending` seleziona i pronti da avvisare. `pickup=overdue` include tutti i pronti dal giorno 90, ordinati per primo avviso crescente.
 
-`pickup=pending` seleziona le schede pronte senza avviso. `pickup=overdue` seleziona tutte le schede pronte dal giorno 90 incluso, ordinate per primo avviso crescente. Entrambi i filtri si applicano prima del conteggio e della paginazione. La conferma di un sollecito conserva il primo avviso e aggiorna l’ultimo. L’uscita dallo stato 600 chiude il ciclo. Il registro conserva l’azione `pickup_whatsapp`, l’operatore, l’ora e la scheda.
+**Contatto.** In stato 600 leggere `pickup_token` dal dettaglio. Inviare `POST /repairs/{id}/pickup-notice` con quel token e uno dei seguenti canali. Il servizio non riceve testo o numero di telefono e non invia messaggi.
+
+- `whatsapp` è il canale predefinito. Inviare solo dopo conferma dell’operatore, senza `agreed_on`.
+- `phone` registra una telefonata, anche come primo avviso. Può includere `agreed_on`. Dal giorno 90 la chiamata rimane nello storico e non sostituisce il sollecito scritto.
+- `plan` richiede un contatto precedente e `agreed_on` in formato `YYYY-MM-DD` da oggi in avanti, oppure `""` per rimuovere l’appuntamento. Un cambio di data lascia invariati gli avvisi.
+
+La risposta comprende `pickup_notified_at` e `pickup_last_notified_at` in UTC RFC 3339, `pickup_agreed_on`, `pickup_overdue`, `pickup_days`, `alert` e un nuovo `pickup_token`. Ogni conferma o variazione di appuntamento consuma il token. Il riuso dopo un aggiornamento o un cambio di stato restituisce 409. Rileggere la scheda e controllare `pickup_history` prima di riprovare. Uscire da 600 chiude il ciclo.
 
 Campi cliente: `id,name,customer_type,mobile,phone,email,city,address,fiscal_code,vat_no,notes,merged_ids,created_at,total_repairs`. Creazione e modifica espongono i dati anagrafici; ID, ID fusi, data creazione e conteggi sono gestiti/preservati dal server. Tipologie: `Privato`, `Azienda`.
 
@@ -163,7 +199,17 @@ La scheda espone `id,year,number,created_at,updated_at,state_id,state_name,state
 
 Le liste non decifrano il PIN. `pin` è vuoto e `pin_present` indica la presenza. La cifratura copre solo il campo PIN strutturato. Copie preesistenti in JSON `data`, altre colonne o note possono restare in chiaro.
 
-Stati: 100 aperta, 200 attesa preventivo, 300 inviata a laboratorio, 400 attesa ricambi, 500 rientrata da laboratorio, 600 pronta al ritiro, 700 chiusa/riconsegnata, 900 annullata. `due_amount = max(total_amount - advance_amount, 0)`. I KPI mensili delle schede chiuse usano il timestamp di chiusura in `repair_lifecycle`; per lo storico senza tale dato viene conservata una stima da `updated_at` (fallback `created_at`). Non sono un giornale degli incassi.
+Gli stati sono 100 aperta, 200 attesa preventivo, 300 in lavorazione, 400 attesa ricambi, 450 laboratorio esterno, 500 rientrata da laboratorio, 600 pronta al ritiro, 700 chiusa o riconsegnata e 900 annullata. `due_amount = max(total_amount - advance_amount, 0)`. I riepiloghi mensili usano la data di chiusura in `repair_lifecycle`. Per i dati storici mancanti la stima deriva da `updated_at` o, in mancanza, `created_at`.
+
+### Modelli di messaggio condivisi
+
+L’amministratore può includere in `POST /smartassist/api/meta` la mappa `whatsapp_templates`. Ometterla mantiene le personalizzazioni, inviare `{}` ripristina le bozze automatiche. Il primo avviso usa ancora `sms_text`. Ogni testo ammette 480 caratteri e i campi `[NOME]`, `[MODEL]`, `[ID_RPR_NO]` e `[SHOP]`. Per `estimate` serve anche `[QUOTE]`. Le chiavi `parts` e `update` usano solo i campi comuni. Per `followup`, `second`, `reminder`, `final_reminder`, `unrepaired` e `appointment` è disponibile anche `[DUE]`. Per `appointment` serve `[DATE]`.
+
+### Bozze WhatsApp su Windows
+
+L’applicazione Windows espone `window.__smartassistWA` e gestisce i messaggi WebView2 `smartassist-wa` solo nella pagina gestionale configurata con sessione attiva. Le azioni `status`, `save` e `remove` riguardano una chiave dedicata in Gestione credenziali dell’utente Windows. La risposta indica se è configurata senza restituire la chiave. Il servizio Store non partecipa alla richiesta.
+
+Su comando **Riformula**, `draft` accetta lingua `it` o `en`, uno scenario fra `ready`, `reminder`, `final_reminder`, `estimate`, `parts`, `update`, `unrepaired` e i soli nomi `NOME`, `ID_RPR_NO`, `MODEL`, `DUE`, `QUOTE`, `SHOP`. L’host compone la richiesta HTTPS a GemRouter per il modello `gemini-4-hydrogen`. Esclude i valori della scheda e il testo libero. Accetta solo una bozza fino a 360 caratteri con i campi richiesti presenti una sola volta. Il gestionale inserisce i valori sul PC. Se manca una risposta valida resta la bozza locale.
 
 ## Tracking laboratorio pubblico
 
@@ -195,6 +241,12 @@ Base `/birdesk/v2`, sessione autenticata. Il flusso descritto di sincronizzazion
 | POST | `/sessions/{id}/billing/confirm` | Admin, conferma idempotente del consuntivo |
 | GET | `/reports` | Aggregati e dettaglio, stessi filtri temporali/cliente/tecnico |
 | GET | `/reports/export.csv` | CSV dei soli consuntivi confermati, stesso perimetro del report |
+
+**Tempi e risultati del laboratorio.** `GET /reports/lab` espone `outstanding_cents`, somma dei saldi positivi delle schede pronte al momento della lettura, indipendente dal periodo. Ogni serie, compresa `comparison`, ha un oggetto `insights` sulle riconsegne del periodo. I valori medi senza misure sono `null`.
+
+- `work_seconds`, `parts_seconds` e `external_seconds` sono medie per scheda degli intervalli misurabili negli stati 300, 400 e 450. Più intervalli nello stesso stato si sommano prima della media. `pickup_seconds` va dal primo avviso alla riconsegna.
+- `paid_average_cents` usa solo i totali positivi. `warranty` conta le garanzie, `free_warranty` quelle gratuite e `returns` i rientri `shop` collegati a un lavoro precedente.
+- `accepted` e `orders` contano rispettivamente preventivi accettati e decisioni esplicite. `unrepaired` e `outcomes` contano rispettivamente le mancate riparazioni (`unrepaired`, `irreparable`, `declined`, `uneconomical`) e il totale degli esiti registrati.
 
 `customer_id:null` significa esplicitamente senza anagrafica, anche per un dispositivo già associato. Una eventuale `repair_id` deve appartenere al cliente selezionato. Nessun dispositivo fittizio viene creato per accettare un ID: il server sincronizza i peer nativi anche prima della creazione dell'intento.
 

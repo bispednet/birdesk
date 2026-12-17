@@ -45,6 +45,7 @@ const CUSTOMER_SELECT: &str = "SELECT c.*,
     FROM customers c";
 const REPAIR_FROM: &str = " FROM repairs
     LEFT JOIN repair_tracking_aliases t ON t.repair_id=repairs.id
+    LEFT JOIN repair_workflow w ON w.repair_id=repairs.id
     LEFT JOIN repair_state_clock c ON c.repair_id=repairs.id
     LEFT JOIN repair_pickup p ON p.repair_id=repairs.id AND repairs.state_id=600";
 
@@ -75,8 +76,9 @@ pub(crate) async fn assign_tracking_alias(
 
 fn repair_select() -> QueryBuilder<Sqlite> {
     let mut q = QueryBuilder::new(
-        "SELECT repairs.*, t.short_code, c.entered_at, c.estimated,
+        "SELECT repairs.*, t.short_code, c.entered_at, c.estimated, w.data AS workflow_data,
          p.pickup_token, p.pickup_notified_at, p.pickup_last_notified_at,
+         (SELECT agreed_on FROM repair_pickup_plan WHERE repair_id=p.repair_id) pickup_agreed_on,
          (SELECT document_type FROM repair_handover_documents
           WHERE repair_id=repairs.id) handover_document,
          (SELECT label FROM checkout_attempts WHERE repair_id=repairs.id AND status='issued') epson_receipt,
@@ -106,7 +108,9 @@ impl SmartAssist {
             state_color: state.color,
             state_since: s(row, "entered_at"),
             state_since_approximate: n(row, "estimated") != 0,
+            workflow: Workflow::parse(opt(row, "workflow_data").as_deref())?,
             pickup_token: s(row, "pickup_token"),
+            pickup_agreed_on: s(row, "pickup_agreed_on"),
             handover_document: s(row, "handover_document"),
             epson_receipt: s(row, "epson_receipt"),
             epson_pending: n(row, "epson_pending") != 0,
@@ -142,6 +146,13 @@ impl SmartAssist {
         self.stats_at(chrono::Utc::now()).await
     }
     async fn stats_at(&self, at: chrono::DateTime<chrono::Utc>) -> Result<Stats> {
+        self.stats_with_directory(at, None).await
+    }
+    pub(crate) async fn stats_with_directory(
+        &self,
+        at: chrono::DateTime<chrono::Utc>,
+        directory: Option<&OperatorDirectory>,
+    ) -> Result<Stats> {
         let month = at
             .with_timezone(&chrono_tz::Europe::Rome)
             .format("%Y-%m")
@@ -157,7 +168,7 @@ impl SmartAssist {
               LEFT JOIN repair_history_reopens h ON h.repair_id=r.id
              )
              SELECT COUNT(*) total_repairs,
-                    COALESCE(SUM(state_id IN (100,200,300,500)),0) open_repairs,
+                    COALESCE(SUM(state_id IN (100,200,300,450,500)),0) open_repairs,
                     COALESCE(SUM(state_id=400),0) waiting_parts,
                     COALESCE(SUM(state_id=600),0) ready_to_pickup,
                     COALESCE(SUM(delivered),0) closed_month,
@@ -167,10 +178,13 @@ impl SmartAssist {
         .bind(&month)
         .fetch_one(&mut *tx)
         .await?;
-        let alerts = alerts::Clock::new(at).counts(&mut tx).await?;
+        let (alerts, next_alert_in_ms) = alerts::Clock::new(at).counts(&mut tx).await?;
+        let multi_technician = workshop::multi_technician(&mut tx, directory).await?;
         tx.commit().await?;
         Ok(Stats {
+            multi_technician,
             alerts,
+            next_alert_in_ms,
             total_repairs: n(&row, "total_repairs"),
             open_repairs: n(&row, "open_repairs"),
             waiting_parts: n(&row, "waiting_parts"),
@@ -206,6 +220,14 @@ impl SmartAssist {
         filter: &RepairFilter,
         at: chrono::DateTime<chrono::Utc>,
     ) -> Result<(Vec<Repair>, i64)> {
+        self.list_repairs_with_directory(filter, at, None).await
+    }
+    pub(crate) async fn list_repairs_with_directory(
+        &self,
+        filter: &RepairFilter,
+        at: chrono::DateTime<chrono::Utc>,
+        directory: Option<&OperatorDirectory>,
+    ) -> Result<(Vec<Repair>, i64)> {
         let limit = match filter.limit {
             Some(n) if (1..=500).contains(&n) => n,
             _ => 25,
@@ -213,17 +235,25 @@ impl SmartAssist {
         let offset = filter.offset.max(0);
         let clock = alerts::Clock::new(at);
         let mut tx = self.pool.begin().await?;
+        // A stale "mine" filter from another workstation must not hide jobs
+        // when assignment is disabled. Preserve all other search filters.
+        let mine = filter.mine && workshop::multi_technician(&mut tx, directory).await?;
         let ids = clock
             .matching_ids(&mut tx, &filter.alert, filter.pickup == "overdue")
             .await?;
         let mut count_q = QueryBuilder::<Sqlite>::new("SELECT COUNT(*)");
         count_q.push(REPAIR_FROM).push(" WHERE 1=1");
-        push_repair_filters(&mut count_q, filter, ids.as_deref())?;
+        push_repair_filters(&mut count_q, filter, mine, ids.as_deref())?;
         let mut q = repair_select();
         q.push(" WHERE 1=1");
-        push_repair_filters(&mut q, filter, ids.as_deref())?;
+        push_repair_filters(&mut q, filter, mine, ids.as_deref())?;
         q.push(" ORDER BY ");
-        if filter.pickup == "overdue" || matches!(filter.alert.as_str(), "reminder" | "review") {
+        if filter.pickup == "overdue"
+            || matches!(
+                filter.alert.as_str(),
+                "reminder" | "review" | "followup" | "second"
+            )
+        {
             q.push("p.pickup_notified_at, ");
         } else if !filter.alert.is_empty() {
             q.push("c.entered_at, ");
@@ -260,6 +290,13 @@ impl SmartAssist {
         ticket.work_items = Some(workshop::summary(&mut tx, id).await?.work_items);
         if include_history {
             workshop::attach_history(&mut tx, &mut ticket).await?;
+            ticket.workflow.attach_events(&mut tx, id).await?;
+            ticket.pickup_history = sqlx::query(
+                "SELECT at, actor, channel, step, agreed_on FROM repair_contacts WHERE repair_id=? ORDER BY seq DESC"
+            ).bind(id).fetch_all(&mut *tx).await?.iter().map(|row| json!({
+                "at": s(row, "at"), "actor": s(row, "actor"), "channel": s(row, "channel"),
+                "step": s(row, "step"), "agreed_on": s(row, "agreed_on")
+            })).collect();
         }
         tx.commit().await?;
         Ok(alerts::Clock::new(chrono::Utc::now()).annotate(ticket))
@@ -272,6 +309,23 @@ impl SmartAssist {
         id: &str,
         token: &str,
     ) -> Result<Value> {
+        self.record_pickup(p, id, token, "whatsapp", None).await
+    }
+
+    pub(crate) async fn record_pickup(
+        &self,
+        p: &Principal,
+        id: &str,
+        token: &str,
+        channel: &str,
+        agreed_on: Option<&str>,
+    ) -> Result<Value> {
+        let audit = match channel {
+            "whatsapp" if agreed_on.is_none() => "pickup_whatsapp",
+            "phone" => "pickup_phone",
+            "plan" if agreed_on.is_some() => "pickup_plan",
+            _ => return Err(Error::Validation("Contatto non valido".into())),
+        };
         if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Error::Validation("Conferma di ritiro non valida".into()));
         }
@@ -279,15 +333,57 @@ impl SmartAssist {
         let mut tx = self.pool.begin().await?;
         let at = chrono::Utc::now();
         let stamp = at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let today = at.with_timezone(&chrono_tz::Europe::Rome).date_naive();
+        if let Some(date) = agreed_on.filter(|d| !d.is_empty()) {
+            if !chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+                .is_ok_and(|d| d >= today && d.to_string() == date)
+            {
+                return Err(Error::Validation(
+                    "Scegli una data di ritiro da oggi in poi.".into(),
+                ));
+            }
+        }
+        let previous = sqlx::query(
+            "SELECT pickup_notified_at, pickup_last_notified_at FROM repair_pickup WHERE repair_id=? AND pickup_token=?"
+        ).bind(id).bind(token).fetch_optional(&mut *tx).await?;
+        let clock = alerts::Clock::new(at);
+        let mut step = "initial";
+        let mut notify = channel != "plan";
+        if let Some(old) = previous.as_ref() {
+            let first = s(old, "pickup_notified_at");
+            let due = clock.pickup(&first, &s(old, "pickup_last_notified_at"));
+            if !notify {
+                if first.is_empty() {
+                    return Err(Error::Validation(
+                        "Registra prima il contatto con il cliente.".into(),
+                    ));
+                }
+                step = if agreed_on == Some("") {
+                    "cancel"
+                } else {
+                    "appointment"
+                };
+            } else if !first.is_empty() {
+                // A phone call is useful context, but never replaces the final written reminder.
+                if due.overdue() && channel == "phone" {
+                    notify = false;
+                }
+                step = match due.group {
+                    "followup" | "second" => due.group,
+                    "reminder" if notify => "final",
+                    _ => "contact",
+                };
+            }
+        }
         let row = sqlx::query(
             "UPDATE repair_pickup SET pickup_notified_at=COALESCE(pickup_notified_at,?),
-               pickup_last_notified_at=?, pickup_token=lower(hex(randomblob(16)))
+               pickup_last_notified_at=COALESCE(?,pickup_last_notified_at), pickup_token=lower(hex(randomblob(16)))
              WHERE repair_id=? AND pickup_token=?
                AND EXISTS(SELECT 1 FROM repairs WHERE id=repair_id AND state_id=600)
              RETURNING pickup_notified_at,pickup_last_notified_at,pickup_token",
         )
-        .bind(&stamp)
-        .bind(&stamp)
+        .bind(notify.then_some(&stamp))
+        .bind(notify.then_some(&stamp))
         .bind(id)
         .bind(token)
         .fetch_optional(&mut *tx)
@@ -306,22 +402,46 @@ impl SmartAssist {
                 Error::NotFound
             });
         };
+        if let Some(date) = agreed_on {
+            sqlx::query("DELETE FROM repair_pickup_plan WHERE repair_id=?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            if !date.is_empty() {
+                sqlx::query("INSERT INTO repair_pickup_plan(repair_id, agreed_on) VALUES(?,?)")
+                    .bind(id)
+                    .bind(date)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        let plan: Option<String> =
+            sqlx::query_scalar("SELECT agreed_on FROM repair_pickup_plan WHERE repair_id=?")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        sqlx::query("INSERT INTO repair_contacts(repair_id,at,actor,channel,step,agreed_on) VALUES(?,?,?,?,?,?)")
+            .bind(id).bind(&stamp).bind(&p.name).bind(channel).bind(step).bind(agreed_on.unwrap_or_default())
+            .execute(&mut *tx).await?;
         // Use the same timestamp as the notice. Neither recipient nor message is logged.
         sqlx::query(
             "INSERT INTO birdesk_audit(id,at,actor_id,action,entity_type,entity_id)
-             VALUES(?,?,?,'pickup_whatsapp','repair',?)",
+             VALUES(?,?,?,?,'repair',?)",
         )
         .bind(uuid::Uuid::new_v4().to_string())
         .bind(&stamp)
         .bind(&p.id)
+        .bind(audit)
         .bind(id)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         let first = s(&row, "pickup_notified_at");
         let last = s(&row, "pickup_last_notified_at");
-        let alert = alerts::Clock::new(at).pickup(&first, &last);
+        let plan = plan.unwrap_or_default();
+        let alert = clock.scheduled(&first, &last, &plan);
         Ok(json!({
+            "pickup_agreed_on": plan,
             "pickup_notified_at": first,
             "pickup_last_notified_at": last,
             "pickup_overdue": alert.overdue(),
@@ -512,7 +632,15 @@ impl SmartAssist {
         tx.commit().await?;
         self.get_customer(id).await
     }
-    pub async fn create_repair(&self, p: &Principal, mut r: Repair) -> Result<Repair> {
+    pub async fn create_repair(&self, p: &Principal, r: Repair) -> Result<Repair> {
+        self.create_repair_with_directory(p, r, None).await
+    }
+    pub(crate) async fn create_repair_with_directory(
+        &self,
+        p: &Principal,
+        mut r: Repair,
+        directory: Option<&OperatorDirectory>,
+    ) -> Result<Repair> {
         r.customer_name = r.customer_name.trim().to_owned();
         r.mobile = r.mobile.trim().to_owned();
         r.email = r.email.trim().to_lowercase();
@@ -599,6 +727,21 @@ impl SmartAssist {
         sqlx::query("INSERT INTO repairs(id,year,number,created_at,updated_at,state_id,customer_id,customer_name,customer_type,mobile,phone,email,device_category,brand,model,serial,accessories,pin,defect,backup_data,resolution,return_notes,quote_amount,advance_amount,total_amount,tracking_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
    .bind(&r.id).bind(r.year).bind(r.number).bind(&r.created_at).bind(&r.updated_at).bind(r.state_id).bind(&r.customer_id).bind(&r.customer_name).bind(&r.customer_type).bind(&r.mobile).bind(&r.phone).bind(&r.email).bind(&r.device_category).bind(&r.brand).bind(&r.model).bind(&r.serial).bind(&r.accessories).bind(pin).bind(&r.defect).bind(&r.backup_data).bind(&r.resolution).bind(&r.return_notes).bind(r.quote_amount).bind(r.advance_amount).bind(r.total_amount).bind(&r.tracking_code).execute(&mut *tx).await?;
         assign_tracking_alias(&mut tx, &r.id).await?;
+        workflow::apply(
+            &mut tx,
+            p,
+            workflow::Transition {
+                id: &r.id,
+                before: 0,
+                next: r.state_id,
+                stamp: &r.updated_at,
+                patch: None,
+                directory,
+                activity: false,
+                creation: Some(&r),
+            },
+        )
+        .await?;
         if r.state_id == 700 {
             record_closure(&mut tx, &r.id, Some(&r.updated_at)).await?;
         }
@@ -610,7 +753,16 @@ impl SmartAssist {
         tx.commit().await?;
         self.get_repair(&r.id).await
     }
-    pub async fn update_repair(&self, p: &Principal, id: &str, mut patch: Value) -> Result<Repair> {
+    pub async fn update_repair(&self, p: &Principal, id: &str, patch: Value) -> Result<Repair> {
+        self.update_repair_with_directory(p, id, patch, None).await
+    }
+    pub(crate) async fn update_repair_with_directory(
+        &self,
+        p: &Principal,
+        id: &str,
+        mut patch: Value,
+        directory: Option<&OperatorDirectory>,
+    ) -> Result<Repair> {
         let _guard = self.writes.lock().await;
         // Never feed an unbounded timeline into the editor's size validation.
         // The current lines alone suffice for compatibility and change detection.
@@ -650,7 +802,9 @@ impl SmartAssist {
         let work = WorkUpdate::prepare(&old, &mut patch, &mut r)?;
         validate_repair(&r, Some(old.state_id))?;
         let mut tx = self.pool.begin().await?;
-        crate::checkout::ensure_editable(&mut tx, id).await?;
+        if !workflow::followup_only(&old, &patch) {
+            crate::checkout::ensure_editable(&mut tx, id).await?;
+        }
         let values = serde_json::to_value(&r)?;
         let fields = [
             "state_id",
@@ -710,6 +864,22 @@ impl SmartAssist {
                     .into(),
             ));
         }
+        workflow::apply(
+            &mut tx,
+            p,
+            workflow::Transition {
+                id,
+                before: old.state_id,
+                next: r.state_id,
+                stamp: &updated_at,
+                patch: Some(&patch),
+                directory,
+                activity: !r.resolution.trim().is_empty()
+                    && r.resolution.trim() != old.resolution.trim(),
+                creation: None,
+            },
+        )
+        .await?;
         if r.state_id != old.state_id {
             record_closure(
                 &mut tx,
@@ -730,7 +900,7 @@ impl SmartAssist {
         self.get_repair(id).await
     }
     pub async fn set_repair_status(&self, p: &Principal, id: &str, state: i64) -> Result<()> {
-        self.set_repair_status_if(p, id, state, None).await
+        self.set_repair_status_if(p, id, state, None, None).await
     }
     pub(crate) async fn set_repair_status_if(
         &self,
@@ -738,6 +908,7 @@ impl SmartAssist {
         id: &str,
         state: i64,
         expected: Option<&str>,
+        directory: Option<&OperatorDirectory>,
     ) -> Result<()> {
         if !valid_state(state) {
             return Err(Error::Validation("Stato non valido".into()));
@@ -769,6 +940,21 @@ impl SmartAssist {
             return Err(Error::NotFound);
         }
         if previous != state {
+            workflow::apply(
+                &mut tx,
+                p,
+                workflow::Transition {
+                    id,
+                    before: previous,
+                    next: state,
+                    stamp: &stamp,
+                    patch: None,
+                    directory,
+                    activity: false,
+                    creation: None,
+                },
+            )
+            .await?;
             record_closure(&mut tx, id, if state == 700 { Some(&stamp) } else { None }).await?;
             WorkUpdate::default()
                 .record(&mut tx, p, id, Some(previous))
@@ -785,6 +971,16 @@ impl SmartAssist {
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
         crate::checkout::ensure_editable(&mut tx, id).await?;
+        let linked: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM repair_workflow WHERE parent_id=?)")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if linked {
+            return Err(Error::Conflict(
+                "La scheda ha un rientro in garanzia collegato.".into(),
+            ));
+        }
         let result = sqlx::query("DELETE FROM repairs WHERE id=?")
             .bind(id)
             .execute(&mut *tx)
@@ -797,9 +993,26 @@ impl SmartAssist {
         Ok(())
     }
     pub async fn shop_config(&self) -> Result<ShopConfig> {
-        let r = sqlx::query("SELECT * FROM shop_config WHERE id=1")
-            .fetch_one(&self.pool)
-            .await?;
+        // Historical read-only archives must stay readable without running
+        // migrations. Read the header and its overrides in a single snapshot.
+        let mut tx = self.pool.begin().await?;
+        let r = sqlx::query(
+            "SELECT shop_config.*, EXISTS(SELECT 1 FROM sqlite_master
+             WHERE type='table' AND name='shop_whatsapp_templates') AS has_templates
+             FROM shop_config WHERE id=1",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let templates = if n(&r, "has_templates") != 0 {
+            sqlx::query_as::<_, (String, String)>("SELECT event,body FROM shop_whatsapp_templates")
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .collect()
+        } else {
+            Default::default()
+        };
+        tx.commit().await?;
         Ok(ShopConfig {
             name: s(&r, "name"),
             tagline: s(&r, "tagline"),
@@ -808,19 +1021,48 @@ impl SmartAssist {
             phone: s(&r, "phone"),
             email: s(&r, "email"),
             sms_text: s(&r, "sms_text"),
+            whatsapp_templates: Some(templates),
         })
     }
-    pub async fn save_shop_config(&self, p: &Principal, config: ShopConfig) -> Result<()> {
+    pub async fn save_shop_config(&self, p: &Principal, mut config: ShopConfig) -> Result<()> {
         if !p.is_admin {
             return Err(Error::Forbidden);
         }
+        // Each override has its own Unicode character budget. Keep the
+        // previous byte limit on the original shop fields independently.
+        let templates = config.take_whatsapp_templates()?;
         if serde_json::to_vec(&config)?.len() > 16384 {
             return Err(Error::Validation("Configurazione troppo lunga".into()));
         }
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
-        sqlx::query("INSERT INTO shop_config(id,name,tagline,address,vat,phone,email,sms_text) VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,tagline=excluded.tagline,address=excluded.address,vat=excluded.vat,phone=excluded.phone,email=excluded.email,sms_text=excluded.sms_text")
-   .bind(config.name).bind(config.tagline).bind(config.address).bind(config.vat).bind(config.phone).bind(config.email).bind(config.sms_text).execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO shop_config(id,name,tagline,address,vat,phone,email,sms_text)
+             VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+             name=excluded.name,tagline=excluded.tagline,address=excluded.address,
+             vat=excluded.vat,phone=excluded.phone,email=excluded.email,sms_text=excluded.sms_text",
+        )
+        .bind(config.name)
+        .bind(config.tagline)
+        .bind(config.address)
+        .bind(config.vat)
+        .bind(config.phone)
+        .bind(config.email)
+        .bind(config.sms_text)
+        .execute(&mut *tx)
+        .await?;
+        if let Some(items) = templates {
+            sqlx::query("DELETE FROM shop_whatsapp_templates")
+                .execute(&mut *tx)
+                .await?;
+            for (event, body) in items {
+                sqlx::query("INSERT INTO shop_whatsapp_templates(event,body) VALUES(?,?)")
+                    .bind(event)
+                    .bind(body)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
         self.audit(&mut tx, &p.id, "update", "shop_config", "1")
             .await?;
         tx.commit().await?;
@@ -837,9 +1079,11 @@ impl SmartAssist {
         // Legacy codes may have exactly the same shape. Never return the full
         // token when someone uses an alias, or vice versa.
         let row = sqlx::query(
-            "SELECT r.*,t.short_code FROM repair_tracking_aliases t
-             JOIN repairs r ON r.id=t.repair_id WHERE t.short_code=?
-             UNION ALL SELECT r.*,NULL FROM repairs r WHERE r.tracking_code=? AND ?",
+            "SELECT r.*,t.short_code,json_extract(w.data,'$.outcome') AS outcome
+             FROM repair_tracking_aliases t JOIN repairs r ON r.id=t.repair_id
+             LEFT JOIN repair_workflow w ON w.repair_id=r.id WHERE t.short_code=?
+             UNION ALL SELECT r.*,NULL,json_extract(w.data,'$.outcome') FROM repairs r
+             LEFT JOIN repair_workflow w ON w.repair_id=r.id WHERE r.tracking_code=? AND ?",
         )
         .bind(code)
         .bind(code)
@@ -854,8 +1098,13 @@ impl SmartAssist {
             return Err(Error::NotFound);
         }
         let r = self.repair(&row, false)?;
+        let outcome = if matches!(r.state_id, 600 | 700) {
+            s(&row, "outcome")
+        } else {
+            String::new()
+        };
         Ok(
-            json!({"number":r.number,"year":r.year,"created_at":r.created_at,"updated_at":r.updated_at,"state_id":r.state_id,"state_name":r.state_name,"state_color":r.state_color,"device_category":r.device_category,"brand":r.brand,"model":r.model,"defect":"","backup_data":"","resolution":"","total_amount":r.total_amount,"advance_amount":r.advance_amount,"due_amount":r.due_amount,"tracking_code":r.tracking_code}),
+            json!({"number":r.number,"year":r.year,"created_at":r.created_at,"updated_at":r.updated_at,"state_id":r.state_id,"state_name":r.state_name,"state_color":r.state_color,"outcome":outcome,"device_category":r.device_category,"brand":r.brand,"model":r.model,"defect":"","backup_data":"","resolution":"","total_amount":r.total_amount,"advance_amount":r.advance_amount,"due_amount":r.due_amount,"tracking_code":r.tracking_code}),
         )
     }
 }
@@ -871,7 +1120,7 @@ pub(crate) async fn record_closure(
             "INSERT OR IGNORE INTO repair_history_reopens(repair_id,reopened_at)
              SELECT r.id,r.updated_at FROM repairs r
              JOIN repair_history_baseline b ON b.repair_id=r.id
-             WHERE r.id=? AND r.state_id IN (100,200,300,400,500,600)",
+             WHERE r.id=? AND r.state_id IN (100,200,300,400,450,500,600)",
         )
         .bind(id)
         .execute(&mut **tx)
@@ -1065,8 +1314,16 @@ fn push_customer_filters(q: &mut QueryBuilder<Sqlite>, f: &CustomerFilter) -> Re
 fn push_repair_filters(
     q: &mut QueryBuilder<Sqlite>,
     filter: &RepairFilter,
+    mine: bool,
     alert_ids: Option<&str>,
 ) -> Result<()> {
+    if mine {
+        if filter.operator_id.is_empty() {
+            return Err(Error::Forbidden);
+        }
+        q.push(" AND json_extract(w.data,'$.assignee_id')=")
+            .push_bind(filter.operator_id.clone());
+    }
     match filter.pickup.as_str() {
         "" | "overdue" => {}
         "pending" => {
@@ -1191,6 +1448,134 @@ mod tests {
     use chrono::{DateTime, Duration, Utc};
 
     #[tokio::test]
+    async fn shop_templates_are_admin_only_atomic_and_compatible_with_older_clients() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = SmartAssist::open(dir.path().join("shop.db"), [37; 32])
+            .await
+            .unwrap();
+        let mut operator = Principal {
+            id: "test-shop".into(),
+            name: "Test".into(),
+            is_admin: true,
+        };
+        let read = |s: ShopConfig| serde_json::to_value(s).unwrap();
+        let body = |v: Value| serde_json::from_value::<ShopConfig>(v).unwrap();
+        let current = read(db.shop_config().await.unwrap());
+        assert_eq!(current["whatsapp_templates"], json!({}));
+        let first = body(
+            json!({"name":"Demo", "sms_text":"Originale","whatsapp_templates":{
+                "estimate":"Preventivo [QUOTE]", "parts":"Avviso 📱 [NOME]", "appointment":"  \n","update":""
+            }}),
+        );
+        db.save_shop_config(&operator, first).await.unwrap();
+        let expected = json!({"estimate":"Preventivo [QUOTE]","parts":"Avviso 📱 [NOME]"});
+        assert_eq!(
+            read(db.shop_config().await.unwrap())["whatsapp_templates"],
+            expected
+        );
+        db.save_shop_config(
+            &operator,
+            body(json!({"name":"Legacy","sms_text":"Modello classico"})),
+        )
+        .await
+        .unwrap();
+        let old = read(db.shop_config().await.unwrap());
+        assert_eq!(old["name"], "Legacy");
+        assert_eq!(old["sms_text"], "Modello classico");
+        assert_eq!(old["whatsapp_templates"], expected);
+        operator.is_admin = false;
+        let clear = body(json!({"name":"Nuovo","whatsapp_templates":{}}));
+        assert!(matches!(
+            db.save_shop_config(&operator, clear.clone()).await,
+            Err(Error::Forbidden)
+        ));
+        operator.is_admin = true;
+        let invalid = body(json!({"name":"Errore","whatsapp_templates":{"parts":"[DUE]"}}));
+        assert!(matches!(
+            db.save_shop_config(&operator, invalid).await,
+            Err(Error::Validation(_))
+        ));
+        assert_eq!(read(db.shop_config().await.unwrap()), old);
+
+        // A storage error after deletion of the previous templates must
+        // roll back both the header change and the template replacement.
+        sqlx::raw_sql(
+            "CREATE TRIGGER fail_template BEFORE INSERT ON shop_whatsapp_templates
+                       BEGIN SELECT RAISE(ABORT,'test failure'); END;",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        let bad = body(json!({"name":"Rollback","whatsapp_templates":{"parts":"Prova"}}));
+        assert!(matches!(
+            db.save_shop_config(&operator, bad).await,
+            Err(Error::Database(_))
+        ));
+        assert_eq!(read(db.shop_config().await.unwrap()), old);
+        sqlx::query("DROP TRIGGER fail_template")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        db.save_shop_config(&operator, clear).await.unwrap();
+        let cleared = read(db.shop_config().await.unwrap());
+        assert_eq!(cleared["name"], "Nuovo");
+        assert_eq!(cleared["whatsapp_templates"], json!({}));
+    }
+
+    #[tokio::test]
+    async fn shop_templates_read_only_legacy_and_full_unicode_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("previous.db");
+        let db = SmartAssist::open(&path, [25; 32]).await.unwrap();
+        let original = db.shop_config().await.unwrap();
+        sqlx::query("DROP TABLE shop_whatsapp_templates")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        db.close().await;
+        let old = SmartAssist::open_read_only(&path, [25; 32]).await.unwrap();
+        let shop = old.shop_config().await.unwrap();
+        assert_eq!(shop.name, original.name);
+        assert_eq!(shop.whatsapp_templates, Some(Default::default()));
+        old.close().await;
+
+        let db = SmartAssist::open(&path, [25; 32]).await.unwrap();
+        let mut shop = db.shop_config().await.unwrap();
+        let items = shop.whatsapp_templates.as_mut().unwrap();
+        for event in [
+            "estimate",
+            "parts",
+            "update",
+            "followup",
+            "second",
+            "final_reminder",
+            "unrepaired",
+            "reminder",
+            "appointment",
+        ] {
+            let token = match event {
+                "estimate" => "[QUOTE]",
+                "appointment" => "[DATE]",
+                _ => "",
+            };
+            items.insert(
+                event.to_string(),
+                format!("{token}{}", "📱".repeat(480 - token.len())),
+            );
+        }
+        assert!(serde_json::to_vec(&shop).unwrap().len() > 16384);
+        let admin = Principal {
+            id: "admin-demo".into(),
+            name: "Test".into(),
+            is_admin: true,
+        };
+        db.save_shop_config(&admin, shop.clone()).await.unwrap();
+        let restored = db.shop_config().await.unwrap();
+        assert_eq!(restored.whatsapp_templates, shop.whatsapp_templates);
+        assert_eq!(restored.sms_text, original.sms_text);
+    }
+
+    #[tokio::test]
     async fn alert_totals_and_paginated_results_share_rome_day_thresholds() {
         let dir = tempfile::tempdir().unwrap();
         let app = SmartAssist::open(dir.path().join("alerts.db"), [1; 32])
@@ -1209,10 +1594,10 @@ mod tests {
         for (state_id, days) in [
             (100, 2),
             (100, 3),
-            (200, 6),
-            (200, 7),
-            (300, 2),
-            (300, 3),
+            (200, 2),
+            (200, 3),
+            (300, 0),
+            (300, 1),
             (400, 14),
             (400, 15),
             (500, 4),
@@ -1240,7 +1625,9 @@ mod tests {
                 .execute(app.pool())
                 .await
                 .unwrap();
-            if matches!(state_id, 300 | 500) && days >= 3 {
+            sqlx::query("UPDATE repair_workflow SET data=json_remove(data,'$.last_activity_at') WHERE repair_id=?")
+                .bind(&r.id).execute(app.pool()).await.unwrap();
+            if matches!(state_id, 300 | 500) && days >= 1 {
                 work_ids.push(r.id);
             }
         }
@@ -1248,7 +1635,8 @@ mod tests {
         assert_eq!(
             json!(counts),
             json!({
-                "start":1,"quote":1,"work":2,"parts":1,"pending":1,"reminder":0,"review":0
+                "start":1,"quote":1,"work":2,"parts":1,"pending":1,"reminder":0,"review":0,
+                "followup":0,"second":0,"order":0,"external":0,"opportunity":0
             })
         );
         for (group, count) in counts {
@@ -1271,7 +1659,7 @@ mod tests {
                 let (page, total) = app.list_repairs_at(&next, at).await.unwrap();
                 assert_eq!(total, 2);
                 assert_eq!(page[0].id, work_ids[0]);
-                assert_eq!(page[0].state_days, 3);
+                assert_eq!(page[0].state_days, 1);
                 let one = RepairFilter {
                     state: Some("500".into()),
                     ..filter
@@ -1291,7 +1679,8 @@ mod tests {
         assert_eq!(
             json!(before.alerts),
             json!({
-                "start":0,"quote":0,"work":1,"parts":0,"pending":1,"reminder":0,"review":0
+                "start":0,"quote":0,"work":1,"parts":0,"pending":1,"reminder":0,"review":0,
+                "followup":0,"second":0,"order":0,"external":0,"opportunity":0
             })
         );
     }

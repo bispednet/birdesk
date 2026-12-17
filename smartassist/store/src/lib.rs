@@ -256,6 +256,38 @@ async fn dispatch_v2(State(state): State<Arc<StoreState>>, req: Request) -> Resp
     let active = state.smart.read().await;
     let router = active.v2_router.clone();
     let mut clean_req = rebuild_clean_request(req);
+    // The operator roster belongs to the active Store, never to an imported
+    // workshop database. Expose only active identifiers and display names.
+    let path = clean_req.uri().path();
+    let need_directory = match method.as_str() {
+        "GET" => matches!(path, "/meta" | "/stats" | "/repairs"),
+        "PUT" => path == "/workshop-options" || path.starts_with("/repairs/"),
+        "POST" => {
+            path == "/repairs" || (path.starts_with("/repairs/") && path.ends_with("/status"))
+        }
+        _ => false,
+    };
+    if need_directory {
+        // The dashboard and status shortcuts need only the one/two threshold.
+        // Avoid loading and sorting the whole directory on each refresh.
+        let query = if matches!(path, "/stats" | "/workshop-options")
+            || (method == "GET" && path == "/repairs")
+            || path.ends_with("/status")
+        {
+            "SELECT id,name FROM users WHERE status=1 LIMIT 2"
+        } else {
+            "SELECT id,name FROM users WHERE status=1 ORDER BY name COLLATE NOCASE,id"
+        };
+        let rows = sqlx::query_as::<_, (String, String)>(query)
+            .fetch_all(&state.auth_db)
+            .await;
+        let Ok(rows) = rows else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        clean_req
+            .extensions_mut()
+            .insert(smartassist_core::OperatorDirectory(rows));
+    }
     clean_req.extensions_mut().insert(Principal {
         id: sess.user.id,
         name: sess.user.name,

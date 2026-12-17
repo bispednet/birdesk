@@ -52,7 +52,8 @@ module.exports = async function updateBrowser({context, base, check}) {
     await check('desktop updates are silent on startup, can be deferred and require a supported host',async()=>{
       for (const mode of ['?browser','?legacy']) {
         await page.goto(base+'/smartassist/'+mode+'#security');
-        await el('#optShopName').waitFor();
+        await el('#optShopName').waitFor({state:'attached'});
+        assert.equal(await el('#optMultiTechnician').count(),0);
         await send('available',{manual:true});
         assert.deepEqual(await commands(),[]);
         assert.equal(await panel.isVisible(),false);
@@ -106,6 +107,7 @@ module.exports = async function updateBrowser({context, base, check}) {
       assert.equal(await canInstall(),false);
       await action.evaluate(button=>button.click());
       await page.evaluate(()=>window.BirdeskWorkspace.closeModal('wizardModal'));
+      await el('[data-opt-tab="shop"]').click();
       const shop = el('#optShopName'), saved = await shop.inputValue();
       await shop.fill('Bozza');
       await action.click();

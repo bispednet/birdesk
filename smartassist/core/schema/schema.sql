@@ -4,6 +4,17 @@ CREATE TABLE IF NOT EXISTS shop_config (
 );
 INSERT OR IGNORE INTO shop_config(id,name,tagline,address,vat,phone,email,sms_text)
  VALUES(1,'BISPED','Assistenza informatica','','','','','La riparazione è pronta per il ritiro.');
+-- Only overrides are stored. The original sms_text remains independent.
+CREATE TABLE IF NOT EXISTS shop_whatsapp_templates (
+ event TEXT PRIMARY KEY NOT NULL,
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 480)
+);
+-- The absence of a row means automatic mode. A manual choice follows the
+-- workshop archive even when the receiving Store keeps its own users.
+CREATE TABLE IF NOT EXISTS workshop_options (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ multi_technician INTEGER NOT NULL CHECK(multi_technician IN (0,1))
+);
 CREATE TABLE IF NOT EXISTS customers (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, customer_type TEXT DEFAULT 'Privato',
  mobile TEXT NOT NULL, phone TEXT, email TEXT, city TEXT, address TEXT,
@@ -150,6 +161,21 @@ CREATE TABLE IF NOT EXISTS repair_work_events (
 );
 CREATE INDEX IF NOT EXISTS idx_repair_work_events ON repair_work_events(repair_id,seq);
 
+-- One current ticket projection. Activity, supplier changes and external
+-- hand-offs retain their own append-only timeline across reassignments.
+CREATE TABLE IF NOT EXISTS repair_workflow (
+ repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,
+ data TEXT NOT NULL CHECK(json_valid(data)),
+ parent_id TEXT REFERENCES repairs(id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_repair_workflow_parent ON repair_workflow(parent_id);
+CREATE TABLE IF NOT EXISTS repair_workflow_events (
+ seq INTEGER PRIMARY KEY, repair_id TEXT NOT NULL REFERENCES repairs(id) ON DELETE CASCADE,
+ at TEXT NOT NULL, actor_id TEXT NOT NULL, actor_name TEXT NOT NULL,
+ action TEXT NOT NULL, detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_repair_workflow_events ON repair_workflow_events(repair_id,seq);
+
 -- Only the current ready-for-collection cycle lives here. Confirmations remain
 -- in birdesk_audit after delivery. Never infer a notice from a legacy status.
 CREATE TABLE IF NOT EXISTS repair_pickup (
@@ -158,6 +184,30 @@ CREATE TABLE IF NOT EXISTS repair_pickup (
  pickup_notified_at TEXT, pickup_last_notified_at TEXT
 );
 INSERT OR IGNORE INTO repair_pickup(repair_id) SELECT id FROM repairs WHERE state_id=600;
+-- Appointments expire with the current ready cycle. The operator's contact
+-- history survives collection, without message text, addresses or numbers.
+CREATE TABLE IF NOT EXISTS repair_pickup_plan (
+ repair_id TEXT PRIMARY KEY REFERENCES repair_pickup(repair_id) ON DELETE CASCADE,
+ agreed_on TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS repair_contacts (
+ seq INTEGER PRIMARY KEY,
+ repair_id TEXT NOT NULL REFERENCES repairs(id) ON DELETE CASCADE,
+ at TEXT NOT NULL, actor TEXT NOT NULL, channel TEXT NOT NULL, step TEXT NOT NULL,
+ agreed_on TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_contact_repair ON repair_contacts(repair_id,seq);
+CREATE TABLE IF NOT EXISTS repair_collection_time (
+ repair_id TEXT PRIMARY KEY REFERENCES repairs(id) ON DELETE CASCADE,
+ notified_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS collection_capture BEFORE UPDATE OF state_id ON repairs
+ WHEN NEW.state_id<>OLD.state_id AND (NEW.state_id=700 OR OLD.state_id=700) BEGIN
+ DELETE FROM repair_collection_time WHERE repair_id=NEW.id;
+ INSERT INTO repair_collection_time
+  SELECT repair_id,pickup_notified_at FROM repair_pickup
+  WHERE repair_id=NEW.id AND NEW.state_id=700 AND OLD.state_id=600 AND pickup_notified_at IS NOT NULL;
+END;
 -- Cover status changes from the editor, quick actions and older Store versions.
 CREATE TRIGGER IF NOT EXISTS pickup_ready_insert AFTER INSERT ON repairs
  WHEN NEW.state_id=600 BEGIN

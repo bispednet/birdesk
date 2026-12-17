@@ -1,0 +1,85 @@
+/* Workshop actions share the ticket's scroll area and follow workspace zoom. */
+#repairsTableBody .row-status[data-status="450"] { --dot:#3faad1; }
+.rw-fields {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));
+  align-items:end;
+  gap:14px;
+}
+.rw-fields .rw-wide { grid-column:1 / -1; }
+.rw-fields label {
+  display:grid;
+  gap:6px;
+  color:var(--text-secondary);
+  font-size:13px;
+  min-width:0;
+  margin:0;
+}
+.rw-fields label.rw-check {
+  display:flex;
+  align-items:center;
+  min-height:36px;
+  gap:9px;
+  cursor:pointer;
+  color:var(--text-primary);
+}
+.rw-fields :is(input,select) { width:100%; min-width:0; }
+.rw-fields .rw-check input[type=checkbox] {
+  accent-color:var(--primary);
+  width:18px;
+  height:18px;
+  min-height:0;
+  flex:none;
+  margin:0;
+}
+.rw-result { margin-bottom:16px; }
+.rw-toolbar, .rw-piece, #rwActivity:not([hidden]), #wzParent:not([hidden]), .rw-owner {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.rw-toolbar, #rwActivity, .rw-queue { margin:0 0 12px; }
+.rw-toolbar, .rw-queue, #wzParent { font-size:13px; }
+.rw-quote { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-right:auto; }
+.rw-quote strong { margin-right:6px; font-size:15px; }
+.rw-quote [data-rw="accept"] { color:white; background:#15704e; border-color:#15704e; }
+.rw-owner { min-width:0; max-width:100%; color:var(--text-secondary); }
+.rw-owner select { width:auto; min-width:0; max-width:100%; padding:7px 10px; font-size:14px; }
+.rw-queue {
+  padding:0 14px;
+  border:1px solid var(--border);
+  border-radius:var(--radius-md);
+  background:var(--bg-secondary);
+}
+.rw-piece { padding:10px 0; }
+.rw-piece + .rw-piece { border-top:1px solid var(--border); }
+.rw-piece > div { flex:1 1 190px; min-width:0; }
+.rw-piece p { color:var(--text-secondary); font-size:13px; margin:2px 0 0; }
+.rw-piece strong { font-size:15px; }
+.rw-part-title { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; font-size:14px; font-weight:600; }
+.rw-part-title #repairDetailPart { margin:0; font-size:13px; padding:6px 10px; }
+.rw-part-name {
+  background:none;
+  border:0;
+  padding:0;
+  color:var(--text-primary);
+  font-size:15px;
+  font-weight:600;
+  cursor:pointer;
+  text-align:left;
+  overflow-wrap:anywhere;
+}
+.rw-part-name::after { content:' ▾'; color:var(--text-secondary); }
+.rw-part-name[aria-expanded=true]::after { content:' ▴'; }
+.rw-piece > form { flex:1 0 100%; padding:8px 0; }
+.rw-piece > form button { min-height:40px; }
+#rwActivity input { width:auto; min-width:0; flex:1 1 160px; }
+#wzParent { margin-top:4px; color:var(--text-secondary); }
+#wzHistoryList .history-item { flex-wrap:wrap; gap:6px; }
+#wzHistoryList .history-item > div { flex:1 1 240px; min-width:0; overflow-wrap:anywhere; }
+@container surface (max-width:570px) {
+  .rw-fields { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .rw-piece > div, .rw-owner { flex-basis:100%; }
+  .rw-piece button, .rw-owner select { flex-grow:1; }
+}

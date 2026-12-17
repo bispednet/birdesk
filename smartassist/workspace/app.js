@@ -22,7 +22,11 @@ let repairsPageSize = 25;
 let repairsTotal = 0;
 let repairsQueryVersion = 0;
 let repairStatsVersion = 0;
+let metadataVersion = 0;
+let legacyAssignment = false;
 let repairAlertCounts = {};
+let nextRepairAlert = Infinity;
+let mineOnly = false;
 let lastRepairFilterKey = '';
 let detailsVersion = 0;
 let customerListVersion = 0;
@@ -39,6 +43,11 @@ let whatsappVersion = 0;
 let langListenerBound = false;
 
 function suspendSmartAssist() {
+  nextRepairAlert = Infinity;
+  mineOnly = false;
+  metadataVersion++;
+  legacyAssignment = false;
+  window.PickupDesk?.suspend();
   window.SmartAssistPrint?.reset();
   window.RepairDetail?.suspend();
   window.RepairFlow?.suspend();
@@ -51,8 +60,8 @@ function suspendSmartAssist() {
   repairStatsVersion++;
   repairAlertCounts = {};
   document.getElementById('stateFilter').value = '';
-  renderRepairAlerts();
   allRepairs = []; currentRepair = null; meta = { shop: {}, states: [], suggestions: {} };
+  renderRepairAlerts();
   resetRepairsPagination();
 }
 
@@ -105,17 +114,41 @@ function populateRepairStates() {
   const prev = edState.value;
   edState.innerHTML = '';
   meta.states.forEach(s => {
+    if (s.id === 500 && currentRepair?.state_id !== 500) return;
+    if (currentRepair?.state_id === 450 && ![300,450].includes(s.id)) return;
     const option = new Option(saStateName(s.id, s.name), String(s.id));
     edState.appendChild(option);
   });
   if (prev) edState.value = prev;
 }
 
+// Old stores omit the flag. Keep the scope available even if a filtered page
+// is empty. An explicit setting always takes precedence over past assignments.
+function multiTechnician(workflow) {
+  if (typeof meta.multi_technician === 'boolean') return meta.multi_technician;
+  return !!(meta.operators?.length || legacyAssignment || workflow?.assignee_id || workflow?.assignee_name);
+}
+
+function renderRepairScope() {
+  const enabled = multiTechnician();
+  if (!enabled) mineOnly = false;
+  document.getElementById('jobScope').hidden = !enabled;
+  document.getElementById('scopeAll')?.setAttribute('aria-pressed',String(!mineOnly));
+  document.getElementById('scopeMine')?.setAttribute('aria-pressed',String(mineOnly));
+}
+
 // Load Metadata & Suggestions
 async function loadMetadata() {
+  const version = ++metadataVersion;
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/meta');
-    meta = await res.json();
+    const next = await res.json();
+    if (version !== metadataVersion) return;
+    const wasMine = mineOnly, wasTeam = multiTechnician(), previous = meta.operators;
+    meta = next;
+    window.BirdeskWorkspace?.syncWorkshopMode?.();
+    if (typeof meta.multi_technician === 'boolean') legacyAssignment = false;
+    renderRepairScope();
 
     if (meta.shop && meta.shop.name) {
       document.getElementById('shopNameHeader').textContent = meta.shop.name;
@@ -126,7 +159,17 @@ async function loadMetadata() {
     }
 
     populateRepairStates();
-
+    if (wasTeam !== multiTechnician() || JSON.stringify(previous) !== JSON.stringify(meta.operators)) {
+      if (allRepairs.length) renderRepairsTable(allRepairs);
+      window.RepairDetail?.refreshTeam?.();
+    }
+    // Drop just the technician filter. A pending "mine" response must not
+    // replace the full queue after a shop switches back to single mode.
+    if (wasMine && !mineOnly) {
+      currentPage = 1;
+      await loadRepairs();
+    }
+    return true;
   } catch (e) {
     console.error('Error loading metadata:', e);
   }
@@ -336,6 +379,7 @@ function selectBackupChip(b) {
 // LIVE AUTOCOMPLETE BY SURNAME / NAME (DROPDOWN)
 // =====================================================================
 function onNameInput() {
+  unlinkWarranty();
   customerLookupVersion++;
   clearTimeout(nameSearchTimer); clearTimeout(checkCustomerTimer);
   document.getElementById('wzCustomerId').value = '';
@@ -390,6 +434,7 @@ function onNameInput() {
 }
 
 function selectCustomerFromDropdown(c) {
+  if (document.getElementById('wzCustomerId').value !== c.id) unlinkWarranty();
   clearTimeout(nameSearchTimer); clearTimeout(checkCustomerTimer);
   document.getElementById('wzCustomerId').value = c.id || '';
   document.getElementById('wzName').value = c.name;
@@ -460,6 +505,14 @@ function setupSearch() {
     button.addEventListener('click', () => selectRepairAlert(button.dataset.repairAlert));
   }
   document.getElementById('clearRepairAlert').addEventListener('click', () => selectRepairAlert(''));
+  for (const id of ['scopeAll','scopeMine']) {
+    document.getElementById(id).onclick = () => {
+      if (!multiTechnician() || mineOnly === (id === 'scopeMine')) return;
+      mineOnly = id === 'scopeMine';
+      currentPage = 1;
+      loadRepairs();
+    };
+  }
   setupCustomerFilters();
 }
 
@@ -494,6 +547,7 @@ async function selectRepairAlert(key) {
 }
 
 function renderRepairAlerts() {
+  renderRepairScope();
   const state = document.getElementById('stateFilter').value;
   const option = document.getElementById('repairAlertOption');
   let visible = false, active = false;
@@ -541,6 +595,7 @@ function repairFilterState() {
     phone: val('phoneFilter'),
     category: val('categoryFilter'),
     state: val('stateFilter'),
+    mine: mineOnly && multiTechnician(),
     from: val('dateFromFilter'),
     to: val('dateToFilter'),
     limit
@@ -586,11 +641,15 @@ async function loadStats() {
     const s = await res.json();
     if (version !== repairStatsVersion) return;
     repairAlertCounts = s.alerts || {};
+    nextRepairAlert = s.next_alert_in_ms > 0 ? Date.now() + s.next_alert_in_ms : Infinity;
     renderRepairAlerts();
     document.getElementById('statOpen').textContent = s.open_repairs;
     document.getElementById('statWaiting').textContent = s.waiting_parts;
     document.getElementById('statReady').textContent = s.ready_to_pickup;
     document.getElementById('statRevenue').textContent = '€ ' + (s.month_revenue || 0).toFixed(2);
+    if (typeof s.multi_technician === 'boolean' && s.multi_technician !== meta.multi_technician) {
+      await loadMetadata();
+    }
   } catch (e) {
     console.warn('SmartAssist request failed:', e.message);
   }
@@ -613,6 +672,7 @@ async function loadRepairs() {
   if (f.name) params.set('name', f.name);
   if (f.phone) params.set('phone', f.phone);
   if (f.category) params.set('category', f.category);
+  if (f.mine) params.set('mine', 'true');
   if (f.state.startsWith('alert-')) params.set('alert', f.state.slice(6));
   else if (f.state === 'pickup-overdue' || f.state === 'pickup-pending') params.set('pickup', f.state.slice(7));
   else if (f.state) params.set('state', f.state);
@@ -637,6 +697,11 @@ async function loadRepairs() {
     }
 
     allRepairs = results;
+    if (typeof meta.multi_technician !== 'boolean' && !legacyAssignment &&
+        results.some(r => r.workflow?.assignee_id || r.workflow?.assignee_name)) {
+      legacyAssignment = true;
+      renderRepairScope();
+    }
     renderRepairsTable(allRepairs);
     renderRepairsPagination(allRepairs.length);
   } catch (e) {
@@ -683,8 +748,13 @@ function pickupInfo(r) {
     (serverDays ? r.alert !== 'reminder' : Date.parse(last) <= Date.now());
   const time = (when, name) => `<time class="${name}" datetime="${escapeHtml(when)}">${escapeHtml(BirdeskCore.dateTime(when))}</time>`;
   const lines = [`${en ? 'First notice' : 'Primo avviso'} ${time(first, 'pickup-first')}`];
+  if (r.pickup_agreed_on) {
+    const when = r.pickup_agreed_on.split('-').reverse().join('/');
+    lines.push(`<strong>${en ? 'Agreed pickup' : 'Ritiro concordato'} · ${escapeHtml(when)}</strong>`);
+  }
   if (last && last !== first) {
-    const label = finalReminder ? (en ? 'Final reminder recorded' : 'Ultimo sollecito registrato') : (en ? 'Reminder' : 'Sollecito');
+    if (finalReminder) lines.push(en ? 'Final reminder recorded' : 'Ultimo sollecito registrato');
+    const label = finalReminder ? (en ? 'Latest message' : 'Ultimo messaggio') : (en ? 'Latest contact' : 'Ultimo contatto');
     lines.push(`${label} ${time(last, 'pickup-last')}`);
   }
   if (days >= 90 && !finalReminder) {
@@ -754,7 +824,7 @@ function renderRepairsTable(list) {
         ? `${r.state_since_approximate ? 'At least ' : ''}${r.state_days} days in this status`
         : `Da ${r.state_since_approximate ? 'almeno ' : ''}${r.state_days} giorni`)
       : '';
-    const noticeLabel = r.pickup_notified_at ? (saIsEn() ? 'Send reminder' : 'Invia sollecito') : saTr('pickup_notify', 'Avvisa via WhatsApp');
+    const noticeLabel = window.PickupDesk?.label(r) || (r.pickup_notified_at ? (saIsEn() ? 'Send reminder' : 'Invia sollecito') : saTr('pickup_notify', 'Avvisa via WhatsApp'));
 
     return `
       <tr data-repair-id="${escapeHtml(r.id)}">
@@ -788,6 +858,7 @@ function renderRepairsTable(list) {
         </td>
         <td>
           ${window.RepairFlow?.selector(r) || escapeHtml(displayState)}
+          ${window.PickupDesk?.row(r) || ''}
           ${r.epson_receipt ? `<div class="checkout-receipt">${escapeHtml(r.epson_receipt)}</div>` : ''}
           ${r.epson_pending ? `<div class="checkout-pending">${saIsEn() ? 'Receipt to check' : 'Scontrino da verificare'}</div>` : ''}
           ${ready ? `<div class="pickup-info">${pickupInfo(r)}</div>` : ''}
@@ -811,10 +882,11 @@ function renderRepairsTable(list) {
 // =====================================================================
 // WIZARD ACCETTAZIONE RAPIDA (INGRESSO APPARATO)
 // =====================================================================
-function openWizard() {
+function openWizard(previous = null) {
   customerLookupVersion++;
   clearTimeout(checkCustomerTimer); clearTimeout(nameSearchTimer);
   document.getElementById('wizardForm').reset();
+  unlinkWarranty();
   window.SmartAssistPrint?.updateIntakeLabel();
   document.getElementById('wzPin').type='password';
   document.querySelectorAll('[data-action="reveal-pin"]').forEach(button=>{button.textContent=saTr('pin_show','Mostra');button.setAttribute('aria-pressed','false');});
@@ -825,10 +897,76 @@ function openWizard() {
   document.getElementById('wzNameDropdown').style.display = 'none';
   setCustomerType('Privato');
   setDeviceCategory('PC fisso');
-  openModal('wizardModal', document.getElementById('wzName'));
+  if (previous?.id) {
+    setCustomerType(previous.customer_type || 'Privato');
+    for (const [field,key] of Object.entries({wzCustomerId:'customer_id',wzName:'customer_name',wzMobile:'mobile',
+      wzPhone:'phone',wzEmail:'email',wzCity:'city',wzVatNo:'vat_no'})) {
+      document.getElementById(field).value = previous[key] || '';
+    }
+    linkWarranty(previous);
+  }
+  openModal('wizardModal', document.getElementById(previous?.id ? 'wzDefect' : 'wzName'));
+}
+
+function unlinkWarranty() {
+  const parent = document.getElementById('wzParent');
+  if (parent.dataset.id) document.getElementById('wzWarranty').value = 'none';
+  delete parent.dataset.id;
+  document.getElementById('wzParentLabel').textContent = '';
+  parent.hidden = true;
+}
+
+function linkWarranty(r) {
+  // Only identify the device. Never copy previous unlock details, tasks or charges.
+  setDeviceCategory(r.device_category || 'Computer');
+  for (const [field,key] of Object.entries({wzBrand:'brand',wzModel:'model',wzSerial:'serial'})) {
+    document.getElementById(field).value = r[key] || '';
+  }
+  document.getElementById('wzWarranty').value = 'shop';
+  const parent = document.getElementById('wzParent');
+  parent.dataset.id = r.id;
+  document.getElementById('wzParentLabel').textContent = '#' + r.number + '/' + r.year;
+  parent.hidden = false;
+  document.getElementById('wzHistoryBox').style.display = 'none';
+}
+
+function warrantyButton(r) {
+  return r.state_id === 700 && !r.epson_pending
+    ? `<button type="button" class="btn btn-secondary btn-sm" data-warranty-id="${escapeHtml(r.id)}">${saIsEn() ? 'Warranty return' : 'Rientro in garanzia'}</button>`
+    : '';
+}
+
+async function warrantyFromHistory(event) {
+  const button = event.target.closest('[data-warranty-id]');
+  if (!button || button.disabled) return;
+  const inWizard = !!button.closest('#wizardForm');
+  const modal = button.closest('.modal-overlay');
+  const version = inWizard ? customerLookupVersion : historyVersion;
+  const id = button.dataset.warrantyId;
+  button.disabled = true;
+  try {
+    const r = await BirdeskAuth.request('/smartassist/api/repairs/' + encodeURIComponent(id), 'GET');
+    if (!button.isConnected || !modal.classList.contains('active') ||
+        version !== (inWizard ? customerLookupVersion : historyVersion)) return;
+    if (r.id !== id || r.state_id !== 700 || r.epson_pending ||
+        (inWizard && r.customer_id !== document.getElementById('wzCustomerId').value)) {
+      BirdeskWorkspace.notify(saIsEn() ? 'Ticket changed. Refresh the history.' : 'Scheda modificata. Aggiorna lo storico.', 'error');
+      return;
+    }
+    if (inWizard) {
+      linkWarranty(r);
+      document.getElementById('wzDefect').focus();
+    } else {
+      closeModal('custHistoryModal');
+      openWizard(r);
+    }
+  } catch (error) {
+    if (modal.classList.contains('active')) BirdeskWorkspace.notify(error.message, 'error');
+  } finally { button.disabled = false; }
 }
 
 function onMobileInput() {
+  unlinkWarranty();
   customerLookupVersion++;
   clearTimeout(checkCustomerTimer);
   document.getElementById('wzCustomerId').value = '';
@@ -892,6 +1030,7 @@ async function checkCustomer(mob, name, selected = null) {
               <button type="button" class="btn btn-secondary btn-sm" data-action="past-device" data-category="${escapeHtml(h.device_category || 'Computer')}" data-brand="${escapeHtml(h.brand)}" data-model="${escapeHtml(h.model)}">
                 ${escapeHtml(saTr('hist_use_device', 'Usa questo apparato'))}
               </button>
+              ${warrantyButton(h)}
             </div>
           `;
         }).join('');
@@ -913,6 +1052,8 @@ function toggleWizardHistory() {
 }
 
 function usePastDevice(cat, brand, model) {
+  unlinkWarranty();
+  document.getElementById('wzSerial').value = '';
   if (cat) {
     setDeviceCategory(cat);
   }
@@ -965,6 +1106,11 @@ async function submitWizard(e) {
     total_amount: amounts.quote_amount,
     state_id: 100
   };
+  const warranty = document.getElementById('wzWarranty').value;
+  if (warranty && warranty !== 'none') {
+    const parent_id = document.getElementById('wzParent').dataset.id;
+    payload.workflow = {warranty, ...(parent_id ? {parent_id} : {})};
+  }
 
   try {
     const res = await BirdeskAuth.fetch('/smartassist/api/repairs', {
@@ -1195,6 +1341,7 @@ async function openEditModal(id, focusState = false) {
 
     document.getElementById('editTitle').textContent = saTr('ed_title_item', `⚙️ Scheda #${r.number}/${r.year} - ${r.customer_name}`, { num: r.number, year: r.year, name: r.customer_name });
     document.getElementById('edId').value = r.id;
+    populateRepairStates();
     document.getElementById('edState').value = r.state_id;
     updatePickupEditor();
     document.getElementById('edTracking').value = r.tracking_code || '';
@@ -1293,6 +1440,7 @@ async function submitEdit(e, openNotice = false) {
   // Only the explicit pickup confirmation can write a notice.
   delete payload.pickup_notified_at;
   delete payload.pickup_last_notified_at;
+  delete payload.pickup_agreed_on;
   delete payload.pickup_overdue;
   delete payload.pickup_token;
   delete payload.pickup_days;
@@ -1305,6 +1453,8 @@ async function submitEdit(e, openNotice = false) {
   delete payload.epson_pending;
   delete payload.history;
   delete payload.work_items;
+  delete payload.workflow;
+  delete payload.pickup_history;
   try { Object.assign(payload, window.RepairFlow?.editFields()); }
   catch (error) { finish(); alert(error.message); return; }
   const checkout = payload.state_id === 700 && r.state_id !== 700 && window.RepairFlow?.usesCheckout(payload);
@@ -1400,6 +1550,7 @@ async function openCustomerHistoryModal(customerId, customerName) {
                     <td>€ ${(h.total_amount || 0).toFixed(2)}</td>
                     <td>
                       <button class="btn btn-secondary btn-sm" data-action="history-receipt" data-id="${escapeHtml(h.id)}">${escapeHtml(saTr('btn_receipt', '📄 Ricevuta'))}</button>
+                      ${warrantyButton(h)}
                     </td>
                   </tr>
                 `;
@@ -1602,6 +1753,7 @@ async function loadCustomers() {
 function switchView(view) { BirdeskWorkspace.switchView(view); }
 
 function clearRepairFilters() {
+  mineOnly = false;
   clearTimeout(debounceTimer);
   for (const id of ['searchInput', 'nameFilter', 'phoneFilter', 'categoryFilter', 'stateFilter', 'dateFromFilter', 'dateToFilter']) {
     const el = document.getElementById(id);
@@ -1648,6 +1800,7 @@ function waFeedback(message, error = false) {
 
 function clearWhatsAppDraft(force = false) {
   if (whatsAppDraft?.saving && !force) return false;
+  window.PickupDesk?.clearDraft();
   whatsappVersion++;
   whatsAppDraft = null;
   for (const id of ['waPhone', 'waMsg']) {
@@ -1671,8 +1824,8 @@ function resetWhatsAppConfirmation() {
   document.getElementById('waOpen').textContent = saTr('wa_open', 'Apri WhatsApp');
   document.getElementById('waConfirm').hidden = true;
   waFeedback(!draft.ready ? '' : saIsEn()
-    ? 'Send the message in WhatsApp, then return here to confirm. Only confirmation records the date.'
-    : 'Invia il messaggio su WhatsApp, poi torna qui per confermare. La data si registra solo alla conferma.');
+    ? 'After sending in WhatsApp, confirm here to record the date.'
+    : 'Dopo l’invio su WhatsApp conferma qui per registrare la data.');
 }
 
 function whatsAppLaunchFailed() {
@@ -1681,7 +1834,7 @@ function whatsAppLaunchFailed() {
   waFeedback(saIsEn() ? 'Could not open WhatsApp. Check the number and try again.' : 'Impossibile aprire WhatsApp. Controlla il numero e riprova.', true);
 }
 
-async function openWhatsAppModal(repairId, expectReady = false) {
+async function openWhatsAppModal(repairId, expectReady = false, preview = false) {
   if (!clearWhatsAppDraft()) return;
   const version = whatsappVersion;
   const en = saIsEn();
@@ -1714,8 +1867,11 @@ async function openWhatsAppModal(repairId, expectReady = false) {
       : 'Buongiorno [NOME], la contattiamo per la scheda #[ID_RPR_NO] ([MODEL]). [SHOP]';
     // Both the seed and imported pickup notices must stay off tickets in progress.
     const savedTemplate = normalizeWhatsAppTemplate(meta.shop.sms_text).trim();
-    const template = !ready && /\b(?:pront[ao] per il ritiro|ready for (?:collection|pickup))\b/i.test(savedTemplate)
+    const fallback = !ready && /\b(?:pront[ao] per il ritiro|ready for (?:collection|pickup))\b/i.test(savedTemplate)
       ? generalTemplate : savedTemplate || (ready ? pickupTemplate : generalTemplate);
+    const prepared = window.PickupDesk?.prepare(r, fields, savedTemplate, en);
+    if (prepared?.local) Object.assign(fields,prepared.values);
+    const template = prepared?.template || fallback;
     // Only the template supplies fields. Brackets in a customer's name or
     // model (e.g. "PC [Pro]") are ordinary data and must not block a draft.
     const unresolved = [];
@@ -1730,9 +1886,10 @@ async function openWhatsAppModal(repairId, expectReady = false) {
     document.getElementById('waTicket').textContent = `#${ticket} · ${fields.NOME}`;
     document.getElementById('waPhone').value = phone ? '+' + phone : mobile;
     document.getElementById('waMsg').value = message;
+    window.PickupDesk?.attach(whatsAppDraft, prepared);
     const notice = document.getElementById('waNotice');
     notice.hidden = !ready;
-    if (ready) notice.innerHTML = pickupInfo(r) + (en
+    if (ready) notice.innerHTML = pickupInfo(r) + (!r.pickup_notified_at ? '' : en
       ? '<br>Count 90 and 120 days from the first notice. Reminders do not reset either deadline.'
       : '<br>I 90 e 120 giorni decorrono dal primo avviso. I solleciti non spostano le scadenze.');
     resetWhatsAppConfirmation();
@@ -1740,7 +1897,7 @@ async function openWhatsAppModal(repairId, expectReady = false) {
     // The operator has explicitly requested a pickup message. In the Windows
     // host, take a valid mobile straight to the editable chat draft. A
     // missing/landline contact still requires review in the dialog.
-    if (expectReady && ready && phone && r.mobile?.trim() && !phone.startsWith('390') &&
+    if (!preview && expectReady && ready && phone && r.mobile?.trim() && !phone.startsWith('390') &&
         window.__BIRDESK_DESKTOP_APP__ === true && window.chrome?.webview?.postMessage) {
       sendWhatsApp();
     }
@@ -1796,6 +1953,7 @@ function sendWhatsApp() {
   // With noopener, window.open can return null even when successful. An
   // explicit operator confirmation is the only signal recorded by the API.
   draft.opened = true;
+  window.PickupDesk?.clearDraft();
   document.getElementById('waOpen').textContent = saIsEn() ? 'Reopen WhatsApp' : 'Riapri WhatsApp';
   document.getElementById('waConfirm').hidden = false;
   waFeedback(saIsEn() ? 'Confirm after sending in WhatsApp.' : 'Conferma dopo aver inviato il messaggio su WhatsApp.');

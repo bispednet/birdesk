@@ -15,6 +15,7 @@ use std::sync::Arc;
 pub fn private_router(app: Arc<SmartAssist>) -> Router {
     Router::new()
         .route("/stats", get(stats))
+        .route("/workshop-options", put(save_workshop_options))
         .route("/repair-prices", get(repair_prices).put(save_repair_prices))
         .route("/repairs", get(repairs).post(create_repair))
         .route(
@@ -96,6 +97,10 @@ struct StatusInput {
 #[serde(deny_unknown_fields)]
 struct PickupInput {
     pickup_token: String,
+    #[serde(default)]
+    channel: Option<String>,
+    #[serde(default)]
+    agreed_on: Option<String>,
 }
 #[derive(Default, Deserialize)]
 struct Track {
@@ -131,15 +136,37 @@ struct CodeInput {
     code: String,
 }
 
-async fn stats(State(a): App, Extension(_): User) -> Result<Json<Stats>> {
-    Ok(Json(a.stats().await?))
+async fn stats(
+    State(a): App,
+    Extension(_): User,
+    directory: Option<Extension<OperatorDirectory>>,
+) -> Result<Json<Stats>> {
+    Ok(Json(
+        a.stats_with_directory(chrono::Utc::now(), directory.as_deref())
+            .await?,
+    ))
+}
+async fn save_workshop_options(
+    State(a): App,
+    Extension(p): User,
+    directory: Option<Extension<OperatorDirectory>>,
+    Json(input): Json<workshop::Options>,
+) -> Result<Json<workshop::Options>> {
+    Ok(Json(
+        a.save_workshop_options(&p, directory.as_deref(), input)
+            .await?,
+    ))
 }
 async fn repairs(
     State(a): App,
-    Extension(_): User,
-    Query(q): Query<RepairFilter>,
+    Extension(p): User,
+    directory: Option<Extension<OperatorDirectory>>,
+    Query(mut q): Query<RepairFilter>,
 ) -> Result<Response> {
-    let (items, total) = a.list_repairs_page(&q).await?;
+    q.operator_id = p.id;
+    let (items, total) = a
+        .list_repairs_with_directory(&q, chrono::Utc::now(), directory.as_deref())
+        .await?;
     Ok(([("x-total-count", total.to_string())], Json(items)).into_response())
 }
 async fn repair(State(a): App, Extension(_): User, Path(id): Path<String>) -> Result<Json<Repair>> {
@@ -166,18 +193,28 @@ async fn repair_work(
 async fn create_repair(
     State(a): App,
     Extension(p): User,
+    directory: Option<Extension<OperatorDirectory>>,
     Json(input): Json<Repair>,
 ) -> Result<impl IntoResponse> {
-    Ok((StatusCode::CREATED, Json(a.create_repair(&p, input).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            a.create_repair_with_directory(&p, input, directory.as_deref())
+                .await?,
+        ),
+    ))
 }
 async fn update_repair(
     State(a): App,
     Extension(p): User,
+    directory: Option<Extension<OperatorDirectory>>,
     Path(id): Path<String>,
     Json(input): Json<Value>,
 ) -> Result<Json<Repair>> {
     let include_pin = input.get("pin").is_some();
-    let mut repair = a.update_repair(&p, &id, input).await?;
+    let mut repair = a
+        .update_repair_with_directory(&p, &id, input, directory.as_deref())
+        .await?;
     if !include_pin {
         repair.pin.clear();
     }
@@ -194,11 +231,18 @@ async fn delete_repair(
 async fn repair_status(
     State(a): App,
     Extension(p): User,
+    directory: Option<Extension<OperatorDirectory>>,
     Path(id): Path<String>,
     Json(input): Json<StatusInput>,
 ) -> Result<Json<Value>> {
-    a.set_repair_status_if(&p, &id, input.state_id, input.updated_at.as_deref())
-        .await?;
+    a.set_repair_status_if(
+        &p,
+        &id,
+        input.state_id,
+        input.updated_at.as_deref(),
+        directory.as_deref(),
+    )
+    .await?;
     Ok(Json(json!({"success":true,"state_id":input.state_id})))
 }
 async fn pickup_notice(
@@ -208,8 +252,14 @@ async fn pickup_notice(
     Json(input): Json<PickupInput>,
 ) -> Result<Json<Value>> {
     Ok(Json(
-        a.confirm_pickup_notice(&p, &id, &input.pickup_token)
-            .await?,
+        a.record_pickup(
+            &p,
+            &id,
+            &input.pickup_token,
+            input.channel.as_deref().unwrap_or("whatsapp"),
+            input.agreed_on.as_deref(),
+        )
+        .await?,
     ))
 }
 async fn handover(
@@ -353,9 +403,18 @@ async fn meta(
     State(a): App,
     Extension(p): User,
     local: Option<Extension<LocalCheckout>>,
+    directory: Option<Extension<OperatorDirectory>>,
 ) -> Result<Json<Value>> {
+    let multi_technician =
+        workshop::multi_technician(&mut *a.pool.acquire().await?, directory.as_deref()).await?;
+    let operators = if multi_technician {
+        OperatorDirectory::list(directory.as_deref(), &p)
+    } else {
+        Vec::new()
+    };
     Ok(Json(
-        json!({"shop":a.shop_config().await?,"states":models::states(),"suggestions":suggestion_data(),
+        json!({"shop":a.shop_config().await?,"states":models::states(),"suggestions":suggestion_data(),"operators":operators,
+               "multi_technician":multi_technician,
                "handover":a.handover_settings(&p, local.is_some()).await?}),
     ))
 }

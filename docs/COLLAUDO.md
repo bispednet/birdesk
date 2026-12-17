@@ -6,6 +6,22 @@ distribuzione stabile.
 
 Vedi la [verifica SmartAssist del 12 dicembre 2026](VERIFICA-SMARTASSIST.md) per gli esiti, i menu coperti e le prove ancora necessarie.
 
+## Lavorazione e ritiri RC28 in sviluppo
+
+Queste sono prove di accettazione. Usa dati sintetici, due operatori di prova, orologio simulato e destinazioni esterne simulate.
+
+1. Con **Gestione multi-tecnico** attiva, avvia un intervento senza tecnico. Verifica l’assegnazione a chi lo avvia, la riassegnazione e il filtro **Le mie** su entrambi gli account. Azzera i filtri. Prova a salvare da una scheda rimasta aperta sull’altra postazione. Il conflitto deve preservare il lavoro già registrato.
+2. Dallo storico apri un **Rientro in garanzia**. Verifica che il collegamento punti a una scheda riconsegnata dello stesso cliente e che PIN, lavori e importi precedenti non siano copiati. Controlla che l’originale rimanga invariato.
+3. Simula tre giorni di attesa preventivo. Prova **Accettato** e **Rifiutato** su due schede. Verifica esito, importi e storico. Un passaggio generico in lavorazione non deve registrare consenso. Il giorno dopo verifica che **+ Attività** tolga l’avviso di lavoro fermo.
+4. Inserisci un ricambio da ordinare e uno già ordinato. Verifica gli avvisi alla data prevista e, senza data, dopo 15 giorni dall’ordine. Ricevi entrambi. Solo l’ultimo propone di riprendere. Su una vecchia scheda verifica che **Verifica ordine** non inventi una data d’ordine.
+5. Registra un invio esterno con data di rientro, riferimento e costo. Alla scadenza verifica l’avviso. Prova a passare direttamente al ritiro e verifica il blocco, poi usa **Rientrato · riprendi**. Il costo esterno non deve essere addebitato automaticamente.
+6. Apri la bozza WhatsApp e annulla. Nessun avviso deve risultare inviato. Simula una conferma e prova a ripeterla da una scheda obsoleta. Verifica i richiami prima e dopo 48 ore effettive, anche al cambio d’ora, e al giorno 10. Un appuntamento li sospende fino al giorno concordato incluso. Prova a rimuoverlo.
+7. Al giorno 90 registra una telefonata e controlla che resti da inviare l’ultimo sollecito scritto. Al giorno 120 confronta una pratica con sollecito confermato e una senza. Solo la prima passa a verifica. Nessun invio, cambio di stato o smaltimento automatico.
+8. Verifica il testo locale senza chiave. Con un simulatore Windows prova **Riformula**, **Ripristina**, risposta tardiva, campi mancanti e modifica manuale durante l’attesa. Controlla che il testo digitato e i valori della scheda non escano dal PC. [Il test nativo](../smartassist/desktop-win/tests/whatsapp_drafts_test.cpp) sostituisce sia Gestione credenziali sia il servizio HTTPS.
+9. Confronta report e storico su consegne con più passaggi nella stessa fase, una garanzia gratuita e un preventivo rifiutato. Verifica che il saldo degli apparati pronti resti invariato cambiando periodo. Dopo una vendita Epson simulata, completa un’opportunità aperta senza modificare il documento.
+10. In **Opzioni** confronta il menu desktop con la pagina. L’amministratore vede le otto [sezioni](MANUALE.md#opzioni), il tecnico vede **Postazione**, **WhatsApp** e **Account e sicurezza**. Nel browser il tecnico vede solo **Postazione** e **Account e sicurezza**. Verifica che il cambio account aggiorni il menu e che solo l’amministratore possa salvare i testi condivisi.
+11. In uno Store senza scelta esplicita, abilita un secondo utente e verifica che compaia **Le mie**. Assegna una scheda e disattiva **Gestione multi-tecnico** da **Laboratorio** come amministratore. Su entrambi i PC verifica che spariscano assegnazioni e filtro e che le nuove lavorazioni restino senza tecnico. Riattiva l’opzione e controlla assegnazioni precedenti e storico.
+
 ## Accettazione e stampa A4 RC27
 
 Usa un archivio sintetico. La prova su stampante A4 fisica al banco resta da eseguire.

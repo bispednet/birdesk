@@ -1,5 +1,13 @@
 # Changelog della distribuzione birdesk
 
+## Birdesk e SmartAssist 2.0.0-rc.28 — 2026-12-17
+
+- **Opzioni** separa le preferenze personali da quelle del negozio. In **Laboratorio** l’amministratore può attivare o disattivare **Gestione multi-tecnico**. Finché non sceglie, SmartAssist la attiva con almeno due utenti abilitati.
+- Con la gestione multi-tecnico attiva, **Interventi** assegna le schede libere a chi inizia il lavoro. Puoi cambiare tecnico dalla riga e filtrare con **Le mie**. Disattivandola conservi assegnazioni e storico. In entrambe le modalità puoi aprire un rientro in garanzia dalla consegna originale.
+- La scheda registra attività, risposta al preventivo, ordini e ricezione dei singoli ricambi, invio e rientro da laboratorio esterno. Alla chiusura scegli l’esito e puoi segnare un’opportunità di vendita.
+- **Avvisi** segnala anche i richiami a 48 ore e 10 giorni. Registra telefonate e date di ritiro concordate. Restano il sollecito scritto dal giorno 90 e la verifica dal giorno 120. I testi WhatsApp si preparano sul PC in base all’esito e al saldo. Il laboratorio può personalizzarli per evento. Su Windows puoi riformularli con GemRouter su richiesta.
+- **Report laboratorio** distingue i tempi di lavorazione, attesa ricambi, laboratorio esterno e ritiro. Mostra anche preventivi, garanzie e saldo ancora da riscuotere sugli apparati pronti.
+
 ## Birdesk e SmartAssist 2.0.0-rc.27 — 2026-12-16
 
 - **Ingresso apparato** distingue PC fisso e Notebook. Marca e modello sono facoltativi. Puoi scegliere una marca suggerita per categoria o scriverla. Il filtro **Tutti i computer** include anche le vecchie schede.

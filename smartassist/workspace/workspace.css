@@ -601,6 +601,27 @@ html[data-theme="light"] #reportsView{--lab-a:#2559b6;--lab-b:#04795f}
 .lab-delta{font-weight:600;color:var(--text-primary);font-size:14px;border-top:1px solid var(--border);padding-top:10px;margin-top:auto}
 .lab-metrics .metric span{font-size:13px;font-weight:600}
 .lab-metrics .metric small{font-size:12px;line-height:1.55}
+.lab-insights{margin-bottom:16px;min-width:0;font-size:13px;font-variant-numeric:tabular-nums}
+.lab-insights summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer;padding:13px 18px;font-size:14px;font-weight:600}
+.lab-insights summary::before{content:'';border:solid currentColor;border-width:0 1.5px 1.5px 0;width:6px;height:6px;transform:rotate(-45deg)}
+.lab-insights[open] summary::before{transform:rotate(45deg)}
+.lab-live{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-left:auto;color:var(--text-secondary);font-size:13px;font-weight:400}
+.lab-live strong{font-size:16px;font-weight:600;color:var(--text-primary)}
+.lab-insights-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 30px;padding:4px 18px 16px}
+.lab-insights-grid :is(th,td){text-transform:none;letter-spacing:normal;white-space:normal;overflow-wrap:anywhere;padding:7px 6px;font-size:13px;background:transparent}
+.lab-insights-grid thead th{color:var(--text-primary);background:var(--bg-secondary)}
+.lab-insights-grid tbody th{font-weight:400}
+.lab-insights-grid tbody tr:last-child th{border-bottom:0}
+.lab-insights-grid :is(td,th:not(:first-child)){text-align:right}
+.lab-insights-grid p{color:var(--text-secondary);margin:10px 6px 0;line-height:1.5}
+@container surface (max-width:980px){
+  .lab-insights-grid{grid-template-columns:minmax(0,1fr)}
+}
+@container surface (max-width:640px){
+  .lab-live{margin-left:0;flex-basis:100%}
+  .lab-insights-grid{padding-inline:8px}
+  .lab-insights-grid :is(th,td){padding-inline:4px;font-size:12px}
+}
 .lab-table tbody td,.lab-table tbody th{font-size:13px}
 .lab-metrics .metric strong{font-variant-numeric:tabular-nums;font-size:clamp(20px,2.1cqw,32px);line-height:1.35}
 .lab-history,.lab-footnote,.lab-categories>p{color:var(--text-secondary);font-size:13px;line-height:1.6}
@@ -838,3 +859,57 @@ html[data-theme="light"] :is(#backupNotice,#backupPanel .backup-warning) {color:
   #backupPanel summary span{display:block;margin-left:16px}
 }
 @media(max-width:650px){#backupPanel{padding:14px}#backupNotice .btn{margin-left:auto}}
+
+/* Workstation and shared workshop settings */
+#workspaceMain:has(#sectionTitle[data-i18n="nav_options"]){padding-block-start:18px}
+.workspace-heading:has(#sectionTitle[data-i18n="nav_options"]){margin-bottom:20px;min-height:0}
+#securityView .options-sidebar{padding:8px;gap:3px}
+#securityView .options-nav-btn{padding:11px 14px;min-height:40px;justify-content:center;transition:none}
+#securityView .options-nav-btn strong{font-size:14px;font-weight:550;line-height:1.35;color:var(--text-primary)}
+#securityView .options-nav-btn.active{box-shadow:inset 3px 0 var(--primary)}
+#securityView .options-nav-btn.active strong{font-weight:700}
+.options-nav-btn[data-opt-tab=account]:has(+ [data-opt-tab=shop]){margin-bottom:13px;position:relative}
+.options-nav-btn[data-opt-tab=account]:has(+ [data-opt-tab=shop])::after{content:"";position:absolute;bottom:-10px;left:8px;right:8px;border-bottom:1px solid var(--border)}
+.options-pane:is([data-opt-pane=shop],[data-opt-pane=whatsapp],[data-opt-pane=checkout]){display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+#securityView .options-pane:is([data-opt-pane=shop],[data-opt-pane=whatsapp],[data-opt-pane=checkout])>.admin-users{margin-top:0}
+#securityView :is([data-opt-pane=general],[data-opt-pane=shop],[data-opt-pane=whatsapp]) .section-heading{margin-bottom:0}
+#securityView .options-card-form{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+#securityView .options-card-form .form-group{margin:0}
+#securityView .options-card-form label{font-size:13px}
+#securityView #waSettings{background:var(--c-surface);border:1px solid var(--border);border-radius:12px;padding:18px 24px}
+#securityView #waSettings summary{font-size:16px}
+#saveShopMessagesBtn{margin-top:16px}
+.workshop-mode{display:flex;align-items:center;gap:14px;padding:18px 24px}
+.workshop-mode>div{flex:1}
+.workshop-mode label[for]{color:var(--text-primary);font-weight:650;font-size:16px;cursor:pointer}
+.workshop-mode .field-help{font-size:13px;margin:4px 0 0}
+#optTeamStatus{font-size:12px;color:var(--text-secondary)}
+#optTeamStatus:empty{display:none}
+.workshop-switch{display:flex;position:relative;cursor:pointer;align-items:center;min-height:40px}
+#optMultiTechnician{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;z-index:1}
+.workshop-switch span{display:flex;align-items:center;justify-content:space-between;background:#596071;color:white;width:70px;height:32px;padding:4px 5px 4px 9px;border-radius:20px;box-sizing:border-box;font-size:12px;font-weight:700}
+.workshop-switch span::before{content:"OFF";order:1}
+.workshop-switch span::after{content:"";width:22px;height:22px;background:#fff;border-radius:50%;order:0}
+.workshop-switch input:not(:checked)+span{padding-inline:5px 9px}
+.workshop-switch input:checked+span{background:#087257}
+.workshop-switch input:checked+span::before{content:"ON";order:-1}
+.workshop-switch input:focus-visible+span{outline:3px solid var(--primary);outline-offset:3px}
+.workshop-switch input:disabled+span{opacity:.6}
+@container surface (max-width:1060px){
+  #securityView .options-card-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container surface (max-width:850px){
+  #securityView .options-sidebar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));position:static}
+  #securityView .options-nav-btn{padding:9px 10px;margin:0}
+  .options-nav-btn[data-opt-tab=account]::after{display:none}
+}
+@container surface (max-width:600px){
+  #securityView .options-card-form{grid-template-columns:minmax(0,1fr)}
+  .workshop-mode{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:16px}
+  .workshop-switch{grid-column:2;grid-row:1}
+  #optTeamStatus{grid-column:1/-1}
+}
+@media (forced-colors:active){
+  .workshop-switch span{border:1px solid ButtonText}
+  .workshop-switch span::after{background:ButtonText}
+}

@@ -302,11 +302,22 @@ async function run() {
     await ui('#securityButton').click();
     await ui('#accountSecurity').click();
     await ui('[data-opt-pane="account"]:visible').waitFor();
-    for(const tab of ['general','users','archive','audit','account']){
+    for(const tab of ['general','whatsapp','shop','checkout','users','archive','audit','account']){
       console.log('Open tab',tab);
       await ui('[data-opt-tab="'+tab+'"]').click();
       await ui('[data-opt-pane="'+tab+'"]:visible').waitFor();
-      if(tab==='general') await page.waitForFunction(value=>document.getElementById('optShopName')?.value===value,shop);
+      if(tab==='shop'){
+        await page.waitForFunction(value=>document.getElementById('optShopName')?.value===value,shop);
+        assert.equal(await ui('#optMultiTechnician').isChecked(),false);
+        for (const enabled of [true,false]) {
+          await ui('.workshop-switch').click();
+          await page.waitForFunction(value=>{
+            const toggle=document.getElementById('optMultiTechnician');
+            return !toggle.disabled && toggle.checked===value && document.getElementById('jobScope').hidden!==value;
+          },enabled);
+          assert.equal((await page.evaluate(async ()=>(await (await BirdeskAuth.fetch('/smartassist/api/meta')).json()).multi_technician)),enabled);
+        }
+      }
     }
     console.log('Password change and sign in');
     await ui('[data-opt-tab="general"]').click();
@@ -379,6 +390,7 @@ async function run() {
     assert.equal(await ui('#optPrintCredentials').isChecked(),false);
     await ui('#optPrintCredentials').check();
     console.log('Changing the shop price list does not reprice completed work');
+    await ui('[data-opt-tab="shop"]').click();
     await ui('#repairPrices summary').click();
     const backupPrice=ui('#repairPrices .work-row').filter({has:ui('input.work-name')});
     await backupPrice.first().waitFor();
@@ -398,7 +410,7 @@ async function run() {
     assert.equal((await config()).business_document,'none');
     assert.equal((await config()).epson.enabled,false);
     assert.equal((await config()).pending,null);
-    await ui('#handoverSettings summary').click();
+    await ui('[data-opt-tab="checkout"]').click();
     await ui('#handoverPrivate').selectOption('B');
     await ui('#handoverBusiness').selectOption('I');
     await ui('#handoverVatCode').fill('TEST22');

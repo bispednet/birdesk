@@ -1,0 +1,64 @@
+
+.job-scope{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--border);border-radius:8px;padding:2px;background:var(--bg-primary);flex-shrink:0}
+.job-scope[hidden]{display:none}
+.job-scope button{padding:5px 10px;border:0;border-radius:6px;cursor:pointer;background:transparent;color:var(--text-secondary);font:inherit;font-size:12px;font-weight:600}
+.job-scope button[aria-pressed=true]{color:var(--text-primary);background:var(--bg-card);box-shadow:0 1px 3px #0001,inset 0 0 0 1px var(--border)}
+.job-scope button:focus-visible,.pickup-tools button:focus-visible,.desk-action:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+#repairsView .table-pagination-top{gap:10px;flex-wrap:wrap}
+#repairsView .table-pagination-top .pagination-summary{margin-right:auto;min-width:0}
+#repairsView .desk-line{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;margin-top:3px;max-width:224px;color:var(--text-secondary);font-size:12px;line-height:1.35}
+#repairsView .desk-owner{width:auto;min-width:0;max-width:148px;field-sizing:content;min-height:24px;padding:2px 4px;background:transparent;color:inherit;font:inherit;border:1px solid transparent;cursor:pointer}
+#repairsView .desk-owner:hover,#repairsView .desk-owner:focus-visible{border-color:var(--border);color:var(--text-primary);background:var(--bg-card)}
+#repairsView .desk-owner option{color:var(--text-primary);background:var(--bg-card)}
+.desk-action{color:inherit;font:inherit;cursor:pointer;background:none;padding:2px 0;border:0;text-align:left;overflow-wrap:anywhere;max-width:100%}
+.desk-action:hover,.desk-action:focus-visible{text-decoration:underline}
+#repairsView .desk-action[data-priority]{color:#ffcb84;font-weight:600}
+html[data-theme=light] #repairsView .desk-action[data-priority]{color:#854505}
+#repairAlerts .repair-alert-buttons{gap:5px}
+#repairAlerts .repair-alert-buttons button{padding:6px 9px;min-width:0;flex:0 1 auto}
+#repairAlerts .repair-alert-buttons b{min-width:22px;padding:3px 4px}
+#repairAlerts .repair-alert-buttons small{line-height:1.25}
+.pickup-tools,.wa-settings .pickup-tools,.contact-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pickup-tools{margin-top:7px}
+.pickup-tools[hidden],.wa-settings [hidden]{display:none!important}
+.pickup-tools .text-button{font-size:13px;font-weight:600}
+.wa-settings{padding:16px 0 8px;border-top:1px solid var(--border);color:var(--text-primary)}
+.wa-settings summary,.contact-log summary{cursor:pointer;font-size:13px;font-weight:600}
+.wa-settings .field-help,.contact-log p{font-size:12px;color:var(--text-secondary);margin:7px 0;line-height:1.5}
+.wa-settings input{flex:1 1 190px;max-width:400px;min-width:0}
+.contact-log{margin:12px 0;color:var(--text-primary);min-width:0}
+.contact-log ol{list-style:none;padding:0;max-height:160px;overflow:auto;margin-top:10px}
+.contact-log li{padding:6px 0;line-height:1.45;font-size:13px;border-top:1px solid var(--border)}
+.contact-log li small{display:block;color:var(--text-secondary)}
+.contact-row input[type=date]{max-width:165px;min-width:130px;padding:6px 8px}
+.contact-row label{font-size:12px}
+.contact-log .contact-error,.wa-settings .contact-error{color:var(--text-primary);font-weight:600}
+@media (max-width:720px){.job-scope{align-self:flex-start}#repairAlerts .repair-alert-buttons button{padding:5px}#repairAlerts .repair-alert-buttons span{overflow-wrap:anywhere}}
+#shopMessages select{width:auto;max-width:100%;margin-bottom:5px}
+#shopMessages label{display:block}
+#shopMessages textarea{width:100%;min-height:74px}
+/* Keep the first tickets visible on the counter's laptop display. */
+@media screen and (min-width:1000px){
+  #workspaceMain:has(#sectionTitle[data-i18n="nav_repairs"]){padding-top:13px}
+  .workspace-heading:has(#sectionTitle[data-i18n="nav_repairs"]){margin-bottom:12px}
+  #sectionTitle[data-i18n="nav_repairs"]{font-size:24px;margin:2px 0}
+  #repairStats{margin-bottom:12px;gap:10px}
+  #repairStats .stat-card{padding:10px 14px;min-width:0;gap:9px}
+  #repairStats .stat-card>div:last-child{display:flex;align-items:baseline;gap:9px;min-width:0;flex-wrap:wrap}
+  #repairStats .stat-value{font-size:20px;white-space:nowrap}
+  #repairStats .stat-label{margin:0;font-size:12px}
+  #repairStats .stat-icon{display:none}
+  #filtersSection{padding:10px 14px;margin-bottom:12px;gap:9px}
+  #filtersSection .repair-filter-tools{padding-bottom:8px;gap:10px}
+  #repairsView .table-pagination-top{padding:7px 14px}
+  #repairsView table thead th{padding-block:8px}
+  #repairsTableBody td{padding-block:9px}
+}
+@media screen and (min-width:1000px) and (max-height:900px){
+  #workspaceMain:has(#sectionTitle[data-i18n="nav_repairs"]){padding-top:8px;padding-inline:20px}
+  #repairStats{margin-bottom:8px}
+  #repairStats .stat-card{padding:7px 12px}
+  #filtersSection .filter-field label{margin-bottom:0}
+  #filtersSection :is(.select-filter,.filter-input,.search-input){min-height:35px;height:35px}
+  #repairAlerts .repair-alert-buttons button{padding:4px 7px}
+}

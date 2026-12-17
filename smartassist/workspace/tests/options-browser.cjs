@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const views = ['repairs', 'customers', 'remote', 'reports'];
-const tabs = ['general', 'users', 'account', 'archive', 'audit'];
+const tabs = ['general', 'whatsapp', 'account', 'shop', 'checkout', 'users', 'archive', 'audit'];
 const native = file => fs.readFileSync(path.resolve(__dirname, '../../desktop-win', file), 'utf8');
 const source = native('main.cpp');
 
@@ -56,7 +56,8 @@ module.exports = async function optionsBrowser({ context, base, check }) {
     { id: 'U1', name: 'Operatore demo', is_admin: true, status: 1 },
     { id: 'U2', name: 'Tecnico demo', is_admin: false, status: 1 },
   ];
-  let shop = { name: 'Laboratorio demo' };
+  let multi = true, rejectMode = false, writes = 0;
+  let shop = { name: 'Laboratorio demo', whatsapp_templates:{} };
   let mode = { mode: 'standalone', public_url: 'http://127.0.0.1:8095', http_bind: '127.0.0.1:8095' };
   let admin = true, managed = false, logState = 'items', exports = 0, imports = 0;
   const actions = [];
@@ -83,12 +84,24 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       window.print = () => window.printCount++;
       window.__BIRDESK_DESKTOP_APP__ = true;
       window.__BIRDESK_TECHNICIAN__ = true;
+      if (location.search === '?legacy') window.__smartassistWA = false;
       window.technicianActions = [];
       window.serviceActions = [];
       window.chrome ??= {};
       window.chrome.webview = new EventTarget();
       window.a4Jobs = [];
       window.chrome.webview.postMessage = raw => {
+        if (typeof raw === 'string' && raw.startsWith('smartassist-wa:')) {
+          const [,action,id] = raw.split(':');
+          assert.equal(action, 'status');
+          queueMicrotask(() => window.chrome.webview.dispatchEvent(new MessageEvent('message',
+            {data:{type:'smartassist-wa',action,id,status:'ok',configured:false}})));
+          return;
+        }
+        if (typeof raw === 'string' && raw.startsWith('smartassist-options:')) {
+          window.optionKeys = raw.split(':')[1].split(',');
+          return;
+        }
         if (typeof raw === 'string' && raw.startsWith('smartassist-a4:')) {
           const [,action,id,...printer] = raw.split(':');
           if (action === 'list') {
@@ -116,9 +129,18 @@ module.exports = async function optionsBrowser({ context, base, check }) {
           capabilities: managed ? { vps_auth_required: true } : { store_mode: mode.mode, vps_auth_required: false },
         });
       }
+      if (p === '/smartassist/api/workshop-options') {
+        assert.ok(admin);
+        assert.equal(verb, 'PUT');
+        const body = request.postDataJSON();
+        assert.deepEqual(Object.keys(body), ['multi_technician']);
+        if (rejectMode) return json({error: 'fixture'}, 409);
+        multi = body.multi_technician;
+        return json({multi_technician:multi});
+      }
       if (p === '/smartassist/api/meta') {
-        if (verb === 'POST') shop = request.postDataJSON();
-        return json({ shop, states: [{ id: 100, name: 'Aperta' }], suggestions: {} });
+        if (verb === 'POST') { shop = request.postDataJSON(); writes++; }
+        return json({ shop, multi_technician:multi, states: [{ id: 100, name: 'Aperta' }], suggestions: {} });
       }
       if (p === '/birdesk/v1/users' && verb === 'GET') return json({ items: users });
       if (p === '/birdesk/v1/users/U2' && verb === 'PATCH') {
@@ -169,6 +191,7 @@ module.exports = async function optionsBrowser({ context, base, check }) {
         await field(view + 'View').waitFor();
         assert.equal(await el('.view-panel:visible').count(), 1);
       }
+      assert.deepEqual(await page.evaluate(() => window.optionKeys), tabs);
       for (const name of tabs) await tab(name, true);
       await page.evaluate(() => window.BirdeskWorkspace.switchView('repairs'));
       await page.evaluate(() => window.openWizard());
@@ -357,25 +380,92 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       await page.evaluate(()=>{window.__smartassistA4=true;});
     });
 
+    await check('workshop switch saves independently, restores after errors and stays in sync across reloads', async () => {
+      await click('#optionsButton');
+      await tab('shop');
+      const toggle = field('optMultiTechnician');
+      assert.ok(await toggle.isChecked());
+      await field('optShopName').fill('Bozza');
+      const set = async () => {
+        await el('.workshop-switch').click();
+        await page.waitForFunction(() => !document.getElementById('optMultiTechnician')?.disabled);
+      };
+      await set();
+      assert.equal(multi, false);
+      assert.equal(writes, 0);
+      assert.equal(await field('optShopName').inputValue(), 'Bozza');
+      await page.reload();
+      await tab('shop');
+      assert.equal(await toggle.isChecked(), false);
+      rejectMode = true;
+      await set();
+      assert.equal(await toggle.isChecked(), false);
+      assert.match(await field('optTeamStatus').textContent(), /non confermata/);
+      rejectMode = false;
+      await set();
+      assert.equal(multi, true);
+      assert.ok(await toggle.isChecked());
+      await el('[data-opt-tab="shop"]').press('ArrowDown');
+      await el('[data-opt-pane="checkout"]:visible').waitFor();
+      await el('[data-opt-tab="checkout"]').press('Home');
+      await el('[data-opt-pane="general"]:visible').waitFor();
+      const size = page.viewportSize();
+      for (const width of [1366, 768, 390]) {
+        await page.setViewportSize({width,height:768});
+        for (const name of ['general','shop','whatsapp']) {
+          await tab(name);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), name+' @ '+width);
+          if (process.env.BIRDESK_OPTIONS_PREVIEW) {
+            await page.mouse.move(1,1);
+            await page.evaluate(() => scrollTo(0,0));
+            await page.screenshot({path: path.join(process.env.BIRDESK_OPTIONS_PREVIEW, name+'-'+width+'.png')});
+          }
+        }
+      }
+      if (size) await page.setViewportSize(size);
+      await page.evaluate(() => window.BirdeskWorkspace.switchView('repairs'));
+    });
+
     await check('options save preferences and the Unicode shop header across reloads', async () => {
       await click('#optionsButton');
       await tab('general');
       assert.deepEqual(await el('[data-opt-tab]').evaluateAll(nodes => nodes.map(n => n.dataset.optTab)), tabs);
       await field('optLangSelect').selectOption('en');
-      await el('[data-opt-tab="general"]').filter({ hasText: 'General & Shop' }).waitFor();
+      await el('[data-opt-tab="general"]').filter({ hasText: 'Workstation' }).waitFor();
       await field('optLangSelect').selectOption('it');
       await field('optThemeSelect').selectOption('dark');
       await field('optPageSizeSelect').selectOption('50');
+      await tab('shop');
       await field('optShopName').fill('Laboratorio Città – Prova');
       await field('optShopEmail').fill('demo@example.test');
+      await tab('whatsapp');
       await field('optShopSms').fill('Ciao [NOME], il dispositivo è pronto.');
+      await click('#shopMessages summary');
+      await field('waTpl-estimate').fill('Importo errato [DUE]');
+      assert.equal(await field('waTpl-estimate').evaluate(el=>el.checkValidity()),false);
+      await field('waTpl-estimate').fill('Preventivo [QUOTE] per [MODEL]');
+      await field('waTemplateEvent').selectOption('followup');
+      await field('waTpl-followup').fill('Promemoria per [NOME]');
+      await click('#shopMessages summary');
+      await tab('shop');
       await click('#saveInlineShopBtn');
       await page.waitForFunction(() => document.title.includes('Laboratorio Città'));
+      assert.ok(!shop.sms_text);
+      assert.deepEqual(shop.whatsapp_templates,{});
+      await field('optShopName').fill('Altra bozza');
+      await tab('whatsapp');
+      await click('#saveShopMessagesBtn');
+      await page.waitForFunction(() => !document.getElementById('saveShopMessagesBtn')?.disabled);
+      assert.equal(writes, 2);
       await page.reload();
+      await tab('shop');
       await field('optShopName').waitFor();
       assert.equal(await field('optShopName').inputValue(), 'Laboratorio Città – Prova');
       assert.equal(await field('optShopEmail').inputValue(), 'demo@example.test');
+      await tab('whatsapp');
       assert.equal(await field('optShopSms').inputValue(), 'Ciao [NOME], il dispositivo è pronto.');
+      assert.deepEqual(shop.whatsapp_templates,{estimate:'Preventivo [QUOTE] per [MODEL]',followup:'Promemoria per [NOME]'});
+      assert.equal(await field('waTpl-followup').inputValue(),'Promemoria per [NOME]');
       assert.equal(await field('optThemeSelect').inputValue(), 'dark');
       assert.equal(await field('optPageSizeSelect').inputValue(), '50');
       assert.equal(await field('optLangSelect').inputValue(), 'it');
@@ -420,7 +510,7 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       await page.keyboard.press('Escape');
     });
 
-    await check('account shows status and opens the same shop details as general settings', async () => {
+    await check('account shows status and links to the workshop tab', async () => {
       await tab('account');
       await field('regenerateRecovery').waitFor();
       assert.ok(await field('changePasswordForm').isVisible());
@@ -432,10 +522,9 @@ module.exports = async function optionsBrowser({ context, base, check }) {
         assert.equal(await field(name).getAttribute('type'), 'password');
       }
       await click('#shopSettingsButton');
-      await el('#shopModal.active').waitFor();
-      assert.equal(await field('shName').inputValue(), shop.name);
-      await page.keyboard.press('Escape');
-      await field('shopModal').waitFor({ state: 'hidden' });
+      await el('[data-opt-pane="shop"]:visible').waitFor();
+      assert.equal(await field('optShopName').inputValue(), shop.name);
+      assert.equal(await el('#shopModal.active').count(),0);
     });
 
     await check('archive uses a synthetic export and a confirmed restore, with mocked LAN and service commands', async () => {
@@ -511,11 +600,21 @@ module.exports = async function optionsBrowser({ context, base, check }) {
       await click('#securityButton');
       await click('#accountSecurity');
       await el('[data-opt-pane="account"]:visible').waitFor();
-      assert.deepEqual(await el('[data-opt-tab]').evaluateAll(nodes => nodes.map(n => n.dataset.optTab)), ['general', 'account']);
+      assert.deepEqual(await el('[data-opt-tab]').evaluateAll(nodes => nodes.map(n => n.dataset.optTab)), ['general', 'whatsapp', 'account']);
       await tab('general');
       assert.ok(await field('inlineShopForm').isHidden());
+      assert.equal(await field('optMultiTechnician').count(),0);
+      assert.deepEqual(await page.evaluate(() => window.optionKeys), ['general', 'whatsapp', 'account']);
+      await tab('whatsapp');
+      assert.equal(await field('optShopSms').count(),0);
+      assert.equal(await field('waKey').isVisible(),true);
+      await page.evaluate(() => window.BirdeskWorkspace.openOptionsTab('shop'));
+      await el('[data-opt-pane="general"]:visible').waitFor();
       await tab('account');
       assert.ok(await field('shopSettingsButton').isHidden());
+      await page.goto(base + '/smartassist/?legacy#security');
+      await el('[data-opt-pane="general"]:visible').waitFor();
+      assert.deepEqual(await page.evaluate(() => window.optionKeys), ['general', 'account']);
       assert.deepEqual(errors, []);
     });
   } finally {

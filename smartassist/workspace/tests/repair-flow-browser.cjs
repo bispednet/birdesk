@@ -243,6 +243,7 @@ module.exports = async function repairFlowBrowser({context, base, check}) {
       await el('#repairFlowModal.active #flowWork .work-row').last().waitFor();
       assert.equal(await lines.count(),2);
       assert.equal(await lines.last().locator('.work-name').inputValue(),'Backup foto');
+      assert.equal(await el('#flowWork [data-outcome]').inputValue(),'');
       assert.equal(await lines.last().locator('.work-kind').inputValue(),'service');
       assert.match(await el('#flowDue').innerText(),/104[,.]55/);
       await el('#flowSave').click();

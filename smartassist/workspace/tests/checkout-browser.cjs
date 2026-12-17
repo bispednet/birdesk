@@ -182,7 +182,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       await page.goto(base+'/smartassist/?setup#repairs');
       await row('T3').waitFor();
       await el('#optionsButton').click();
-      await el('#handoverSettings summary').click();
+      await el('[data-opt-tab="checkout"]').click();
       await el('#handoverPrivate').selectOption('E');
       await el('#handoverBusiness').selectOption('I');
       assert.equal(await el('#handoverBusiness option[value="E"]').count(),0);
@@ -544,7 +544,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       await page.goto(base+'/smartassist/?manual#repairs');
       await row('T5').waitFor();
       await el('#optionsButton').click();
-      await el('#handoverSettings summary').click();
+      await el('[data-opt-tab="checkout"]').click();
       await el('#epsonCheck').click();
       await el('#epsonStatus').filter({hasText:'Stampante pronta'}).waitFor();
       const before=saved.length, changes=departmentWrites.length, receipts=writes.length;
@@ -599,7 +599,7 @@ module.exports = async function checkoutBrowser({context, base, check}) {
       assert.equal(await warning.isVisible(),false);
       await el('#handoverCancel').click();
       await el('#optionsButton').click();
-      await el('#handoverSettings summary').click();
+      await el('[data-opt-tab="checkout"]').click();
       assert.equal(await el('#epsonEnforceDepartmentKind').isChecked(),false);
       assert.equal(await el('#epsonDepartment').inputValue(),'2');
       await el('#epsonCheck').click();

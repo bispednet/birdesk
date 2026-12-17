@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="/smartassist/workspace.css">
   <link rel="stylesheet" href="/smartassist/repair-detail.css">
   <link rel="stylesheet" href="/smartassist/repair-flow.css">
+  <link rel="stylesheet" href="/smartassist/repair-work.css">
+  <link rel="stylesheet" href="/smartassist/pickup-desk.css">
   <link rel="stylesheet" href="/smartassist/checkout.css">
   <link rel="icon" type="image/svg+xml" href="/smartassist/assets/smartassist-icon.svg">
   <link rel="apple-touch-icon" href="/smartassist/assets/smartassist-icon-192.png">
@@ -127,13 +129,18 @@
           <button type="button" class="text-button" id="clearRepairAlert" data-i18n="repair_alert_clear" hidden>Annulla filtro</button>
         </div>
         <div class="repair-alert-buttons">
+          <button type="button" data-repair-alert="order" hidden><b></b><span data-i18n="alert_order">Da ordinare</span><small data-i18n="alert_order_hint">Verifica ricambi</small></button>
+          <button type="button" data-repair-alert="external" hidden><b></b><span data-i18n="alert_external">Lab. esterno</span><small data-i18n="alert_external_hint">Verifica rientro</small></button>
           <button type="button" data-repair-alert="pending" hidden><b></b><span data-i18n="alert_pending">Da avvisare</span><small data-i18n="alert_pending_hint">Pronti al ritiro</small></button>
+          <button type="button" data-repair-alert="followup" hidden><b></b><span data-i18n="alert_followup">Richiamo 48 h</span><small data-i18n="alert_followup_hint">Dopo il primo avviso</small></button>
+          <button type="button" data-repair-alert="second" hidden><b></b><span data-i18n="alert_second">Richiamo 10 gg</span><small data-i18n="alert_second_hint">Ritiro in attesa</small></button>
           <button type="button" data-repair-alert="reminder" hidden><b></b><span data-i18n="alert_reminder">Da sollecitare</span><small data-i18n="alert_reminder_hint">Dal 90° giorno</small></button>
           <button type="button" data-repair-alert="review" hidden><b></b><span data-i18n="alert_review">Da verificare</span><small data-i18n="alert_review_hint">Dal 120° giorno</small></button>
-          <button type="button" data-repair-alert="start" hidden><b></b><span data-i18n="alert_start">Da avviare</span><small data-i18n="alert_work_hint">Da 3 giorni</small></button>
-          <button type="button" data-repair-alert="work" hidden><b></b><span data-i18n="alert_work">In lavorazione</span><small data-i18n="alert_work_hint">Da 3 giorni</small></button>
-          <button type="button" data-repair-alert="quote" hidden><b></b><span data-i18n="alert_quote">Preventivi</span><small data-i18n="alert_quote_hint">Da 7 giorni</small></button>
-          <button type="button" data-repair-alert="parts" hidden><b></b><span data-i18n="alert_parts">Ricambi</span><small data-i18n="alert_parts_hint">Da 15 giorni</small></button>
+          <button type="button" data-repair-alert="start" hidden><b></b><span data-i18n="alert_start">Da avviare</span><small data-i18n="alert_start_hint">Da 3 giorni</small></button>
+          <button type="button" data-repair-alert="work" hidden><b></b><span data-i18n="alert_work">In lavorazione</span><small data-i18n="alert_work_hint">Ferme da ieri</small></button>
+          <button type="button" data-repair-alert="quote" hidden><b></b><span data-i18n="alert_quote">Preventivi</span><small data-i18n="alert_quote_hint">Da 3 giorni</small></button>
+          <button type="button" data-repair-alert="opportunity" hidden><b></b><span data-i18n="alert_opportunity">Nuovo prodotto</span><small data-i18n="alert_opportunity_hint">Ricontatta cliente</small></button>
+          <button type="button" data-repair-alert="parts" hidden><b></b><span data-i18n="alert_parts">Ricambi</span><small data-i18n="alert_parts_hint">Verifica consegna</small></button>
         </div>
       </div>
       <span class="repair-no-alerts" data-i18n="repair_no_alerts">Nessun avviso</span>
@@ -181,6 +188,7 @@
           <option value="200" data-i18n="st_200">Attesa Preventivo</option>
           <option value="300" data-i18n="st_300">In lavorazione in laboratorio</option>
           <option value="400" data-i18n="st_400">Attesa Ricambi</option>
+          <option value="450" data-i18n="st_450">Laboratorio esterno</option>
           <option value="500" data-i18n="st_500">Rientrata da Lab</option>
           <option value="600" data-i18n="st_600">Pronta per Ritiro</option>
           <option value="pickup-pending" data-i18n="flt_pickup_pending">Pronti da avvisare</option>
@@ -211,6 +219,7 @@
       </div>
       <div class="table-card">
         <div class="table-pagination table-pagination-top">
+          <div class="job-scope" id="jobScope" hidden><button type="button" id="scopeAll" aria-pressed="true" data-i18n="flt_everyone">Tutte</button><button type="button" id="scopeMine" aria-pressed="false" data-i18n="flt_mine">Le mie</button></div>
           <span class="pagination-summary" id="repairsCountSummary" role="status" data-i18n="loading_repairs">Caricamento assistenze…</span>
           <div class="pagination-controls">
             <label class="pagination-size-label" for="pageSizeSelect" data-i18n="show_label">Mostra</label>
@@ -497,6 +506,23 @@
                 <label for="wzModel" data-i18n="wz_model">Modello (facoltativo)</label>
                 <input type="text" id="wzModel" data-i18n-ph="wz_model_ph" placeholder="Es. Pavilion 15">
               </div>
+              <div class="form-group">
+                <label for="wzSerial" data-i18n="wz_serial">Numero di serie</label>
+                <input id="wzSerial" type="text" data-i18n-ph="wz_optional" placeholder="Facoltativo">
+              </div>
+              <div class="form-group">
+                <label for="wzWarranty" data-i18n="wz_warranty">Garanzia</label>
+                <select id="wzWarranty">
+                  <option value="none" data-i18n="wz_warranty_none">Nessuna</option>
+                  <option value="shop" data-i18n="wz_warranty_shop">Intervento precedente</option>
+                  <option value="product" data-i18n="wz_warranty_product">Prodotto venduto</option>
+                  <option value="manufacturer" data-i18n="wz_warranty_manufacturer">Produttore</option>
+                </select>
+                <div id="wzParent" hidden>
+                  <strong id="wzParentLabel"></strong>
+                  <button type="button" class="text-button" id="wzUnlink" data-i18n="wz_unlink">Scollega</button>
+                </div>
+              </div>
 
               <!-- High Visibility PIN / Password Box -->
               <div class="form-group full" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--radius-sm); padding: 0.75rem;">
@@ -555,8 +581,6 @@
             </div>
           </div>
 
-            <div class="form-group"><label for="wzSerial" data-i18n="wz_serial">Numero di serie</label>
-                <input id="wzSerial" type="text" data-i18n-ph="wz_optional" placeholder="Facoltativo"></div>
           <div class="modal-footer" style="margin: 1.25rem -1.25rem -1.25rem; padding: 0.85rem 1.25rem;">
             <button type="button" class="btn btn-secondary" data-bind-click="19" data-i18n="btn_cancel">Annulla</button>
             <button type="submit" class="btn btn-primary" style="font-size: 0.95rem; padding: 0.55rem 1.25rem;" data-i18n="wz_submit">
@@ -770,7 +794,8 @@
         </div>
         <div class="form-group">
           <label for="waMsg" data-i18n="wa_msg">Messaggio</label>
-          <textarea id="waMsg" rows="4" autocomplete="off"></textarea>
+          <textarea id="waMsg" rows="5" autocomplete="off"></textarea>
+          <div id="waTools" class="pickup-tools" hidden></div>
         </div>
         <div id="waFeedback" role="status" aria-live="polite"></div>
       </div>
@@ -834,6 +859,7 @@
   <script src="/smartassist/auth.js" defer></script>
   <script src="/smartassist/app.js" defer></script>
   <script src="/smartassist/receipt-print.js" defer></script>
+  <script src="/smartassist/pickup-desk.js" defer></script>
   <script src="/smartassist/repair-detail.js" defer></script>
   <script src="/smartassist/repair-flow.js" defer></script>
   <script src="/smartassist/checkout.js" defer></script>
